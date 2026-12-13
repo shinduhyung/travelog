@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:firebase_analytics/firebase_analytics.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
@@ -9,6 +11,7 @@ import 'package:jidoapp/l10n/app_localizations.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:jidoapp/providers/city_provider.dart';
+import 'package:jidoapp/services/screen_tracking.dart';
 import 'package:jidoapp/widgets/city_detail_modal.dart';
 import 'package:jidoapp/widgets/city_tour_navigation.dart';
 
@@ -107,6 +110,24 @@ class CityReportScreen extends StatefulWidget {
 
 class _CityReportScreenState extends State<CityReportScreen> {
   late final Future<String?> _html = CityReports.html(widget.city);
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_logCityView());
+  }
+
+  /// Counts which city guide was opened. GA4 shows these values as its built-in
+  /// "Content type" / "Content ID" dimensions, so nothing needs registering there.
+  Future<void> _logCityView() async {
+    if (!ScreenTracking.enabled) return;
+    try {
+      await FirebaseAnalytics.instance.logEvent(
+        name: 'select_content',
+        parameters: {'content_type': 'city_report', 'content_id': widget.city},
+      );
+    } catch (_) {} // Analytics must never break the guide.
+  }
 
   Future<void> _external(WebUri? uri) async {
     if (uri == null) return;
