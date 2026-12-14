@@ -53,6 +53,7 @@ class Landmark {
   final int? nationalRank;
   final List<String> countriesIsoA3;
   final List<String> attributes;
+  final bool hideFromCountryDetail;
   final int? height;
   final int? qsRank;
 
@@ -98,6 +99,7 @@ class Landmark {
     this.nationalRank,
     required this.countriesIsoA3,
     required this.attributes,
+    this.hideFromCountryDetail = false,
     this.height,
     this.qsRank,
     this.popularity = 0, // Default to 0
@@ -201,6 +203,7 @@ class Landmark {
       popularity: parseInt(json['landmarkPopularity'] ?? json['popularity']), // Map popularity
       countriesIsoA3: List<String>.from(json['countriesIsoA3'] ?? []),
       attributes: attrList,
+      hideFromCountryDetail: json['hideFromCountryDetail'] == true,
       team: json['Team']?.toString(),
       opened: json['Opened']?.toString() ?? json['open']?.toString(),
       title: json['Title']?.toString(),
@@ -250,6 +253,7 @@ class Landmark {
       'visitDates': visitDates.map((date) => date.toJson()).toList(),
     };
 
+    if (hideFromCountryDetail) data['hideFromCountryDetail'] = true;
     if (team != null) data['Team'] = team;
     if (opened != null) data['Opened'] = opened;
     if (title != null) data['Title'] = title;

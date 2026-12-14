@@ -200,22 +200,17 @@ class _CountryDetailScreenState extends State<CountryDetailScreen> {
     );
   }
   // ─────────────────────────────────────────────────────────────────────
-  List<Landmark> _getTop30Landmarks(BuildContext context) {    final landmarksProvider = context.watch<LandmarksProvider>();
-  final currentIso = widget.country.isoA3;
+  List<Landmark> _getTop30Landmarks(List<Landmark> countryLandmarks) {
+    final currentIso = widget.country.isoA3;
 
-  final countryLandmarks = landmarksProvider.allLandmarks.where((landmark) {
-    return landmark.countriesIsoA3.contains(currentIso);
-  }).toList();
+    final filtered = countryLandmarks.where((landmark) {
+      final rank = landmark.getRankForCountry(currentIso);
+      return rank > 0 && rank <= 30;
+    }).toList();
 
-  // Filter: local_rank 1 to 30 based on CURRENT COUNTRY
-  final filtered = countryLandmarks.where((l) {
-    int rank = l.getRankForCountry(currentIso);
-    return rank > 0 && rank <= 30;
-  }).toList();
-
-  // Sort by rank specific to this country
-  filtered.sort((a, b) => a.getRankForCountry(currentIso).compareTo(b.getRankForCountry(currentIso)));
-  return filtered;
+    filtered.sort((a, b) =>
+        a.getRankForCountry(currentIso).compareTo(b.getRankForCountry(currentIso)));
+    return filtered;
   }
 
   // Helper to split landmarks into categories with Priority: Cultural -> Natural -> Activities
@@ -1154,8 +1149,12 @@ class _CountryDetailScreenState extends State<CountryDetailScreen> {
     final themeColor = widget.country.themeColor ?? Theme.of(context).primaryColor;
 
     // Data Preparation
-    final topLandmarks = _getTop30Landmarks(context);
-    final allLandmarks = landmarksProvider.allLandmarks.where((l) => l.countriesIsoA3.contains(widget.country.isoA3)).toList();
+    final allLandmarks = landmarksProvider.allLandmarks
+        .where((landmark) =>
+            !landmark.hideFromCountryDetail &&
+            landmark.countriesIsoA3.contains(widget.country.isoA3))
+        .toList();
+    final topLandmarks = _getTop30Landmarks(allLandmarks);
     final categorized = _categorizeLandmarks(allLandmarks);
     final unescoSites = _getUnescoSitesForCountry(context);
 

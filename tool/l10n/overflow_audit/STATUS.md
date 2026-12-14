@@ -5,10 +5,10 @@
 | state | entries |
 |---|---|
 | overflow | 0 |
-| nav_failed | 51 |
+| nav_failed | 49 |
 | needs_calibration | 33 |
-| partial | 138 |
-| not_started | 361 |
+| partial | 172 |
+| not_started | 329 |
 | done | 2 |
 | unsafe | 55 |
 | no_path | 7 |
@@ -18,7 +18,7 @@
 Overflow still logged: fix file:line, then `drive.py --only <id>`.
 
 
-## nav_failed (51)
+## nav_failed (49)
 
 Could not reach the screen. Paths were fixed after these ran; run with `--retry`.
 
@@ -26,11 +26,7 @@ Could not reach the screen. Paths were fixed after these ran; run with `--retry`
   - last failure: not found: Continent Colors
 - `countries_map_color_settings_subregion_tile` — lib/screens/countries_map_screen.dart (risk medium)
   - last failure: not found: Subregion Colors
-- `countries_map_country_selection_sheet` — lib/screens/country_selection_screen.dart (risk medium)
-  - last failure: unresolved: {'tap_desc': "dark rounded-square '+' FloatingActionButton bottom-right of the Countries map screen"}
 - `country_selection_regions_premium_sheet` — lib/widgets/country_region_access_gate.dart (risk medium)
-  - last failure: unresolved: {'tap_desc': "dark rounded-square '+' FloatingActionButton bottom-right of the Countries map screen"}
-- `country_selection_regions_expanded` — lib/screens/country_selection_screen.dart (risk medium)
   - last failure: unresolved: {'tap_desc': "dark rounded-square '+' FloatingActionButton bottom-right of the Countries map screen"}
 - `country_selection_details` — lib/screens/country_detail_screen.dart (risk medium)
   - last failure: unresolved: {'tap_desc': "dark rounded-square '+' FloatingActionButton bottom-right of the Countries map screen"}
@@ -163,7 +159,7 @@ A path step has no coordinates yet: add it to calib.json.
 - `my_trips_shortcut_top_landmarks` — lib/screens/top_landmarks_screen.dart (risk medium)
 - `my_trips_shortcut_flight_log_list` — lib/screens/flight_log_list_screen.dart (risk medium)
 
-## partial (138)
+## partial (172)
 
 Reached and checked in some languages only; the rest are listed per entry.
 
@@ -212,6 +208,12 @@ Reached and checked in some languages only; the rest are listed per entry.
 - `countries_map_color_settings_dialog` — lib/screens/countries_map_screen.dart (risk high)
   - checked: ar de el fr id ru th vi
   - missing: bg cs es hu it ja ko ms nl pl pt-BR pt-PT ro sr zh-Hans zh-Hant
+- `countries_map_country_selection_sheet` — lib/screens/country_selection_screen.dart (risk medium)
+  - checked: de ko
+  - missing: ar bg cs el es fr hu id it ja ms nl pl pt-BR pt-PT ro ru sr th vi zh-Hans zh-Hant
+- `country_selection_regions_expanded` — lib/screens/country_selection_screen.dart (risk medium)
+  - checked: de ko
+  - missing: ar bg cs el es fr hu id it ja ms nl pl pt-BR pt-PT ro ru sr th vi zh-Hans zh-Hant
 - `countrydex` — lib/screens/countrydex_screen.dart (risk medium)
   - checked: ar de el fr id ru th vi
   - missing: bg cs es hu it ja ko ms nl pl pt-BR pt-PT ro sr zh-Hans zh-Hant
@@ -243,14 +245,14 @@ Reached and checked in some languages only; the rest are listed per entry.
   - checked: ar de el fr id ru th vi
   - missing: bg cs es hu it ja ko ms nl pl pt-BR pt-PT ro sr zh-Hans zh-Hant
 - `stats_general_overview_tab` — lib/screens/overview_stats_screen.dart (risk high)
-  - checked: ar de el fr id ru th vi
-  - missing: bg cs es hu it ja ko ms nl pl pt-BR pt-PT ro sr zh-Hans zh-Hant
+  - checked: ar de el fr id ko ru th vi
+  - missing: bg cs es hu it ja ms nl pl pt-BR pt-PT ro sr zh-Hans zh-Hant
 - `stats_general_period_sheet` — lib/screens/overview_stats_screen.dart (risk medium)
-  - checked: ar de el fr id ru th vi
-  - missing: bg cs es hu it ja ko ms nl pl pt-BR pt-PT ro sr zh-Hans zh-Hant
+  - checked: ar de el fr id ko ru th vi
+  - missing: bg cs es hu it ja ms nl pl pt-BR pt-PT ro sr zh-Hans zh-Hant
 - `stats_general_data_explorer_dropdown` — lib/screens/overview_stats_screen.dart (risk medium)
-  - checked: ar de el fr id ru th vi
-  - missing: bg cs es hu it ja ko ms nl pl pt-BR pt-PT ro sr zh-Hans zh-Hant
+  - checked: ar de el fr id ko ru th vi
+  - missing: bg cs es hu it ja ms nl pl pt-BR pt-PT ro sr zh-Hans zh-Hant
 - `stats_general_population_tab` — lib/screens/population_stats_screen.dart (risk high)
   - checked: ar de el fr id ru th vi
   - missing: bg cs es hu it ja ko ms nl pl pt-BR pt-PT ro sr zh-Hans zh-Hant
@@ -339,8 +341,11 @@ Reached and checked in some languages only; the rest are listed per entry.
   - checked: ar de el fr id ru th vi
   - missing: bg cs es hu it ja ko ms nl pl pt-BR pt-PT ro sr zh-Hans zh-Hant
 - `city_stats_overview_tab` — lib/screens/city_overview_stats_screen.dart (risk high)
-  - checked: ar de el fr id ru th vi
-  - missing: bg cs es hu it ja ko ms nl pl pt-BR pt-PT ro sr zh-Hans zh-Hant
+  - checked: ar de el fr id ko ru th vi
+  - missing: bg cs es hu it ja ms nl pl pt-BR pt-PT ro sr zh-Hans zh-Hant
+- `city_stats_visited_expansion` — lib/screens/city_overview_stats_screen.dart (risk medium)
+  - checked: de ko
+  - missing: ar bg cs el es fr hu id it ja ms nl pl pt-BR pt-PT ro ru sr th vi zh-Hans zh-Hant
 - `city_detail_modal_from_stats` — lib/screens/cities_screen.dart (risk high)
   - checked: ar de el fr id ru th vi
   - missing: bg cs es hu it ja ko ms nl pl pt-BR pt-PT ro sr zh-Hans zh-Hant
@@ -410,9 +415,15 @@ Reached and checked in some languages only; the rest are listed per entry.
 - `unesco_stats_continent_africa` — lib/screens/unesco_stats_screen.dart (risk medium)
   - checked: ar de el fr id ru th vi
   - missing: bg cs es hu it ja ko ms nl pl pt-BR pt-PT ro sr zh-Hans zh-Hant
+- `landmarks_list_palaces` — lib/screens/landmarks_list_screen.dart (risk medium)
+  - checked: de ko
+  - missing: ar bg cs el es fr hu id it ja ms nl pl pt-BR pt-PT ro ru sr th vi zh-Hans zh-Hant
+- `landmarks_list_islands` — lib/screens/landmarks_list_screen.dart (risk medium)
+  - checked: de ko
+  - missing: ar bg cs el es fr hu id it ja ms nl pl pt-BR pt-PT ro ru sr th vi zh-Hans zh-Hant
 - `landmark_info_sheet` — lib/screens/landmarks_list_screen.dart (risk high)
-  - checked: ar de el fr id ru th vi
-  - missing: bg cs es hu it ja ko ms nl pl pt-BR pt-PT ro sr zh-Hans zh-Hant
+  - checked: ar de el fr id ko ru th vi
+  - missing: bg cs es hu it ja ms nl pl pt-BR pt-PT ro sr zh-Hans zh-Hant
 - `landmark_info_sheet_painting` — lib/screens/landmarks_list_screen.dart (risk high)
   - checked: ar de el fr id ru th vi
   - missing: bg cs es hu it ja ko ms nl pl pt-BR pt-PT ro sr zh-Hans zh-Hant
@@ -482,6 +493,9 @@ Reached and checked in some languages only; the rest are listed per entry.
 - `top_falls_sheet` — lib/screens/top_falls_screen.dart (risk high)
   - checked: ar de el fr id ru th vi
   - missing: bg cs es hu it ja ko ms nl pl pt-BR pt-PT ro sr zh-Hans zh-Hant
+- `activities_list_zoos` — lib/screens/landmarks_list_screen.dart (risk medium)
+  - checked: de ko
+  - missing: ar bg cs el es fr hu id it ja ms nl pl pt-BR pt-PT ro ru sr th vi zh-Hans zh-Hant
 - `top_paintings_sheet` — lib/screens/top_paintings_screen.dart (risk high)
   - checked: ar de el fr id ru th vi
   - missing: bg cs es hu it ja ko ms nl pl pt-BR pt-PT ro sr zh-Hans zh-Hant
@@ -512,6 +526,9 @@ Reached and checked in some languages only; the rest are listed per entry.
 - `add_flight_log_ticket_section` — lib/screens/add_flight_log_screen.dart (risk high)
   - checked: ar de el fr id ru th vi
   - missing: bg cs es hu it ja ko ms nl pl pt-BR pt-PT ro sr zh-Hans zh-Hant
+- `flight_overview_stats` — lib/screens/flight_overview_stats_screen.dart (risk medium)
+  - checked: de ko
+  - missing: ar bg cs el es fr hu id it ja ms nl pl pt-BR pt-PT ro ru sr th vi zh-Hans zh-Hant
 - `flight_transfer_stats` — lib/screens/flight_transfer_stats_screen.dart (risk high)
   - checked: ar de el fr id ru th vi
   - missing: bg cs es hu it ja ko ms nl pl pt-BR pt-PT ro sr zh-Hans zh-Hant
@@ -522,14 +539,17 @@ Reached and checked in some languages only; the rest are listed per entry.
   - checked: ar de el fr id ru th vi
   - missing: bg cs es hu it ja ko ms nl pl pt-BR pt-PT ro sr zh-Hans zh-Hant
 - `flight_frequency_stats` — lib/screens/flight_frequency_stats_screen.dart (risk high)
-  - checked: ar de el fr id ru th vi
-  - missing: bg cs es hu it ja ko ms nl pl pt-BR pt-PT ro sr zh-Hans zh-Hant
+  - checked: ar de el fr id ko ru th vi
+  - missing: bg cs es hu it ja ms nl pl pt-BR pt-PT ro sr zh-Hans zh-Hant
 - `flight_frequency_airports` — lib/screens/flight_frequency_stats_screen.dart (risk high)
-  - checked: ar de el fr id ru th vi
-  - missing: bg cs es hu it ja ko ms nl pl pt-BR pt-PT ro sr zh-Hans zh-Hant
+  - checked: ar de el fr id ko ru th vi
+  - missing: bg cs es hu it ja ms nl pl pt-BR pt-PT ro sr zh-Hans zh-Hant
+- `flight_frequency_analysis_dropdown` — lib/screens/flight_frequency_stats_screen.dart (risk low)
+  - checked: de ko
+  - missing: ar bg cs el es fr hu id it ja ms nl pl pt-BR pt-PT ro ru sr th vi zh-Hans zh-Hant
 - `flight_frequency_detail_sheet` — lib/screens/flight_frequency_stats_screen.dart (risk high)
-  - checked: ar de el fr id ru th vi
-  - missing: bg cs es hu it ja ko ms nl pl pt-BR pt-PT ro sr zh-Hans zh-Hant
+  - checked: ar de el fr id ko ru th vi
+  - missing: bg cs es hu it ja ms nl pl pt-BR pt-PT ro sr zh-Hans zh-Hant
 - `lounge_stats` — lib/screens/flights_lounge_stats_screen.dart (risk high)
   - checked: ar de el fr id ru th vi
   - missing: bg cs es hu it ja ko ms nl pl pt-BR pt-PT ro sr zh-Hans zh-Hant
@@ -543,8 +563,11 @@ Reached and checked in some languages only; the rest are listed per entry.
   - checked: ar de el fr id ru th vi
   - missing: bg cs es hu it ja ko ms nl pl pt-BR pt-PT ro sr zh-Hans zh-Hant
 - `ai_summary_summary_tab` — lib/screens/ai_summary_screen.dart (risk high)
-  - checked: ar de el fr id ru th vi
-  - missing: bg cs es hu it ja ko ms nl pl pt-BR pt-PT ro sr zh-Hans zh-Hant
+  - checked: ar de el fr id ko ru th vi
+  - missing: bg cs es hu it ja ms nl pl pt-BR pt-PT ro sr zh-Hans zh-Hant
+- `ai_summary_add_city_dialog` — lib/screens/ai_summary_screen.dart (risk medium)
+  - checked: de ko
+  - missing: ar bg cs el es fr hu id it ja ms nl pl pt-BR pt-PT ro ru sr th vi zh-Hans zh-Hant
 - `trip_map_screen` — lib/screens/trip_map_screen.dart (risk high)
   - checked: ar de el fr id ru th vi
   - missing: bg cs es hu it ja ko ms nl pl pt-BR pt-PT ro sr zh-Hans zh-Hant
@@ -557,12 +580,72 @@ Reached and checked in some languages only; the rest are listed per entry.
 - `trip_map_add_route_dialog` — lib/screens/trip_map_screen.dart (risk high)
   - checked: ar de el fr id ru th vi
   - missing: bg cs es hu it ja ko ms nl pl pt-BR pt-PT ro sr zh-Hans zh-Hant
+- `passport_visa_detail_map` — lib/screens/passport_visa_detail_screen.dart (risk medium)
+  - checked: de ko
+  - missing: ar bg cs el es fr hu id it ja ms nl pl pt-BR pt-PT ro ru sr th vi zh-Hans zh-Hant
+- `passport_visa_detail_list` — lib/screens/passport_visa_detail_screen.dart (risk low)
+  - checked: de ko
+  - missing: ar bg cs el es fr hu id it ja ms nl pl pt-BR pt-PT ro ru sr th vi zh-Hans zh-Hant
+- `passport_visa_detail_from_ranking` — lib/screens/passport_visa_detail_screen.dart (risk medium)
+  - checked: de ko
+  - missing: ar bg cs el es fr hu id it ja ms nl pl pt-BR pt-PT ro ru sr th vi zh-Hans zh-Hant
+- `recommendations_screen` — lib/screens/recommendations_screen.dart (risk low)
+  - checked: de ko
+  - missing: ar bg cs el es fr hu id it ja ms nl pl pt-BR pt-PT ro ru sr th vi zh-Hans zh-Hant
 - `recommendations_landmark_sheet` — lib/screens/recommendations_screen.dart (risk high)
-  - checked: ar de el fr id ru th vi
-  - missing: bg cs es hu it ja ko ms nl pl pt-BR pt-PT ro sr zh-Hans zh-Hant
+  - checked: ar de el fr id ko ru th vi
+  - missing: bg cs es hu it ja ms nl pl pt-BR pt-PT ro sr zh-Hans zh-Hant
 - `badges_screen` — lib/screens/badges_screen.dart (risk high)
   - checked: ar de el fr id ru th vi
   - missing: bg cs es hu it ja ko ms nl pl pt-BR pt-PT ro sr zh-Hans zh-Hant
+- `flag_guess_difficulty` — lib/games/flag_guess.dart (risk medium)
+  - checked: de ko
+  - missing: ar bg cs el es fr hu id it ja ms nl pl pt-BR pt-PT ro ru sr th vi zh-Hans zh-Hant
+- `flag_guess_lobby_easy` — lib/games/flag_guess.dart (risk medium)
+  - checked: de ko
+  - missing: ar bg cs el es fr hu id it ja ms nl pl pt-BR pt-PT ro ru sr th vi zh-Hans zh-Hant
+- `flag_guess_insane_gate` — lib/games/flag_guess.dart (risk medium)
+  - checked: de ko
+  - missing: ar bg cs el es fr hu id it ja ms nl pl pt-BR pt-PT ro ru sr th vi zh-Hans zh-Hant
+- `flag_guess_game` — lib/games/flag_guess.dart (risk medium)
+  - checked: de ko
+  - missing: ar bg cs el es fr hu id it ja ms nl pl pt-BR pt-PT ro ru sr th vi zh-Hans zh-Hant
+- `which_is_farther_difficulty` — lib/games/which_is_farther.dart (risk medium)
+  - checked: de ko
+  - missing: ar bg cs el es fr hu id it ja ms nl pl pt-BR pt-PT ro ru sr th vi zh-Hans zh-Hant
+- `which_is_farther_lobby_easy` — lib/games/which_is_farther.dart (risk medium)
+  - checked: de ko
+  - missing: ar bg cs el es fr hu id it ja ms nl pl pt-BR pt-PT ro ru sr th vi zh-Hans zh-Hant
+- `which_is_farther_insane_gate` — lib/games/which_is_farther.dart (risk medium)
+  - checked: de ko
+  - missing: ar bg cs el es fr hu id it ja ms nl pl pt-BR pt-PT ro ru sr th vi zh-Hans zh-Hant
+- `which_is_farther_game` — lib/games/which_is_farther.dart (risk medium)
+  - checked: de ko
+  - missing: ar bg cs el es fr hu id it ja ms nl pl pt-BR pt-PT ro ru sr th vi zh-Hans zh-Hant
+- `border_chain_difficulty` — lib/games/border_chain.dart (risk medium)
+  - checked: de ko
+  - missing: ar bg cs el es fr hu id it ja ms nl pl pt-BR pt-PT ro ru sr th vi zh-Hans zh-Hant
+- `border_chain_lobby_easy` — lib/games/border_chain.dart (risk medium)
+  - checked: de ko
+  - missing: ar bg cs el es fr hu id it ja ms nl pl pt-BR pt-PT ro ru sr th vi zh-Hans zh-Hant
+- `border_chain_insane_gate` — lib/games/border_chain.dart (risk medium)
+  - checked: de ko
+  - missing: ar bg cs el es fr hu id it ja ms nl pl pt-BR pt-PT ro ru sr th vi zh-Hans zh-Hant
+- `border_chain_game` — lib/games/border_chain.dart (risk medium)
+  - checked: de ko
+  - missing: ar bg cs el es fr hu id it ja ms nl pl pt-BR pt-PT ro ru sr th vi zh-Hans zh-Hant
+- `respawn_mode` — lib/games/respawn.dart (risk medium)
+  - checked: de ko
+  - missing: ar bg cs el es fr hu id it ja ms nl pl pt-BR pt-PT ro ru sr th vi zh-Hans zh-Hant
+- `respawn_country_picker` — lib/games/respawn.dart (risk low)
+  - checked: de ko
+  - missing: ar bg cs el es fr hu id it ja ms nl pl pt-BR pt-PT ro ru sr th vi zh-Hans zh-Hant
+- `respawn_game` — lib/games/respawn.dart (risk medium)
+  - checked: de ko
+  - missing: ar bg cs el es fr hu id it ja ms nl pl pt-BR pt-PT ro ru sr th vi zh-Hans zh-Hant
+- `respawn_summary` — lib/games/respawn.dart (risk medium)
+  - checked: de ko
+  - missing: ar bg cs el es fr hu id it ja ms nl pl pt-BR pt-PT ro ru sr th vi zh-Hans zh-Hant
 - `social_friends` — lib/social/screens/friends_screen.dart (risk high)
   - checked: ar de el fr id ru th vi
   - missing: bg cs es hu it ja ko ms nl pl pt-BR pt-PT ro sr zh-Hans zh-Hant
@@ -575,6 +658,21 @@ Reached and checked in some languages only; the rest are listed per entry.
 - `social_profile_maps_segmented` — lib/social/widgets/profile_maps.dart (risk high)
   - checked: ar de el fr id ru th vi
   - missing: bg cs es hu it ja ko ms nl pl pt-BR pt-PT ro sr zh-Hans zh-Hant
+- `social_category_list_countries` — lib/social/screens/category_list_screen.dart (risk medium)
+  - checked: de ko
+  - missing: ar bg cs el es fr hu id it ja ms nl pl pt-BR pt-PT ro ru sr th vi zh-Hans zh-Hant
+- `social_category_list_cities` — lib/social/screens/category_list_screen.dart (risk medium)
+  - checked: de ko
+  - missing: ar bg cs el es fr hu id it ja ms nl pl pt-BR pt-PT ro ru sr th vi zh-Hans zh-Hant
+- `social_category_list_flights` — lib/social/screens/category_list_screen.dart (risk medium)
+  - checked: de ko
+  - missing: ar bg cs el es fr hu id it ja ms nl pl pt-BR pt-PT ro ru sr th vi zh-Hans zh-Hant
+- `social_category_item_sheet` — lib/social/screens/category_list_screen.dart (risk medium)
+  - checked: de ko
+  - missing: ar bg cs el es fr hu id it ja ms nl pl pt-BR pt-PT ro ru sr th vi zh-Hans zh-Hant
+- `social_badges` — lib/social/screens/badges_screen.dart (risk medium)
+  - checked: de ko
+  - missing: ar bg cs el es fr hu id it ja ms nl pl pt-BR pt-PT ro ru sr th vi zh-Hans zh-Hant
 - `social_stats_my_stats` — lib/social/screens/stats_screen.dart (risk high)
   - checked: ar de el fr id ru th vi
   - missing: bg cs es hu it ja ko ms nl pl pt-BR pt-PT ro sr zh-Hans zh-Hant
@@ -582,7 +680,7 @@ Reached and checked in some languages only; the rest are listed per entry.
   - checked: ar de el fr id ru th vi
   - missing: bg cs es hu it ja ko ms nl pl pt-BR pt-PT ro sr zh-Hans zh-Hant
 
-## not_started (361)
+## not_started (329)
 
 Runnable, never run.
 
@@ -618,7 +716,6 @@ Runnable, never run.
 - `capitals_screen` — lib/screens/capitals_screen.dart (risk medium)
 - `capitals_screen_largest` — lib/screens/capitals_screen.dart (risk medium)
 - `top_cities_iconic` — lib/screens/landmark_cities_screen.dart (risk medium)
-- `city_stats_visited_expansion` — lib/screens/city_overview_stats_screen.dart (risk medium)
 - `city_tiers_table` — lib/screens/city_tiers_screen.dart (risk medium)
 - `city_tiers_chart` — lib/screens/city_tiers_screen.dart (risk low)
 - `city_tiers_metrics_dialog` — lib/screens/city_tiers_screen.dart (risk medium)
@@ -654,7 +751,6 @@ Runnable, never run.
 - `landmarks_list_archaeological_sites` — lib/screens/landmarks_list_screen.dart (risk medium)
 - `landmarks_list_traditional_villages` — lib/screens/landmarks_list_screen.dart (risk medium)
 - `landmarks_list_castles_forts` — lib/screens/landmarks_list_screen.dart (risk medium)
-- `landmarks_list_palaces` — lib/screens/landmarks_list_screen.dart (risk medium)
 - `landmarks_list_modern_architecture` — lib/screens/landmarks_list_screen.dart (risk medium)
 - `landmarks_list_towers` — lib/screens/landmarks_list_screen.dart (risk medium)
 - `landmarks_list_bridges` — lib/screens/landmarks_list_screen.dart (risk medium)
@@ -678,7 +774,6 @@ Runnable, never run.
 - `landmarks_list_rivers` — lib/screens/landmarks_list_screen.dart (risk medium)
 - `landmarks_list_lakes` — lib/screens/landmarks_list_screen.dart (risk medium)
 - `landmarks_list_waterfalls` — lib/screens/landmarks_list_screen.dart (risk medium)
-- `landmarks_list_islands` — lib/screens/landmarks_list_screen.dart (risk medium)
 - `landmarks_list_mountains` — lib/screens/landmarks_list_screen.dart (risk medium)
 - `landmarks_list_deserts` — lib/screens/landmarks_list_screen.dart (risk medium)
 - `landmarks_list_volcanic_lava` — lib/screens/landmarks_list_screen.dart (risk medium)
@@ -727,7 +822,6 @@ Runnable, never run.
 - `activities_list_festivals_events` — lib/screens/landmarks_list_screen.dart (risk medium)
 - `activities_list_amusement_parks` — lib/screens/landmarks_list_screen.dart (risk medium)
 - `activities_list_football_stadiums` — lib/screens/landmarks_list_screen.dart (risk medium)
-- `activities_list_zoos` — lib/screens/landmarks_list_screen.dart (risk medium)
 - `activities_list_aquariums` — lib/screens/landmarks_list_screen.dart (risk medium)
 - `activities_list_cruise_tours` — lib/screens/landmarks_list_screen.dart (risk medium)
 - `activities_list_cable_cars` — lib/screens/landmarks_list_screen.dart (risk medium)
@@ -773,13 +867,11 @@ Runnable, never run.
 - `flight_route_map_add_log` — lib/screens/add_flight_log_screen.dart (risk medium)
 - `flight_connection` — lib/screens/flight_connection_screen.dart (risk medium)
 - `flight_connection_builder` — lib/screens/flight_connection_screen.dart (risk medium)
-- `flight_overview_stats` — lib/screens/flight_overview_stats_screen.dart (risk medium)
 - `flight_overview_stats_bottom` — lib/screens/flight_overview_stats_screen.dart (risk medium)
 - `aircraft_stats` — lib/screens/aircraft_stats_screen.dart (risk medium)
 - `aircraft_stats_ranking` — lib/screens/aircraft_stats_screen.dart (risk medium)
 - `aircraft_stats_ranking_airline` — lib/screens/aircraft_stats_screen.dart (risk medium)
 - `flight_transfer_group_itinerary` — lib/screens/flight_transfer_stats_screen.dart (risk medium)
-- `flight_frequency_analysis_dropdown` — lib/screens/flight_frequency_stats_screen.dart (risk low)
 - `flight_frequency_memo_dialog` — lib/screens/flight_frequency_stats_screen.dart (risk medium)
 - `purchase_stats` — lib/screens/purchase_stats_screen.dart (risk medium)
 - `purchase_stats_ranking` — lib/screens/purchase_stats_screen.dart (risk medium)
@@ -836,7 +928,6 @@ Runnable, never run.
 - `trip_log_edit` — lib/screens/edit_trip_log_screen.dart (risk low)
 - `trip_log_detail` — lib/screens/trip_log_detail_screen.dart (risk low)
 - `ai_summary_itinerary_tab` — lib/screens/ai_itinerary_view.dart (risk medium)
-- `ai_summary_add_city_dialog` — lib/screens/ai_summary_screen.dart (risk medium)
 - `ai_summary_add_flight_dialog` — lib/screens/ai_summary_screen.dart (risk medium)
 - `ai_summary_add_train_dialog` — lib/screens/ai_summary_screen.dart (risk medium)
 - `ai_summary_add_bus_dialog` — lib/screens/ai_summary_screen.dart (risk medium)
@@ -855,9 +946,6 @@ Runnable, never run.
 - `passport_personal_details` — lib/screens/passport_screen.dart (risk medium)
 - `passport_nationality_dropdown` — lib/screens/passport_screen.dart (risk low)
 - `passport_global_rankings_tab` — lib/screens/passport_screen.dart (risk medium)
-- `passport_visa_detail_map` — lib/screens/passport_visa_detail_screen.dart (risk medium)
-- `passport_visa_detail_list` — lib/screens/passport_visa_detail_screen.dart (risk low)
-- `passport_visa_detail_from_ranking` — lib/screens/passport_visa_detail_screen.dart (risk medium)
 - `visa_screen` — lib/screens/visa_screen.dart (risk medium)
 - `visa_view_notes_dialog` — lib/screens/visa_screen.dart (risk low)
 - `visa_edit_note_dialog` — lib/screens/visa_screen.dart (risk low)
@@ -865,7 +953,6 @@ Runnable, never run.
 - `discover_hub` — lib/screens/discover_screen.dart (risk low)
 - `traveler_type_ai_from_discover` — lib/screens/traveler_type_ai_screen.dart (risk medium)
 - `traveler_type_result` — lib/widgets/traveler_type_result.dart (risk medium)
-- `recommendations_screen` — lib/screens/recommendations_screen.dart (risk low)
 - `recommendations_city_tour` — lib/widgets/city_tour_navigation.dart (risk medium)
 - `country_twin_screen` — lib/screens/country_twin_screen.dart (risk medium)
 - `country_twin_result_widget` — lib/widgets/country_twin_result.dart (risk medium)
@@ -891,26 +978,10 @@ Runnable, never run.
 - `daily_quiz_default_mode_expanded` — lib/screens/daily_quiz_screen.dart (risk medium)
 - `daily_quiz_expert_tab` — lib/screens/daily_quiz_screen.dart (risk medium)
 - `travelog_games_hub` — lib/screens/travelog_games_screen.dart (risk medium)
-- `flag_guess_difficulty` — lib/games/flag_guess.dart (risk medium)
-- `flag_guess_lobby_easy` — lib/games/flag_guess.dart (risk medium)
-- `flag_guess_insane_gate` — lib/games/flag_guess.dart (risk medium)
-- `flag_guess_game` — lib/games/flag_guess.dart (risk medium)
-- `which_is_farther_difficulty` — lib/games/which_is_farther.dart (risk medium)
-- `which_is_farther_lobby_easy` — lib/games/which_is_farther.dart (risk medium)
-- `which_is_farther_insane_gate` — lib/games/which_is_farther.dart (risk medium)
-- `which_is_farther_game` — lib/games/which_is_farther.dart (risk medium)
-- `border_chain_difficulty` — lib/games/border_chain.dart (risk medium)
-- `border_chain_lobby_easy` — lib/games/border_chain.dart (risk medium)
-- `border_chain_insane_gate` — lib/games/border_chain.dart (risk medium)
-- `border_chain_game` — lib/games/border_chain.dart (risk medium)
 - `timezone_impostor_difficulty` — lib/games/timezone_impostor.dart (risk medium)
 - `timezone_impostor_lobby_easy` — lib/games/timezone_impostor.dart (risk medium)
 - `timezone_impostor_insane_gate` — lib/games/timezone_impostor.dart (risk medium)
 - `timezone_impostor_game` — lib/games/timezone_impostor.dart (risk medium)
-- `respawn_mode` — lib/games/respawn.dart (risk medium)
-- `respawn_country_picker` — lib/games/respawn.dart (risk low)
-- `respawn_game` — lib/games/respawn.dart (risk medium)
-- `respawn_summary` — lib/games/respawn.dart (risk medium)
 - `higher_or_lower_metric` — lib/games/higher_or_lower.dart (risk medium)
 - `higher_or_lower_difficulty` — lib/games/higher_or_lower.dart (risk medium)
 - `higher_or_lower_lobby` — lib/games/higher_or_lower.dart (risk medium)
@@ -933,12 +1004,7 @@ Runnable, never run.
 - `social_compare_play_tab` — lib/social/screens/compare/play_tab.dart (risk medium)
 - `social_unfriend_dialog` — lib/social/screens/compare/compare_screen.dart (risk low)
 - `social_change_name_dialog` — lib/social/screens/profile_screen.dart (risk low)
-- `social_category_list_countries` — lib/social/screens/category_list_screen.dart (risk medium)
-- `social_category_list_cities` — lib/social/screens/category_list_screen.dart (risk medium)
-- `social_category_list_flights` — lib/social/screens/category_list_screen.dart (risk medium)
 - `social_category_sort_sheet` — lib/social/screens/category_list_screen.dart (risk low)
-- `social_category_item_sheet` — lib/social/screens/category_list_screen.dart (risk medium)
-- `social_badges` — lib/social/screens/badges_screen.dart (risk medium)
 - `social_badge_sheet` — lib/social/screens/badges_screen.dart (risk medium)
 - `social_stats_rarity_sheet` — lib/social/screens/stats_screen.dart (risk medium)
 - `social_stats_level_sheet` — lib/social/screens/stats_screen.dart (risk medium)

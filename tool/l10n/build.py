@@ -39,7 +39,17 @@ def load_json(path, default=None):
 
 
 def write_json(path, data):
-    path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+    """Writes a copy and swaps it in, waiting out editors and virus scanners that hold the file."""
+    copy = path.with_name(path.name + '.tmp')
+    for attempt in range(20):
+        try:
+            copy.write_text(json.dumps(data, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+            copy.replace(path)
+            return
+        except OSError:
+            if attempt == 19:
+                raise
+            time.sleep(1)
 
 
 def languages():
