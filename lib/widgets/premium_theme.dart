@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:jidoapp/services/christmas_campaign.dart';
 import 'package:jidoapp/services/subscription_service.dart';
 
 /// Shared color palette for the three premium tiers, kept in sync with
@@ -30,22 +31,24 @@ class PremiumTheme {
     }
   }
 
-  /// Only Lifetime gets the rotating-border / vivid-fill treatment.
+  /// Rudolph in the plan's colours while the Christmas theme is on, otherwise
+  /// null (use the normal icon).
+  static String? christmasAvatar(PremiumPlanKind kind) =>
+      ChristmasCampaign.themeActive && kind != PremiumPlanKind.none
+      ? 'assets/christmas/rudolph_${kind.name}.png'
+      : null;
+
+  /// Only Lifetime gets the vivid-fill treatment.
   static bool isVivid(PremiumPlanKind kind) => kind == PremiumPlanKind.lifetime;
 }
 
-/// Wraps [child] in a border of constant [borderWidth], colored with
-/// [colors]. When [animated] is false it's a static gradient (or a flat
-/// color, if [colors] has a single distinct entry repeated) — when true,
-/// the gradient visibly spins around the shape using a rotating
-/// [SweepGradient], giving a "light chasing around the edge" effect.
+/// Wraps [child] in a static gradient border of constant [borderWidth].
 ///
 /// Works for circular avatars too: pass a square [child]/size and set
 /// [borderRadius] to half the side length.
-class PremiumGradientBorder extends StatefulWidget {
+class PremiumGradientBorder extends StatelessWidget {
   final Widget child;
   final List<Color> colors;
-  final bool animated;
   final double borderWidth;
   final double borderRadius;
 
@@ -53,75 +56,25 @@ class PremiumGradientBorder extends StatefulWidget {
     super.key,
     required this.child,
     required this.colors,
-    required this.animated,
     this.borderWidth = 2.5,
     this.borderRadius = 18,
   });
 
   @override
-  State<PremiumGradientBorder> createState() => _PremiumGradientBorderState();
-}
-
-class _PremiumGradientBorderState extends State<PremiumGradientBorder>
-    with SingleTickerProviderStateMixin {
-  AnimationController? _controller;
-
-  @override
-  void initState() {
-    super.initState();
-    if (widget.animated) {
-      _controller =
-      AnimationController(vsync: this, duration: const Duration(seconds: 2))
-        ..repeat();
-    }
-  }
-
-  @override
-  void dispose() {
-    _controller?.dispose();
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
-    final Widget inner = ClipRRect(
-      borderRadius:
-      BorderRadius.circular(widget.borderRadius - widget.borderWidth),
-      child: widget.child,
-    );
-
-    if (!widget.animated) {
-      return Container(
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(widget.borderRadius),
-          gradient: LinearGradient(
-            colors: widget.colors,
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-          ),
+    return Container(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(borderRadius),
+        gradient: LinearGradient(
+          colors: colors,
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
         ),
-        padding: EdgeInsets.all(widget.borderWidth),
-        child: inner,
-      );
-    }
-
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(widget.borderRadius),
-      child: AnimatedBuilder(
-        animation: _controller!,
-        builder: (context, _) {
-          return Container(
-            decoration: BoxDecoration(
-              // 3색을 두 바퀴 반복 배치 -> 색 전체가 고르게 도는 느낌.
-              gradient: SweepGradient(
-                colors: [...widget.colors, ...widget.colors, widget.colors.first],
-                transform: GradientRotation(_controller!.value * 6.283185307179586),
-              ),
-            ),
-            padding: EdgeInsets.all(widget.borderWidth),
-            child: inner,
-          );
-        },
+      ),
+      padding: EdgeInsets.all(borderWidth),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(borderRadius - borderWidth),
+        child: child,
       ),
     );
   }

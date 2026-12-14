@@ -2,6 +2,7 @@ import 'package:jidoapp/ads/banner_ads.dart';
 import 'package:jidoapp/widgets/automatic_back_guard.dart';
 import 'package:jidoapp/services/social_notification_service.dart';
 import 'dart:async';
+import 'package:jidoapp/widgets/subscription_sheet.dart';
 import 'package:jidoapp/services/screen_tracking.dart';
 import 'package:jidoapp/services/launch_paywall_service.dart';
 import 'package:jidoapp/services/screen_registry.dart';
@@ -20,7 +21,6 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:jidoapp/screens/daily_quiz_screen.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'firebase_options.dart';
@@ -30,6 +30,8 @@ import 'package:intl/date_symbol_data_local.dart';
 
 import 'package:jidoapp/screens/login_screen.dart';
 import 'package:jidoapp/screens/onboarding_tutorial_screen.dart';
+import 'package:jidoapp/screens/new_landmarks_screen.dart';
+import 'package:jidoapp/services/app_open_notices.dart';
 import 'package:jidoapp/screens/welcome_screen.dart';
 import 'package:jidoapp/widgets/direct_add_coach.dart';
 import 'package:jidoapp/main_screen.dart';
@@ -280,10 +282,43 @@ void _navigateToQuiz(
   );
 }
 
+/// Opens the new landmark list once the app has reached the home screen.
+Future<void> _openNewLandmarks() async {
+  for (var i = 0; i < 40 && isOnboardingActive; i++) {
+    await Future<void>.delayed(const Duration(milliseconds: 250));
+  }
+  if (isOnboardingActive) return;
+  await navigatorKey.currentState?.push(
+    MaterialPageRoute<void>(builder: (_) => const NewLandmarksScreen()),
+  );
+}
+
+/// Opens the paywall from the sale push, once the offer has been confirmed for
+/// this user. If it isn't (Lifetime owner, sale over), the app just opens.
+Future<void> _openChristmasSale() async {
+  final sub = SubscriptionService.instance;
+  for (var i = 0; i < 40 && sub.christmasOffer == null; i++) {
+    if (sub.isLifetime) return;
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+  }
+  final context = navigatorKey.currentContext;
+  if (sub.christmasOffer == null || context == null || !context.mounted) return;
+  if (SubscriptionSheet.isOpen) return; // the daily paywall got there first
+  await SubscriptionSheet.show(context, triggerContext: 'christmas_push');
+}
+
 void _handleNotificationTap(RemoteMessage message) {
   if (message.data['type'] == 'social_friend_request') {
     final context = navigatorKey.currentContext;
     if (context != null) SocialHub.openFriends(context);
+    return;
+  }
+  if (message.data['type'] == 'new_landmarks') {
+    unawaited(_openNewLandmarks());
+    return;
+  }
+  if (message.data['type'] == 'christmas_sale') {
+    unawaited(_openChristmasSale());
     return;
   }
   final date = message.data['date'] as String?;
@@ -429,14 +464,6 @@ void main() {
         debugPrint('🟢 [DEBUG] 12) AdService.initialize 완료');
       } catch (e, st) {
         debugPrint('🔴 [DEBUG] 12) AdService.initialize 실패: $e');
-        debugPrint('🔴 Stack:\n$st');
-      }
-
-      try {
-        await dotenv.load(fileName: ".env");
-        debugPrint('🟢 [DEBUG] 13) dotenv.load 완료');
-      } catch (e, st) {
-        debugPrint('🔴 [DEBUG] 13) dotenv.load 실패: $e');
         debugPrint('🔴 Stack:\n$st');
       }
 
@@ -1056,6 +1083,7 @@ class _WidgetUpdateWrapperState extends State<WidgetUpdateWrapper> {
     }
 
     isOnboardingActive = true;
+    await AppOpenNotices.skipForNewUser();
     if (mounted) {
       setState(() {
         _showTutorial = false;
@@ -1064,9 +1092,11 @@ class _WidgetUpdateWrapperState extends State<WidgetUpdateWrapper> {
     }
   }
 
-  Future<void> _completeTutorial() async {
+  /// [showEndAd]: 튜토리얼을 끝까지 마친 경우에만 홈으로 가기 전에 광고 1번.
+  Future<void> _completeTutorial({bool showEndAd = false}) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_prefKey, _tutorialVersion);
+    if (showEndAd) await AdService.instance.showTutorialEndAd();
     isOnboardingActive = false;
     if (mounted) setState(() => _showTutorial = false);
   }
@@ -1105,7 +1135,9 @@ class _WidgetUpdateWrapperState extends State<WidgetUpdateWrapper> {
     if (_showTutorial == true) {
       return AnalyticsScreen(
         name: 'onboarding_tutorial',
-        child: OnboardingTutorialScreen(onComplete: _completeTutorial),
+        child: OnboardingTutorialScreen(
+          onComplete: () => _completeTutorial(showEndAd: true),
+        ),
       );
     }
 

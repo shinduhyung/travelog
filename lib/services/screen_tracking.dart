@@ -571,6 +571,7 @@ const Map<String, String> screenGroups = {
   'social_profile': '12-1',
   'social_badges': '12-1',
   'social_category_list': '12-1',
+  'social_top_landmarks': '12-1',
   'social_friends': '12-2',
   'social_leaderboard': '12-2',
   'social_compare': '12-2',

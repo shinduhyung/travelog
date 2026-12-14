@@ -40,6 +40,8 @@ const axios = require('axios');
 const db = admin.firestore();
 
 const RAPIDAPI_KEY = defineSecret('RAPIDAPI_KEY');
+// AeroDataBox is subscribed on a different RapidAPI account than Air Scrapper.
+const AERODATABOX_API_KEY = defineSecret('AERODATABOX_API_KEY');
 const RAPIDAPI_HOST = 'sky-scrapper.p.rapidapi.com'; // confirmed
 
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
@@ -623,4 +625,31 @@ exports.getFlightBookingLink = onCall({secrets: [RAPIDAPI_KEY]}, async (request)
   //       wrap deepLink with the mediaPartnerId tracking link here so clicks earn commission.
   //       For now this returns the raw deepLink with no affiliate tracking applied.
   return {deepLink};
+});
+
+// ─────────────────────────────────────────────────────────────────────────
+// Flight number lookup (AeroDataBox) for the flight log
+// screen. Returns {flight: <first AeroDataBox flight>} or {flight: null}.
+// ─────────────────────────────────────────────────────────────────────────
+exports.lookupFlight = onCall({secrets: [AERODATABOX_API_KEY], timeoutSeconds: 30}, async (request) => {
+  if (!request.auth) throw new HttpsError('unauthenticated', 'Sign-in required.');
+  const flightNumber = String(request.data?.flightNumber ?? '').replace(/\s+/g, '').toUpperCase();
+  const date = String(request.data?.date ?? '').trim();
+  if (!/^[A-Z0-9]{3,8}$/.test(flightNumber) || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    throw new HttpsError('invalid-argument', 'A flight number and a YYYY-MM-DD date are required.');
+  }
+  const host = 'aerodatabox.p.rapidapi.com';
+  try {
+    const resp = await axios.get(`https://${host}/flights/number/${flightNumber}/${date}`, {
+      params: {withAircraft: false, withLocation: false},
+      headers: {'X-RapidAPI-Key': AERODATABOX_API_KEY.value(), 'X-RapidAPI-Host': host},
+      timeout: 20000,
+    });
+    // 204 (empty body) means no such flight that day.
+    return {flight: Array.isArray(resp.data) ? resp.data[0] ?? null : null};
+  } catch (err) {
+    if (err.response?.status === 404) return {flight: null};
+    console.error(`[flight] lookupFlight ${flightNumber} ${date} failed:`, err.response?.status, err.response?.data ?? err.message);
+    throw new HttpsError('unavailable', 'Flight lookup is unavailable right now.');
+  }
 });

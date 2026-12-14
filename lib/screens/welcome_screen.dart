@@ -25,7 +25,7 @@ class _WelcomeScreenState extends State<WelcomeScreen>
   @override
   void initState() {
     super.initState();
-    AdService.instance.setTutorialActive();
+    AdService.instance.setTutorialActive(this);
     AdService.instance
         .logTutorialStep(step: -1, stepName: 'welcome', action: 'view');
     _ctrl = AnimationController(
@@ -42,7 +42,7 @@ class _WelcomeScreenState extends State<WelcomeScreen>
 
   @override
   void dispose() {
-    AdService.instance.clearTutorialActive();
+    AdService.instance.clearTutorialActive(this);
     _ctrl.dispose();
     super.dispose();
   }

@@ -205,8 +205,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             ),
                             child: Row(
                               children: [
-                                const Icon(Icons.workspace_premium_rounded,
-                                    color: Colors.white, size: 26),
+                                if (PremiumTheme.christmasAvatar(kind) case final rudolph?)
+                                  Image.asset(rudolph, width: 36, height: 36)
+                                else
+                                  const Icon(Icons.workspace_premium_rounded,
+                                      color: Colors.white, size: 26),
                                 const SizedBox(width: 12),
                                 Expanded(
                                   child: Column(
@@ -252,7 +255,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           final Widget banner = vivid
                               ? PremiumGradientBorder(
                             colors: colors,
-                            animated: true,
                             borderWidth: 2.5,
                             borderRadius: 18,
                             child: content,
@@ -381,7 +383,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           if (!sub.isPremium || sub.isLifetime) {
                             return const SizedBox.shrink();
                           }
-                          final lifetime = sub.productDetailsFor(SubscriptionService.kLifetimeId);
+                          final lifetime = sub.christmasOffer?.sale ??
+                              sub.productDetailsFor(SubscriptionService.kLifetimeId);
                           final colors = PremiumTheme.lifetime;
                           return GestureDetector(
                             onTap: () => SubscriptionSheet.show(context, triggerContext: 'profile_lifetime_upsell'),
@@ -405,7 +408,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
                               ),
                               child: PremiumGradientBorder(
                                 colors: colors,
-                                animated: true,
                                 borderWidth: 2.5,
                                 borderRadius: 18,
                                 child: Container(

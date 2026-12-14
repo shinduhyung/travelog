@@ -39,15 +39,46 @@ const PACKAGE_NAME = "com.ahnlee.jidoapp";
 const READER_SA = "id-play-revenue-reader@proboscis-2025.iam.gserviceaccount.com";
 
 let _playClient = null;
+let _playAuth = null;
 async function getPlayClient() {
   if (_playClient) return _playClient;
   const auth = new google.auth.GoogleAuth({
     scopes: ["https://www.googleapis.com/auth/androidpublisher"],
   });
-  _playClient = google.androidpublisher({ version: "v3", auth: await auth.getClient() });
+  _playAuth = await auth.getClient();
+  _playClient = google.androidpublisher({ version: "v3", auth: _playAuth });
   return _playClient;
 }
 
+
+// Play Orders API로 주문 1건을 읽어 orders/{orderId}가 없을 때만 만든다.
+async function backfillPlayOrder(db, orderId, source = "backfill") {
+  const ref = db.collection("orders").doc(orderId);
+  if ((await ref.get()).exists) return "exists";
+  await getPlayClient();
+  const url = `https://androidpublisher.googleapis.com/androidpublisher/v3/applications/${PACKAGE_NAME}/orders/${encodeURIComponent(orderId)}`;
+  const o = (await _playAuth.request({ url })).data;
+  const li = (o.lineItems ?? [])[0] ?? {};
+  const money = o.total ?? li.listingPrice ?? null;
+  const micros = money ? Number(money.units ?? 0) * 1e6 + Math.round(Number(money.nanos ?? 0) / 1000) : null;
+  const productId = li.productId ?? null;
+  const isLifetime = productId === "travelog_lifetime" || productId === "travelog_lifetime_christmas";
+  await ref.create({
+    orderId,
+    originalOrderId: orderId.split("..")[0],
+    purchaseToken: o.purchaseToken ?? null,
+    productId,
+    isLifetime,
+    isRenewal: orderId.includes(".."),
+    purchaseTime: o.createTime ? admin.firestore.Timestamp.fromDate(new Date(o.createTime)) : admin.firestore.Timestamp.now(),
+    platform: "android",
+    status: "purchased",
+    priceAmountMicros: micros,
+    priceCurrencyCode: money?.currencyCode ?? null,
+    source,
+  });
+  return `created ${productId} ${micros != null ? micros / 1e6 : "?"} ${money?.currencyCode ?? ""} state=${o.state}`;
+}
 
 // 로그용 구독 상태 요약 (토큰 등 민감값은 넣지 않는다). 실제 구글 응답에서 체험/정가 단계가 어떻게 보이는지 확인하는 용도.
 function summarizeSub(sub) {
@@ -67,6 +98,15 @@ exports.recordPlayTrial = onMessagePublished(
       return;
     }
 
+    // 앱이 못 쓴 안드로이드 주문을 orderId로 orders에 채운다 (수동 1회성: {"backfillOrderIds":["GPA..."]}).
+    if (Array.isArray(msg.backfillOrderIds)) {
+      for (const id of msg.backfillOrderIds.slice(0, 50)) {
+        try { console.log(`[backfill] ${id} -> ${await backfillPlayOrder(admin.firestore(), String(id))}`); }
+        catch (e) { console.error(`[backfill] ${id} failed:`, e.message); }
+      }
+      return;
+    }
+
     if (msg.reconcile === true) {
       await reconcileAll(admin.firestore(), await getPlayClient());
       return;
@@ -80,6 +120,22 @@ exports.recordPlayTrial = onMessagePublished(
     if (msg.voidedPurchaseNotification && (!msg.packageName || msg.packageName === PACKAGE_NAME)) {
       try { console.log(`[lifecycle] play voided -> ${await recordPlayVoided(admin.firestore(), { msg, messageId: event.data?.message?.messageId })}`); }
       catch (e) { console.error("[lifecycle] play voided record failed:", e); }
+      return;
+    }
+    // 1회성 상품(평생권) 구매: 앱이 결제 직후 꺼져도 orders에 남긴다. 금액은 Orders API로 조회.
+    if (msg.oneTimeProductNotification && (!msg.packageName || msg.packageName === PACKAGE_NAME)) {
+      const o = msg.oneTimeProductNotification;
+      if (Number(o.notificationType) !== 1) return; // 1 = PURCHASED, 2 = CANCELED(대기 결제 취소)
+      try {
+        const client = await getPlayClient();
+        const p = (await client.purchases.products.get({ packageName: PACKAGE_NAME, productId: o.sku, token: o.purchaseToken })).data;
+        if (p.purchaseType === 0) { console.log(`[onetime] ${p.orderId} test purchase, skip`); return; }
+        if (p.purchaseState !== 0) { console.log(`[onetime] ${p.orderId} state=${p.purchaseState}, skip`); return; }
+        if (!p.orderId) { console.log("[onetime] no orderId, skip"); return; }
+        console.log(`[onetime] ${p.orderId} -> ${await backfillPlayOrder(admin.firestore(), p.orderId, "rtdn_onetime")}`);
+      } catch (e) {
+        console.error("[onetime] record failed:", e.message);
+      }
       return;
     }
     const n = msg.subscriptionNotification;

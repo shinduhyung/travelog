@@ -9,6 +9,10 @@ import 'package:jidoapp/screens/countries_menu_screen.dart';
 import 'package:jidoapp/screens/explore_menu_screen.dart';
 import 'package:jidoapp/screens/flights_menu_screen.dart';
 import 'package:jidoapp/screens/my_trips_tab_screen.dart';
+import 'package:jidoapp/services/christmas_campaign.dart';
+import 'package:jidoapp/services/app_open_notices.dart';
+import 'package:jidoapp/widgets/christmas/christmas_header.dart';
+import 'package:jidoapp/widgets/new_tag.dart';
 
 class MainScreen extends StatefulWidget {
   final int initialIndex;
@@ -22,7 +26,11 @@ class _MainScreenState extends State<MainScreen> {
   late int _selectedIndex;
 
   List<Widget> get _pages => [
-    const MyTripsTabScreen(),
+    // Pauses the header's snowfall while another tab is showing.
+    TickerMode(
+      enabled: _selectedIndex == 0,
+      child: const MyTripsTabScreen(),
+    ),
     CountriesMenuScreen(isActive: _selectedIndex == 1),
     const CitiesMenuScreen(),
     const ExploreMenuScreen(),
@@ -33,6 +41,7 @@ class _MainScreenState extends State<MainScreen> {
   void initState() {
     super.initState();
     _selectedIndex = widget.initialIndex;
+    NewLandmarks.loadShowNew();
   }
 
   void _onItemTapped(int index) {
@@ -55,12 +64,18 @@ class _MainScreenState extends State<MainScreen> {
     'Flights',
   ];
 
-  final Color mintColor = const Color(0xFF3DDAD7);
+  Color get mintColor => ChristmasCampaign.themeActive
+      ? ChristmasColors.red
+      : const Color(0xFF3DDAD7);
 
   @override
   Widget build(BuildContext context) {
     Localizations.maybeLocaleOf(context);
     return Scaffold(
+      // The status bar strip continues the winter sky of the My Trips header.
+      backgroundColor: ChristmasCampaign.themeActive && _selectedIndex == 0
+          ? ChristmasColors.skyTop
+          : null,
       extendBody: true,
       body: SafeArea(
         bottom: false,
@@ -113,10 +128,26 @@ class _MainScreenState extends State<MainScreen> {
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(
-                            _icons[index],
-                            size: isSelected ? 28 : 24,
-                            color: isSelected ? mintColor : Colors.grey,
+                          Stack(
+                            clipBehavior: Clip.none,
+                            children: [
+                              Icon(
+                                _icons[index],
+                                size: isSelected ? 28 : 24,
+                                color: isSelected ? mintColor : Colors.grey,
+                              ),
+                              if (_labels[index] == 'Explore')
+                                Positioned(
+                                  top: -10,
+                                  left: 14,
+                                  child: ValueListenableBuilder<bool>(
+                                    valueListenable: NewLandmarks.showNew,
+                                    builder: (_, show, _) => show
+                                        ? const IgnorePointer(child: NewTag())
+                                        : const SizedBox.shrink(),
+                                  ),
+                                ),
+                            ],
                           ),
                           const SizedBox(height: 4),
                           FittedBox(

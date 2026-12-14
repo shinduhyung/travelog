@@ -21,6 +21,7 @@ import 'screens/stats_screen.dart';
 import 'services/social_store.dart';
 import 'theme.dart';
 import 'package:jidoapp/services/screen_tracking.dart';
+import 'widgets/top_landmarks.dart' show TopLandmarksScreen;
 import 'widgets/world_map.dart';
 
 class SocialHub {
@@ -130,6 +131,7 @@ const Map<Type, String> _socialScreenNames = {
   ProfileScreen: 'social_profile',
   BadgesScreen: 'social_badges',
   CategoryListScreen: 'social_category_list',
+  TopLandmarksScreen: 'social_top_landmarks',
   FriendsScreen: 'social_friends',
   LeaderboardScreen: 'social_leaderboard',
   CompareScreen: 'social_compare',

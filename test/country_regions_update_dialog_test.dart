@@ -95,14 +95,14 @@ Future<void> _pumpAsync(WidgetTester tester) async {
 void main() {
   for (final first in ['map', 'countrydex']) {
     testWidgets(
-      '$first tap introduces feature then runs original action; both NEW badges disappear',
+      '$first tap introduces feature then runs original action',
       (tester) async {
         tester.view.physicalSize = const Size(1000, 1100);
         tester.view.devicePixelRatio = 1;
         addTearDown(tester.view.resetPhysicalSize);
         addTearDown(tester.view.resetDevicePixelRatio);
         SharedPreferences.setMockInitialValues({});
-        AdService.instance.setTutorialActive();
+        AdService.instance.setTutorialActive('test');
         await tester.runAsync(() => AdminRegionRepository.loadAll());
         final store = _Store();
         var active = false;
@@ -141,11 +141,7 @@ void main() {
           0,
         ); // Entering Countries is passive, never a claim/show.
         expect(find.byType(CountryRegionsUpdateDialog), findsNothing);
-        expect(find.byKey(const ValueKey('regions-new-map')), findsOneWidget);
-        expect(
-          find.byKey(const ValueKey('regions-new-countrydex')),
-          findsOneWidget,
-        );
+        expect(find.text('NEW'), findsNothing);
         if (first == 'countrydex') {
           await tester.tap(find.byKey(const ValueKey('stat-category-1')));
           await tester.pump();
@@ -169,11 +165,6 @@ void main() {
         await tester.tap(find.text('Got it'));
         await _pumpAsync(tester);
         expect(find.byType(CountryRegionsUpdateDialog), findsNothing);
-        expect(find.byKey(const ValueKey('regions-new-map')), findsNothing);
-        expect(
-          find.byKey(const ValueKey('regions-new-countrydex')),
-          findsNothing,
-        );
         if (first == 'map') {
           expect(
             tester

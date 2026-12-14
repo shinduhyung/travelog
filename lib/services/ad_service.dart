@@ -14,6 +14,7 @@ import 'package:facebook_app_events/facebook_app_events.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:jidoapp/services/subscription_service.dart';
 import 'package:jidoapp/services/install_referrer_service.dart';
+import 'package:jidoapp/services/return_visit_signal.dart';
 import 'package:jidoapp/widgets/subscription_sheet.dart';
 import 'package:jidoapp/main.dart' show navigatorKey;
 
@@ -120,7 +121,15 @@ class AdService {
   // 기다리지 않으면서도 새 화면이 안정적으로 자리잡은 뒤에 광고가 뜨게 함.
   static const Duration _screenTransitionAdDelay = Duration(milliseconds: 300);
 
-  bool _isTutorialActive = false;
+  // 웰컴·튜토리얼 화면이 각자 하나씩 잡는 광고 정지권. 화면이 바뀔 때 새 화면의
+  // initState가 이전 화면의 dispose보다 먼저 불리므로, bool 하나로 두면 이전
+  // 화면이 나가면서 새 화면의 정지까지 풀어 버린다.
+  final Set<Object> _tutorialOwners = {};
+  bool get isTutorialActive => _tutorialOwners.isNotEmpty;
+
+  // 튜토리얼 끝 광고가 닫히거나 실패하면 완료된다. 그 광고가 떠 있는 동안만 non-null.
+  Completer<void>? _tutorialEndAd;
+  bool _tutorialEndAdVisible = false;
   bool _isOnboardingActive = false;
   bool _isCountrySelectionActive = false;
   bool _isUiOverlayActive = false; // 로그인/구독/프로필 시트 표시 중
@@ -322,22 +331,59 @@ class AdService {
     debugPrint('[AdService] premium deactivated - ads resumed');
   }
 
-  void setTutorialActive() {
-    _isTutorialActive = true;
+  /// [owner]는 광고를 멈추는 화면(State). 같은 값으로 [clearTutorialActive]를
+  /// 불러야 풀린다.
+  void setTutorialActive(Object owner) {
+    _tutorialOwners.add(owner);
     _refreshTimerState();
   }
 
-  /// [변경] 튜토리얼 종료 시 카운터 리셋뿐 아니라, 이후 3분(180초) 동안
+  /// [변경] 튜토리얼 종료 시 카운터 리셋뿐 아니라, 이후 2분(120초) 동안
   /// 터치와 무관하게 광고를 억제하는 1회성 유예 상태로 진입시킴.
   /// 유예 중엔 recordGlobalTouch()가 무시되고, _refreshTimerState()가
-  /// 130초 대신 180초짜리 타이머를 건다. 유예 기간의 첫 광고가 뜨는
+  /// 115초 대신 120초짜리 타이머를 건다. 유예 기간의 첫 광고가 뜨는
   /// 순간(_presentPendingAd) 플래그가 해제되며 평소 로직으로 복귀한다.
-  void clearTutorialActive() {
-    _isTutorialActive = false;
-    _isPostTutorialGraceActive = true; // 튜토리얼 직후 1회성 3분 유예 시작
+  /// 다른 화면이 아직 정지를 잡고 있으면(웰컴 → 튜토리얼) 아무 것도 풀지 않는다.
+  void clearTutorialActive(Object owner) {
+    if (!_tutorialOwners.remove(owner) || _tutorialOwners.isNotEmpty) return;
+    _isPostTutorialGraceActive = true; // 튜토리얼 직후 1회성 유예 시작
     _touchesSinceLastAd = 0;
     _lastShownAt = DateTime.now(); // 재개 시점부터 두 트리거 다 새로 카운트
     _refreshTimerState();
+  }
+
+  /// 튜토리얼을 끝낸 직후, 홈으로 넘어가기 전에 전면광고를 1번 보여준다.
+  /// 광고가 닫히면(또는 실패하면) 완료되므로, 기다렸다가 홈을 열면 된다.
+  /// 준비된 광고가 없거나 프리미엄이면 바로 완료되고, 다음 광고는 평소처럼
+  /// 튜토리얼 뒤 유예 시간이 지난 다음에 나온다.
+  Future<void> showTutorialEndAd() async {
+    if (_tutorialEndAd != null || _isPausedOutsideTutorial) return;
+    if (_interstitialAd == null || _isLoadedAdStale) return;
+
+    final done = Completer<void>();
+    _tutorialEndAd = done;
+    _tutorialEndAdVisible = false;
+    _clearPendingAd();
+    _showLoadedInterstitial(
+      triggerSource: 'tutorial_end',
+      elapsedSeconds: null,
+      touches: null,
+    );
+
+    // 콜백이 오지 않아도 사용자가 튜토리얼에 갇히지 않게 시간 제한을 둔다.
+    await done.future.timeout(const Duration(seconds: 3), onTimeout: () {});
+    if (_tutorialEndAdVisible && !done.isCompleted) {
+      await done.future.timeout(const Duration(minutes: 3), onTimeout: () {});
+    }
+    _tutorialEndAd = null;
+  }
+
+  /// 튜토리얼 끝 광고였으면 기다리던 쪽을 풀어 주고 true를 돌려준다.
+  bool _completeTutorialEndAd() {
+    final done = _tutorialEndAd;
+    if (done == null) return false;
+    if (!done.isCompleted) done.complete();
+    return true;
   }
 
   /// 온보딩 화면은 실험 축에서 제외 — 항상 광고 차단 (baseline 고정)
@@ -420,9 +466,10 @@ class AdService {
   }
 
   /// 지금 광고를 멈춰야 하는 상태인지.
-  bool get _shouldPauseAds {
+  bool get _shouldPauseAds => isTutorialActive || _isPausedOutsideTutorial;
+
+  bool get _isPausedOutsideTutorial {
     if (_isPremium) return true;
-    if (_isTutorialActive) return true;
     if (_isUiOverlayActive) return true;
     if (_isOnboardingActive) return true;
     if (_preservedPause.isPaused) return true;
@@ -471,6 +518,8 @@ class AdService {
     await _assignOnboardingAbIfNeeded();
     unawaited(InstallReferrerService.recordOnce(_deviceId));
     _logAppOpenEvent(); // 리텐션(D3/D7)·마지막 접속일 계측용 — 매 실행마다 1건
+    // 구독 예측용 광고 최적화 신호: 첫 실행 2~48시간 뒤 재방문 시 1회 (Meta·Firebase)
+    unawaited(ReturnVisitSignal.onAppStart(isFirstLaunch: _isFirstLaunch));
 
     // ─── GDPR/UMP consent 흐름 ────────────────────────────────────────────
     final params = ConsentRequestParameters();
@@ -750,6 +799,7 @@ class AdService {
                   currencyCode: currencyCode,
                   precision: precision,
                   adSourceName: adSourceName,
+                  placement: _tutorialEndAd != null ? 'tutorial_end' : null,
                 );
               };
 
@@ -757,6 +807,7 @@ class AdService {
               .fullScreenContentCallback = FullScreenContentCallback(
             onAdShowedFullScreenContent: (InterstitialAd ad) {
               ScreenTracking.instance.adVisible(true);
+              if (_tutorialEndAd != null) _tutorialEndAdVisible = true;
             },
             onAdImpression: (InterstitialAd ad) {
               // 실제 노출이 몇 번 일어나는지 별도 기록 —
@@ -768,6 +819,7 @@ class AdService {
               ad.dispose();
               _interstitialAd = null;
               loadInterstitialAd();
+              _completeTutorialEndAd();
 
               _dismissCount++;
               if (_dismissCount % _subscriptionPromptEvery == 0) {
@@ -815,7 +867,10 @@ class AdService {
                   _interstitialAd = null;
                   // 띄우기에 실패했으면 이번 광고 차례를 버리지 않고 다시
                   // pending으로 되살려, 다음 화면 전환 때 새 광고로 재시도한다.
-                  _restorePendingAfterShowFailure();
+                  // 튜토리얼 끝 광고는 재시도 없이 바로 홈으로 보낸다.
+                  if (!_completeTutorialEndAd()) {
+                    _restorePendingAfterShowFailure();
+                  }
                   loadInterstitialAd();
                 },
           );
@@ -1020,8 +1075,23 @@ class AdService {
     }
 
     final String triggerSource = _queuedTriggerSource ?? 'timer';
-    final now = DateTime.now();
+    final int? elapsedSeconds = _queuedElapsedSeconds;
+    final int? touches = _queuedTouchesSinceLastAd;
+    _clearPendingAd();
+    _showLoadedInterstitial(
+      triggerSource: triggerSource,
+      elapsedSeconds: elapsedSeconds,
+      touches: touches,
+    );
+  }
 
+  /// 받아둔 전면광고를 띄우고 카운터를 새로 시작한다. 호출 전에
+  /// _interstitialAd가 준비돼 있는지 확인해야 한다.
+  void _showLoadedInterstitial({
+    required String triggerSource,
+    required int? elapsedSeconds,
+    required int? touches,
+  }) {
     // 노출/실패 기록용 — show 직전 광고의 회사와 나이를 캡처
     _shownAdSource = _loadedAdSource;
     _shownAdAgeSeconds = _loadedAdAgeSeconds;
@@ -1030,13 +1100,11 @@ class AdService {
     // "그 순간" 캡처된 값을 그대로 사용해서 triggerSource/경과시간/터치수가
     // 화면 전환 대기로 인해 왜곡되지 않게 한다.
     _pendingTriggerSource = triggerSource;
-    _pendingElapsedSeconds = _queuedElapsedSeconds;
-    _pendingTouchesSinceLastAd = _queuedTouchesSinceLastAd;
-
-    _clearPendingAd();
+    _pendingElapsedSeconds = elapsedSeconds;
+    _pendingTouchesSinceLastAd = touches;
 
     _touchesSinceLastAd = 0;
-    _lastShownAt = now;
+    _lastShownAt = DateTime.now();
     _isPostTutorialGraceActive = false; // 유예 기간의 첫 광고 노출 → 이후 평소 로직으로 전환
     _interstitialAd!.show();
     _interstitialAd = null;

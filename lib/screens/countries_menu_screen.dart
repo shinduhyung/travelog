@@ -53,96 +53,13 @@ class _CountriesMenuScreenState extends State<CountriesMenuScreen> {
   bool _isSharing = false;
   bool _showRegions = false;
   late final CountryRegionsNoticeService _regionsNotice;
-  bool _badgeRefreshQueued = false;
   bool _checkingNotice = false;
-  bool _showFeatureNew = false;
-  int _badgeRevision = 0;
   Timer? _widgetCaptureTimer;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    context.watch<AuthProvider>();
-    _scheduleBadgeRefresh();
-  }
-
-  @override
-  void didUpdateWidget(CountriesMenuScreen oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (!oldWidget.isActive && widget.isActive) _scheduleBadgeRefresh();
-  }
 
   @override
   void dispose() {
     _widgetCaptureTimer?.cancel();
     super.dispose();
-  }
-
-  void _scheduleBadgeRefresh() {
-    if (!mounted || !widget.isActive || _badgeRefreshQueued) return;
-    _badgeRefreshQueued = true;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _badgeRefreshQueued = false;
-      unawaited(_refreshFeatureBadges());
-    });
-    WidgetsBinding.instance.ensureVisualUpdate();
-  }
-
-  Future<void> _refreshFeatureBadges() async {
-    if (!mounted || !widget.isActive) return;
-    final auth = context.read<AuthProvider>();
-    final revision = ++_badgeRevision;
-    final uid = auth.user?.uid;
-    if (!auth.isAuthReady || auth.isSigningIn || auth.isHandlingLoginAction) {
-      if (_showFeatureNew) setState(() => _showFeatureNew = false);
-      return;
-    }
-    try {
-      final pending = await _regionsNotice.isPending(
-        uid: uid,
-        isNewAccount: auth.isNewAccountForRegionsUpdate,
-      );
-      if (mounted &&
-          revision == _badgeRevision &&
-          context.read<AuthProvider>().user?.uid == uid) {
-        setState(() => _showFeatureNew = pending);
-      }
-    } catch (error) {
-      debugPrint('[CountryRegionsNotice] Badge refresh deferred: $error');
-    }
-  }
-
-  Widget _featureBadge(Widget child, String name, {bool enabled = true}) {
-    if (!_showFeatureNew || !enabled) return child;
-    return Stack(
-      alignment: Alignment.center,
-      clipBehavior: Clip.none,
-      children: [
-        child,
-        Positioned(
-          key: ValueKey('regions-new-$name'),
-          top: -9,
-          right: -15,
-          child: IgnorePointer(
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-              decoration: BoxDecoration(
-                color: const Color(0xFFFF7043),
-                borderRadius: BorderRadius.circular(5),
-              ),
-              child:  Text(
-                tr('NEW'),
-                style: TextStyle(
-                  fontSize: 8,
-                  fontWeight: FontWeight.w800,
-                  color: Colors.white,
-                ),
-              ),
-            ),
-          ),
-        ),
-      ],
-    );
   }
 
   /// A feature tap waits for the shared introduction, then runs that exact tap.
@@ -182,10 +99,6 @@ class _CountriesMenuScreenState extends State<CountriesMenuScreen> {
             } catch (error) {
               debugPrint('[CountryRegionsNotice] Local cache failed: $error');
             }
-            if (mounted) {
-              ++_badgeRevision; // Discard badge reads started before acknowledgment.
-              setState(() => _showFeatureNew = false);
-            }
           } finally {
             AdService.instance.clearUiOverlayActive();
           }
@@ -198,7 +111,6 @@ class _CountriesMenuScreenState extends State<CountriesMenuScreen> {
       if (mounted) setState(() => _checkingNotice = false);
     }
     if (canShow()) action();
-    _scheduleBadgeRefresh();
   }
 
   Future<void> _handleStatCategoryTap(int index) async {
@@ -608,14 +520,10 @@ class _CountriesMenuScreenState extends State<CountriesMenuScreen> {
                       ),
                     ],
             ),
-            child: _featureBadge(
-              Icon(
-                item['icon'],
-                color: isSelected ? Colors.white : Colors.grey.shade500,
-                size: 22,
-              ),
-              'countrydex',
-              enabled: index == 0,
+            child: Icon(
+              item['icon'],
+              color: isSelected ? Colors.white : Colors.grey.shade500,
+              size: 22,
             ),
           ),
         ],
@@ -1046,16 +954,13 @@ class _CountriesMenuScreenState extends State<CountriesMenuScreen> {
                                                               !_showRegions,
                                                         ),
                                                       ),
-                                                icon: _featureBadge(
-                                                  Icon(
-                                                    Icons.swap_horiz_rounded,
-                                                    color: _showRegions
-                                                        ? Colors.white
-                                                        : Theme.of(
-                                                            context,
-                                                          ).primaryColor,
-                                                  ),
-                                                  'map',
+                                                icon: Icon(
+                                                  Icons.swap_horiz_rounded,
+                                                  color: _showRegions
+                                                      ? Colors.white
+                                                      : Theme.of(
+                                                          context,
+                                                        ).primaryColor,
                                                 ),
                                               ),
                                             ),

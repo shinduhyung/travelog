@@ -18,7 +18,6 @@ import 'package:provider/provider.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:intl/intl.dart'; // 🆕 이 줄을 추가하세요.
 import 'dart:convert';
-import 'package:http/http.dart' as http;
 import 'package:flutter/foundation.dart';
 import 'dart:developer' as developer; // developer.log 사용을 위해 추가
 import 'package:collection/collection.dart'; // firstWhereOrNull 사용을 위해 추가
@@ -231,8 +230,6 @@ class _TripMapScreenState extends State<TripMapScreen>
   Map<String, List<Map<String, dynamic>>>? _cachedTransportData;
 
 
-  // Google Maps API 키 추가
-  final String _googleMapsApiKey = 'AIzaSyD0n7Lg_t4qdVElZITPc_gBNhifvwavblw';
   Map<String, List<Map<String, dynamic>>> _processedTransportData = {};
   bool _isTransportDataProcessed = false;
 
@@ -462,85 +459,6 @@ class _TripMapScreenState extends State<TripMapScreen>
         cityLatLngMap[aiProvidedName.toLowerCase()] = LatLng(city.latitude, city.longitude);
       }
     }
-    Future<City?> _getCityInfoFromGoogleMaps(String cityNameForSearch, {String? countryIsoA2}) async {
-      Map<String, String> params = {
-        'address': cityNameForSearch,
-        'key': _googleMapsApiKey,
-      };
-      if (countryIsoA2 != null && countryIsoA2.isNotEmpty && countryIsoA2 != 'N/A') {
-        params['components'] = 'country:$countryIsoA2';
-      }
-
-      final uri = Uri.https(
-        'maps.googleapis.com',
-        '/maps/api/geocode/json',
-        params,
-      );
-
-      try {
-        final response = await http.get(uri);
-        if (response.statusCode == 200) {
-          final decodedResponse = json.decode(utf8.decode(response.bodyBytes));
-          if (decodedResponse['status'] == 'OK' && decodedResponse['results'].isNotEmpty) {
-            final result = decodedResponse['results'][0];
-            final location = result['geometry']['location'];
-            final double lat = (location['lat'] as num).toDouble();
-            final double lng = (location['lng'] as num).toDouble();
-            String countryName = 'Unknown';
-            String countryIsoA2Result = 'N/A';
-
-            for (var component in result['address_components']) {
-              if (component['types'].contains('country')) {
-                countryName = component['long_name'];
-                countryIsoA2Result = component['short_name'];
-                break;
-              }
-            }
-            String resolvedCityName = cityNameForSearch;
-            for (var component in result['address_components']) {
-              if (component['types'].contains('locality')) {
-                resolvedCityName = component['long_name'];
-                break;
-              } else if (component['types'].contains('administrative_area_level_2')) {
-                resolvedCityName = component['long_name'];
-                break;
-              } else if (component['types'].contains('airport')) {
-                resolvedCityName = result['formatted_address'].split(',')[0].trim();
-                if(resolvedCityName.toLowerCase().endsWith('airport')) {
-                  resolvedCityName = resolvedCityName.replaceAll(RegExp(r'\sAirport$', caseSensitive: false), '').trim();
-                }
-                break;
-              }
-            }
-
-            return City(
-              name: resolvedCityName,
-              country: countryName,
-              countryIsoA2: countryIsoA2Result,
-              continent: 'Unknown',
-              population: 0,
-              latitude: lat,
-              longitude: lng,
-              capitalStatus: CapitalStatus.none,
-              annualVisitors: 0,
-              avgTemp: 0.0,
-              avgPrecipitation: 0,
-              altitude: 0,
-              gdpNominal: 0.0,
-              gdpPpp: 0.0,
-            );
-          } else {
-            return null;
-          }
-        } else {
-          return null;
-        }
-      } catch (e) {
-        return null;
-      }
-    }
-
-
     // Helper to get LatLng for a city name (공항 데이터베이스 검색 로직 제거)
     Future<LatLng?> _getCityCoordinates(String? cityName) async {
       if (cityName == null || cityName.isEmpty) {
@@ -562,18 +480,7 @@ class _TripMapScreenState extends State<TripMapScreen>
         developer.log('Found city "$cityName" in cityProvider.', name: 'TripMapScreen._getCityCoordinates');
         return LatLng(foundCity.latitude, foundCity.longitude);
       } catch (e) {
-        developer.log('City "$cityName" not found in DB, trying Google Maps...', name: 'TripMapScreen._getCityCoordinates');
-      }
-
-      // 3. Google Maps API에서 검색
-      try {
-        final googleCity = await _getCityInfoFromGoogleMaps(cityName);
-        if (googleCity != null) {
-          developer.log('Found city "$cityName" via Google Maps API.', name: 'TripMapScreen._getCityCoordinates');
-          return LatLng(googleCity.latitude, googleCity.longitude);
-        }
-      } catch (e) {
-        developer.log('Google Maps API failed for "$cityName": $e', name: 'TripMapScreen._getCityCoordinates');
+        developer.log('City "$cityName" not found in DB.', name: 'TripMapScreen._getCityCoordinates');
       }
 
       return null;

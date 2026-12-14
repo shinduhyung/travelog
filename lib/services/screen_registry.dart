@@ -134,6 +134,7 @@ import '../screens/flight_overview_stats_screen.dart' as s116;
 import '../screens/flight_transfer_stats_screen.dart' as s117;
 import '../screens/seat_class_stats_screen.dart' as s118;
 import '../screens/purchase_stats_screen.dart' as s119;
+import '../screens/new_landmarks_screen.dart' as s120;
 
 /// Typed mapping of the widget Flutter has ALREADY built. No builder replay,
 /// element-tree polling, string class names, route replacement, or title matching.
@@ -274,6 +275,7 @@ const Map<Type, String> screenWidgetNames = {
   s117.FlightTransferStatsScreen: 'flight_transfer_stats',
   s118.SeatClassStatsScreen: 'seat_class_stats',
   s119.PurchaseStatsScreen: 'purchase_stats',
+  s120.NewLandmarksScreen: 'new_landmarks',
 };
 
 String? screenNameForWidget(Widget widget) =>

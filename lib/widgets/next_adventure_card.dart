@@ -2,7 +2,6 @@ import 'dart:convert';
 import 'package:jidoapp/widgets/city_report_screen.dart';
 import 'package:jidoapp/utils/storage_name.dart';
 
-import 'package:jidoapp/widgets/new_tag.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -200,8 +199,6 @@ class NextAdventureCard extends StatelessWidget {
                       ),
                     ),
                   ),
-                  const SizedBox(width: 8),
-                  const NewTag(),
                 ],
               ),
             ),

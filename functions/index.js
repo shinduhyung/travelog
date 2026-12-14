@@ -10,6 +10,10 @@ Object.assign(exports, require('./discover/friend_requests'));
 Object.assign(exports, require('./discover/polls'));
 // 제휴업체용 쿠폰 사용 집계 (Play 실시간 알림 → partner_events → 업체 전용 페이지) — functions/partner_system.js
 Object.assign(exports, require('./partner_system'));
+// 2026 크리스마스 평생권 할인 (대상 확인 + 1회 푸시) — functions/christmas_sale.js
+const christmasSale = require('./christmas_sale');
+exports.christmasSaleStatus = christmasSale.christmasSaleStatus;
+exports.sendChristmasSalePush = christmasSale.sendChristmasSalePush;
 // 애플 App Store Server Notifications 수신 (제휴업체 코드·전환 추적, iOS) — functions/apple_notifications.js
 Object.assign(exports, require('./apple_notifications'));
 
@@ -21,6 +25,10 @@ const flightFunctions = require('./flight_functions');
 exports.getFlightPrice = flightFunctions.getFlightPrice;
 exports.getFlightBookingLink = flightFunctions.getFlightBookingLink;
 exports.getFlightInsight = flightFunctions.getFlightInsight;
+exports.lookupFlight = flightFunctions.lookupFlight;
+
+// Trip Log AI (DeepSeek) — functions/trip_log_ai.js
+exports.tripLogAi = require('./trip_log_ai').tripLogAi;
 
 // iOS 구독 갱신 누락 감지 (App Store Server API 폴링) — see functions/subscription_renewal_check.js
 // 아직 배포한 적 없음. functions/SubscriptionKey_4A33FUJNJ9.p8 키 파일이 없어서 지금 올리면
@@ -84,15 +92,20 @@ async function getPlayClient() {
   return _playClient;
 }
 
-// Android 주문의 정확한 국가 + 결제 금액을 orders.get으로 조회
+// Android 주문의 정확한 국가 + 결제 금액 + 실제 결제 시각을 orders.get으로 조회.
+// 함수 런타임 기본 서비스 계정(ADC)으로 REST를 직접 호출한다 — partner_system.js의
+// backfillPlayOrder와 같은 방식(이 googleapis 버전엔 purchases.orders.get이 없음).
+let _playAuth = null;
 async function fetchAndroidOrderInfo(orderId) {
   try {
-    const client = await getPlayClient();
-    const res = await client.purchases.orders.get({
-      packageName: ANDROID_PACKAGE_NAME,
-      orderId: orderId,
-    });
-    const data = res.data;
+    if (!_playAuth) {
+      _playAuth = await new google.auth.GoogleAuth({
+        scopes: ['https://www.googleapis.com/auth/androidpublisher'],
+      }).getClient();
+    }
+    const url = `https://androidpublisher.googleapis.com/androidpublisher/v3/applications/${ANDROID_PACKAGE_NAME}/orders/${encodeURIComponent(orderId)}`;
+    const data = (await _playAuth.request({ url })).data;
+    const createTime = data.createTime ? new Date(data.createTime) : null;
     const country = data.buyerAddress?.buyerCountry ?? null;
     const total = data.total; // {currencyCode, units, nanos}
     let amountStr = null;
@@ -102,10 +115,10 @@ async function fetchAndroidOrderInfo(orderId) {
       const amount = units + nanos;
       amountStr = `${total.currencyCode} ${amount.toLocaleString('en-US', { maximumFractionDigits: 2 })}`;
     }
-    return { country, amountStr };
+    return { country, amountStr, createTime };
   } catch (e) {
     console.error(`[Play] orders.get error (${orderId}):`, e.message ?? e);
-    return { country: null, amountStr: null };
+    return { country: null, amountStr: null, createTime: null };
   }
 }
 
@@ -293,14 +306,50 @@ exports.notifyNewSubscription = onDocumentCreated(
     const orderId = event.params.orderId;
     const platform = order.platform ?? 'unknown';
 
+    // 늦게 기록된 옛 결제는 조용히 원래 날짜로 옮기고 알림/폭죽 없이 끝낸다.
+    // 예: 주문 기록 기능(2026-06) 이전에 산 사용자가 재설치 후 복원하면, 구버전 앱은
+    // 그 옛 주문을 '저장한 순간' 날짜로 새로 만든다. Android는 Play 실제 결제 시각,
+    // iOS는 문서의 purchaseTime(transactionDate)을 기준으로 48시간 넘게 지났으면 늦은 기록.
+    const LATE_MS = 48 * 3600e3;
+    let androidInfo = null;
+    let realTime = order.purchaseTime?.toDate?.() ?? null;
+    if (platform === 'android') {
+      androidInfo = await fetchAndroidOrderInfo(order.orderId ?? orderId);
+      if (androidInfo.createTime) realTime = androidInfo.createTime;
+    }
+    if (realTime && Date.now() - realTime.getTime() > LATE_MS) {
+      const upd = { lateRecorded: true };
+      const stored = order.purchaseTime?.toDate?.();
+      if (platform === 'android' && androidInfo?.createTime &&
+          (!stored || Math.abs(stored - androidInfo.createTime) > 3600e3)) {
+        upd.purchaseTime = admin.firestore.Timestamp.fromDate(androidInfo.createTime);
+        upd.recordedAt = order.purchaseTime ?? admin.firestore.FieldValue.serverTimestamp();
+      }
+      await event.data.ref.update(upd);
+      console.log(`Late-recorded order ${orderId} (real ${realTime.toISOString()}): no notification`);
+      return;
+    }
+    // 대시보드(PC) 폭죽은 이 필드로 트리거된다 — 늦은 기록은 위에서 걸러져 이 값이 없다.
+    await event.data.ref.update({ liveAt: admin.firestore.FieldValue.serverTimestamp() });
+
+    // 재결제(갱신)는 대시보드 구독 목록에만 남기고 푸시는 보내지 않는다.
+    // Android: 주문번호 "<최초>..N" / iOS: transactionId가 최초 originalTransactionId와 다르거나 갱신 감지 표시.
+    const isRenewal = platform === 'android'
+      ? (order.isRenewal === true || orderId.includes('..'))
+      : (order.isAutoDetectedRenewal === true ||
+         (!!order.originalTransactionId && order.originalTransactionId !== orderId));
+    if (isRenewal) {
+      console.log(`Skipping notification for renewal: ${orderId}`);
+      return;
+    }
+
     // 국가/금액 정보 조회
     let country = null;
     let amountStr = null;
 
-    if (platform === 'android') {
-      const info = await fetchAndroidOrderInfo(orderId);
-      country = info.country;
-      amountStr = info.amountStr;
+    if (platform === 'android' && androidInfo) {
+      country = androidInfo.country;
+      amountStr = androidInfo.amountStr;
     }
 
     // 국가를 못 얻었으면 통화 코드 기반 폴백
@@ -320,6 +369,7 @@ exports.notifyNewSubscription = onDocumentCreated(
       travelog_premium_yearly_v2: 'Yearly',
       travelog_premium_monthly: 'Monthly',
       travelog_lifetime: 'Lifetime',
+      travelog_lifetime_christmas: 'Lifetime (Christmas)',
     };
     const productLabel = PRODUCT_LABELS[order.productId] ?? '';
 

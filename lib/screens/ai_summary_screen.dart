@@ -25,7 +25,6 @@ import 'package:jidoapp/providers/unesco_provider.dart'; // 🆕 UNESCO 프로�
 import 'package:jidoapp/screens/trip_map_screen.dart';
 import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
-import 'package:http/http.dart' as http;
 import 'dart:convert';
 import 'dart:math'; // For Haversine formula
 import 'package:collection/collection.dart';
@@ -140,9 +139,6 @@ class _AiSummaryScreenState extends State<AiSummaryScreen> {
   bool _isSavingModifications = false;
   bool _hasUnsavedChanges = false;
   String? _summaryId; // 각 summary를 구분하기 위한 ID
-
-  // Google Maps Geocoding API 키 (사용자 요청에 따라 직접 사용되지 않음, 좌표 기반 계산)
-  final String _googleMapsApiKey = 'AIzaSyD0n7Lg_t4qdVElZITPc_gBNhifvwavblw';
 
 
   @override
@@ -673,85 +669,6 @@ class _AiSummaryScreenState extends State<AiSummaryScreen> {
     return fullName.replaceAll(RegExp(r'\s*(International\s+)?Airport$', caseSensitive: false), '').trim();
   }
 
-  // Google Maps Geocoding API를 사용하여 도시 정보 가져오기 (실제 매칭용)
-  Future<City?> _getCityInfoFromGoogleMaps(String cityNameForSearch, {String? countryIsoA2}) async {
-    Map<String, String> params = {
-      'address': cityNameForSearch,
-      'key': _googleMapsApiKey,
-    };
-    if (countryIsoA2 != null && countryIsoA2.isNotEmpty && countryIsoA2 != 'N/A') {
-      params['components'] = 'country:$countryIsoA2';
-    }
-
-    final uri = Uri.https(
-      'maps.googleapis.com',
-      '/maps/api/geocode/json',
-      params,
-    );
-
-    try {
-      final response = await http.get(uri);
-      if (response.statusCode == 200) {
-        final decodedResponse = json.decode(utf8.decode(response.bodyBytes));
-        if (decodedResponse['status'] == 'OK' && decodedResponse['results'].isNotEmpty) {
-          final result = decodedResponse['results'][0];
-          final location = result['geometry']['location'];
-          final double lat = (location['lat'] as num).toDouble(); // num을 double로 명시적 캐스팅
-          final double lng = (location['lng'] as num).toDouble(); // num을 double로 명시적 캐스팅
-          String countryName = 'Unknown';
-          String countryIsoA2Result = 'N/A';
-
-          for (var component in result['address_components']) {
-            if (component['types'].contains('country')) {
-              countryName = component['long_name'];
-              countryIsoA2Result = component['short_name'];
-              break;
-            }
-          }
-          String resolvedCityName = cityNameForSearch;
-          for (var component in result['address_components']) {
-            if (component['types'].contains('locality')) {
-              resolvedCityName = component['long_name'];
-              break;
-            } else if (component['types'].contains('administrative_area_level_2')) {
-              resolvedCityName = component['long_name'];
-              break;
-            } else if (component['types'].contains('airport')) {
-              resolvedCityName = result['formatted_address'].split(',')[0].trim();
-              if(resolvedCityName.toLowerCase().endsWith('airport')) {
-                resolvedCityName = resolvedCityName.replaceAll(RegExp(r'\sAirport$', caseSensitive: false), '').trim();
-              }
-              break;
-            }
-          }
-
-          return City(
-            name: resolvedCityName,
-            country: countryName,
-            countryIsoA2: countryIsoA2Result,
-            continent: 'Unknown',
-            population: 0,
-            latitude: lat,
-            longitude: lng,
-            capitalStatus: CapitalStatus.none,
-            annualVisitors: 0,
-            avgTemp: 0.0,
-            avgPrecipitation: 0,
-            altitude: 0,
-            gdpNominal: 0.0,
-            gdpPpp: 0.0,
-          );
-        } else {
-          return null;
-        }
-      } else {
-        return null;
-      }
-    } catch (e) {
-      return null;
-    }
-  }
-
   Future<City?> _findCity(String nameToSearch, String aiProvidedCountryIsoA2) async {
     final cityProvider = context.read<CityProvider>();
     final countryProvider = context.read<CountryProvider>();
@@ -814,13 +731,7 @@ class _AiSummaryScreenState extends State<AiSummaryScreen> {
       return foundCity;
     }
 
-    // CityProvider에서 못 찾으면 Google Maps API로 검색
-    final googleCity = await _getCityInfoFromGoogleMaps(nameToSearch, countryIsoA2: aiProvidedCountryIsoA2);
-    if (googleCity != null) {
-      return googleCity;
-    } else {
-      return null;
-    }
+    return null;
   }
 
   // Haversine formula to calculate distance between two lat/lng points

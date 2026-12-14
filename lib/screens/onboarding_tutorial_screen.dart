@@ -106,7 +106,7 @@ class _OnboardingTutorialScreenState extends State<OnboardingTutorialScreen>
   @override
   void initState() {
     super.initState();
-    AdService.instance.setTutorialActive();
+    AdService.instance.setTutorialActive(this);
     _logStep('view');
     _fadeCtrl = AnimationController(vsync: this, duration: const Duration(milliseconds: 500));
     _fadeAnim = CurvedAnimation(parent: _fadeCtrl, curve: Curves.easeOut);
@@ -119,7 +119,7 @@ class _OnboardingTutorialScreenState extends State<OnboardingTutorialScreen>
 
   @override
   void dispose() {
-    AdService.instance.clearTutorialActive();
+    AdService.instance.clearTutorialActive(this);
     _fadeCtrl.dispose();
     _slideCtrl.dispose();
     super.dispose();
@@ -162,7 +162,11 @@ class _OnboardingTutorialScreenState extends State<OnboardingTutorialScreen>
     });
   }
 
+  bool _finished = false;
+
   void _finishOnboarding() {
+    if (_finished) return; // 끝 광고가 뜨기 전에 버튼을 또 눌러도 한 번만 처리
+    _finished = true;
     _logStep('complete');
     final countryProvider = context.read<CountryProvider>();
     final landmarksProvider = context.read<LandmarksProvider>();

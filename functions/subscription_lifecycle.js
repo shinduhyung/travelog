@@ -232,8 +232,10 @@ async function recordAppleLifecycle(db, { decoded, tx, renewal, sandbox }) {
 // 이미 있는 문서의 purchaseTime/uid는 절대 덮어쓰지 않는다.
 async function upsertAppleOrder(db, { type, rawType, tx, sandbox }) {
   if (sandbox) return "skip-sandbox";
-  if (!tx?.transactionId || !tx.expiresDate) return "skip-no-tx";
-  if (rawType !== "DID_RENEW" && rawType !== "SUBSCRIBED") return "skip-type";
+  // ONE_TIME_CHARGE = 평생권 같은 1회성 구매 (만료일 없음). 앱이 결제 직후 꺼져도 서버가 기록한다.
+  const isOneTime = rawType === "ONE_TIME_CHARGE";
+  if (!tx?.transactionId || (!isOneTime && !tx.expiresDate)) return "skip-no-tx";
+  if (rawType !== "DID_RENEW" && rawType !== "SUBSCRIBED" && !isOneTime) return "skip-type";
   const ref = db.collection(ORDERS).doc(safeId(tx.transactionId));
   const price = tx.price;
   try {
@@ -241,13 +243,13 @@ async function upsertAppleOrder(db, { type, rawType, tx, sandbox }) {
       orderId: tx.transactionId,
       originalTransactionId: tx.originalTransactionId ?? null,
       productId: tx.productId ?? null,
-      isLifetime: false,
+      isLifetime: isOneTime,
       purchaseTime: ts(tx.purchaseDate) ?? admin.firestore.Timestamp.now(),
       platform: "ios",
       status: "purchased",
       priceAmountMicros: price != null ? price * 1000 : null,
       priceCurrencyCode: tx.currency ?? null,
-      knownExpiresDate: ts(tx.expiresDate),
+      knownExpiresDate: isOneTime ? null : ts(tx.expiresDate),
       isAutoDetectedRenewal: rawType === "DID_RENEW",
       isPromoOverride: price === 0,
       source: "asn",
@@ -332,13 +334,18 @@ async function recordPlayLifecycle(db, { msg, messageId, sub }) {
   return `${type} ${result} order=${orderResult}`;
 }
 
-// 갱신(2)·결제 복구(1)는 새 결제가 생긴 것이라, 앱이 안 열려도 orders에 남긴다.
+// 신규 구매(4)·갱신(2)·결제 복구(1)는 새 결제가 생긴 것이라, 앱이 안 열려도 orders에 남긴다.
+// (신규 구매도 결제창 도중 앱 종료·지연 결제 승인이면 앱이 주문을 못 쓰고 다음 실행까지 빠진다.)
 // 앱도 같은 문서 ID(orderId)로 쓰고 이미 있으면 건너뛰므로 create()로 중복을 막는다.
 async function createPlayRenewalOrder(db, { code, sub, purchaseToken }) {
-  if (code !== 2 && code !== 1) return "skip-type";
+  if (code !== 2 && code !== 1 && code !== 4) return "skip-type";
   if (!sub) return "skip-no-sub";
   if (sub.testPurchase != null) return "skip-test";
   const item = sub.lineItems?.[0] ?? {};
+  // 무료 체험 시작은 결제가 아니다 (체험 후 첫 결제는 RENEWED로 와서 그때 기록된다).
+  if (code === 4 && item.offerPhase?.freeTrial) return "skip-trial";
+  // 결제 대기(지연 결제) 중이면 아직 돈이 안 들어왔다. 승인되면 PURCHASED가 다시 오지는 않지만 앱 복원이 기록한다.
+  if (code === 4 && sub.subscriptionState === "SUBSCRIPTION_STATE_PENDING") return "skip-pending";
   const orderId = sub.latestOrderId ?? item.latestSuccessfulOrderId ?? null;
   if (!orderId) return "skip-no-order";
   const rp = item.autoRenewingPlan?.recurringPrice;

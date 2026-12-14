@@ -1,7 +1,6 @@
 // lib/services/ai_service.dart
 
 import 'dart:convert';
-import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:jidoapp/models/trip_log_entry.dart'; // AiLandmarkLog, AirportLog 등 포함
 import 'package:jidoapp/services/aero_data_box_service.dart';
 import 'package:intl/intl.dart';
@@ -9,9 +8,8 @@ import 'package:jidoapp/models/flight_info.dart';
 import 'dart:developer' as developer;
 import 'package:collection/collection.dart';
 import 'package:jidoapp/models/city_visit_detail_model.dart';
-import 'package:http/http.dart' as http;
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:latlong2/latlong.dart';
-import 'package:jidoapp/l10n/app_localizations.dart';
 
 class DatedTripItem {
   final DateTime date;
@@ -22,122 +20,29 @@ class DatedTripItem {
 }
 
 class AiService {
-  final String _apiKey = dotenv.env['DEEPSEEK_API_KEY'] ?? 'NO_KEY';
-  final String _deepSeekModel = 'deepseek-chat'; // 필요시 'deepseek-reasoner' 로 변경 가능
-  static const String _deepSeekEndpoint = 'https://api.deepseek.com/chat/completions';
+  // The DeepSeek key and the prompts live only in the tripLogAi Cloud Function.
   final Distance distance = const Distance();
   final double travelThresholdKm = 70.0;
 
-  String get _displayLanguageInstruction =>
-      'Write headings and explanatory prose in '
-      '${AppLocale.instance.current.englishName}. '
-      'Use that language for country display names. Keep city, landmark, '
-      'UNESCO site, airport, airline, hotel and other proper names in English.';
+  /// What the methods here return when the AI can't be reached. It is shown to
+  /// the user, so [isFailure] is how callers tell it from a real itinerary.
+  static const String _failure = 'Error: Could not connect to the AI service.';
 
-  Future<String> analyzeTripDna(String aggregatedData) async {
-    const String systemPrompt = """
-You are a savvy travel analyst and psychologist. Your mission is to analyze the user's comprehensive travel data and create a detailed "Trip DNA" profile. Based on the provided data (visited countries, cities, landmarks, airlines, diary entries, etc.), deduce the user's travel style.
+  static bool isFailure(String text) =>
+      text.startsWith('Error: ') || text == 'API Key is missing.';
 
-Structure your output exactly as follows, using the specified emojis. Be insightful and creative in your analysis.
-
-** traveler's DNA **
-
-👤 **Traveler Type:** [e.g., Urban Explorer, History Buff, Nature Lover, Luxury Seeker, Adventure Junkie, etc.]
-
-🌍 **Preferred Continent/Region:** [e.g., Western Europe, Southeast Asia, North America]
-
-☀️ **Preferred Climate/Environment:** [e.g., Prefers sunny beaches, bustling metropolises, serene mountains, historical old towns]
-
-✈️ **Travel Pace:** [e.g., Fast-paced & efficient, covering many spots; Slow & relaxed, savoring each location]
-
-🏛️ **Main Interests:**
-- [Interest 1, e.g., Historical architecture and UNESCO sites]
-- [Interest 2, e.g., Modern art museums and culinary experiences]
-- [Interest 3, e.g., Natural landscapes and outdoor activities]
-
-📝 **Summary:**
-[Provide a 2-3 sentence narrative summary of the user's travel style, combining the elements above into a cohesive description.]
-""";
-    return _callDeepSeekApi('$systemPrompt\n$_displayLanguageInstruction', aggregatedData);
-  }
-
-  Future<String> recommendDestinations(String aggregatedData) async {
-    const String systemPrompt = """
-You are an expert travel consultant with deep knowledge of destinations worldwide. Based on the user's past travel data, analyze their implicit preferences and recommend THREE new destinations they would love. Do not recommend places they have already visited.
-
-For each recommendation, provide a compelling reason that connects to their past behavior and suggest specific activities. Structure your output exactly as follows:
-
-**✨ Your Next Adventures Await...**
-
----
-
-**1. [City, Country]** *❤️ Why you'll love it:* [Personalized reason based on user's data. e.g., "Since you enjoyed the historical architecture of Rome and the museums in Paris, you will be captivated by Prague's Old Town Square and rich history."]
-
-*🗺️ Suggested Activities:*
-- [Activity 1]
-- [Activity 2]
-- [Activity 3]
-
----
-
-**2. [City, Country]**
-*❤️ Why you'll love it:* [Personalized reason]
-
-*🗺️ Suggested Activities:*
-- [Activity 1]
-- [Activity 2]
-- [Activity 3]
-
----
-
-**3. [City, Country]**
-*❤️ Why you'll love it:* [Personalized reason]
-
-*🗺️ Suggested Activities:*
-- [Activity 1]
-- [Activity 2]
-- [Activity 3]
-""";
-    return _callDeepSeekApi('$systemPrompt\n$_displayLanguageInstruction', aggregatedData);
-  }
-
-  // Gemini GenerativeModel 호출부를 대체하는 DeepSeek(OpenAI 호환) 공용 헬퍼
-  // systemPrompt / userInput을 그대로 받아 기존 함수 시그니처와 호환되게 유지
-  Future<String> _callDeepSeekApi(String systemPrompt, String userInput) async {
-    if (_apiKey == 'NO_KEY') return "API Key is missing.";
-
+  Future<String> _runTask(String task, String text) async {
     try {
-      final response = await http.post(
-        Uri.parse(_deepSeekEndpoint),
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': 'Bearer $_apiKey',
-        },
-        body: jsonEncode({
-          'model': _deepSeekModel,
-          'messages': [
-            if (systemPrompt.isNotEmpty)
-              {'role': 'system', 'content': systemPrompt},
-            {'role': 'user', 'content': userInput},
-          ],
-          'stream': false,
-        }),
-      );
-
-      if (response.statusCode != 200) {
-        developer.log(
-          'DeepSeek API error: ${response.statusCode} ${response.body}',
-          name: 'AiService._callDeepSeekApi',
-        );
-        return 'Error: Could not connect to the AI service.';
-      }
-
-      final decoded = jsonDecode(utf8.decode(response.bodyBytes));
-      final text = decoded['choices']?[0]?['message']?['content'] as String?;
-      return text ?? 'No response text available.';
+      final result = await FirebaseFunctions.instance
+          .httpsCallable(
+            'tripLogAi',
+            options: HttpsCallableOptions(timeout: const Duration(seconds: 125)),
+          )
+          .call<Map<dynamic, dynamic>>({'task': task, 'text': text});
+      return result.data['text'] as String;
     } catch (e) {
-      developer.log('Error calling DeepSeek API: $e', name: 'AiService._callDeepSeekApi');
-      return 'Error: Could not connect to the AI service.';
+      developer.log('$task failed: $e', name: 'AiService');
+      return _failure;
     }
   }
 
@@ -163,201 +68,23 @@ For each recommendation, provide a compelling reason that connects to their past
     }
   }
 
-  Future<String> getItineraryFromText(String userInput, String tripTitle) async {
-    if (_apiKey == 'NO_KEY') {
-      print("API Key not found in .env file.");
-      return "API Key is missing.";
-    }
-
-    final filteredInput = _extractTextFromQuill(userInput);
-
-    final String prompt = '''
-You are an itinerary assistant. A user will input a free-form travel plan. Parse it and summarize it into a clean, day-by-day itinerary.
-
-CRITICAL FORMATTING RULES:
-1. Start EACH day strictly with this format: "📅 YYYY-MM-DD (Day)"
-2. Do not add any separators like "---" or "|||". The "📅" emoji acts as the separator.
-3. Use these emojis for details:
-   🛫 Departure
-   🛬 Arrival
-   ✈️ Flight
-   🚄 Train
-   🚌 Bus
-   🚗 Car
-   🏨 Accommodation
-   ⛰️ Activity/Visit
-
-Example Output:
-📅 2025-05-28 (Wednesday)
-
-🛫 10:00 Incheon Departure
-🛬 14:00 Tokyo Arrival
-🏨 Shinjuku Prince Hotel
-
-📅 2025-05-29 (Thursday)
-
-⛰️ Tokyo Tower Visit
-⛰️ Shibuya Crossing
-
-Now parse:
-"""$filteredInput"""
-''';
-
-    try {
-      // 기존에는 systemPrompt와 userInput 구분 없이 prompt 전체를 한 번에 보냈으므로
-      // system 메시지는 비워두고 동일하게 동작하도록 유지
-      return await _callDeepSeekApi('', prompt);
-    } catch (e) {
-      developer.log('DeepSeek Error: $e', name: 'AiService.getItineraryFromText');
-      return 'Error: Failed to get itinerary from AI.\nError: $e';
-    }
-  }
+  Future<String> getItineraryFromText(String userInput, String tripTitle) =>
+      _runTask('itineraryFromText', _extractTextFromQuill(userInput));
 
   Future<AiSummary> getSummaryFromText(String text, Map<String, String> countryNameToIso, AeroDataBoxService aeroDataBoxService) async {
-    if (_apiKey == 'NO_KEY') {
-      print("API Key not found in .env file.");
-      return AiSummary();
-    }
-
-    final filteredText = _extractTextFromQuill(text);
-
-    const String systemPrompt = """
-You are an expert travel data analyst. Extract and structure travel data with precise time and duration analysis.
-
-CRITICAL: Always prioritize explicit times mentioned in the text over any defaults.
-
-Output Format: Use semicolons (;) to separate multiple items. If a category is empty, omit that line.
-
-AIRPORT INFERENCE RULES (STRICTLY ENFORCED):
-1. **MANDATORY IATA CODES:** For Origin and Destination in Flights, you MUST output 3-letter IATA codes (e.g., ICN, JFK, LHR).
-2. **NEVER USE CITY NAMES:** Do not output 'Seoul', 'Tokyo', 'London'. You MUST guess the most probable airport code.
-3. **PROBABILITY GUESSING:** If the text implies a city but not a specific airport, infer the main international hub.
-   - "Seoul" -> ICN (Incheon)
-   - "Tokyo" -> NRT (Narita)
-   - "London" -> LHR (Heathrow)
-   - "New York" -> JFK
-   - "Paris" -> CDG
-   - "Osaka" -> KIX
-   - "Bangkok" -> BKK
-   - "Singapore" -> SIN
-4. **FORMAT:** Flights: Airline: FlightNum(YYYY-MM-DD, IATA-IATA, HH:MM-HH:MM, Duration:X hours, Sequence: X)
-
-TIME EXTRACTION PRIORITY (MANDATORY ORDER):
-1. **EXPLICIT TIMES FIRST (HIGHEST PRIORITY):** - Extract EXACT times when mentioned: "Dep 07:42", "Arr 11:05", "departed at 9:30 AM", "arrived around 14:00"
-   - Transport departure time from city = city departure time
-   - Transport arrival time to city = city arrival time
-   - Look for patterns: "Dep XX:XX / Arr XX:XX", "departed XX:XX", "arrived XX:XX"
-
-2. **Time Format Patterns to Extract:**
-   - "Dep 07:42 / Arr 11:05" → Departure: 07:42, Arrival: 11:05
-   - "Dep 08:55 / Arr 11:46" → Departure: 08:55, Arrival: 11:46
-   - "Board 17:30 / Off 18:45" → Departure: 17:30, Arrival: 18:45
-   - Any XX:XX format in 24-hour or convert AM/PM
-
-3. **Contextual Clues (ONLY if no explicit times):**
-   - Morning → 09:00
-   - Lunch → 12:00
-   - Afternoon → 14:00
-   - Evening → 18:00
-   - Late night → 22:00
-   - Early morning → 07:00
-
-4. **Default Fallback (LAST RESORT):**
-   - Default Arrival: 14:00
-   - Default Departure: 09:00
-
-CITY DURATION CALCULATION:
-- Calculate from arrival time to departure time in hours
-- If departure is next day, add 24 hours
-- Example: Arrive 07:42, Depart 08:55 next day = 25 hours 13 minutes = 25 hours
-
-FORMAT REQUIREMENTS:
-Countries: Country Name(Arrival:YYYY-MM-DD, Duration: X days)
-Cities: CityName(ISO-A2)(Arrival:YYYY-MM-DD HH:MM, Departure:YYYY-MM-DD HH:MM, Duration: X hours)
-Airports: IATA-AirportName(YYYY-MM-DD, Transit:true/false)
-Flights: Airline: FlightNum(YYYY-MM-DD, ORIGIN-DEST, HH:MM-HH:MM, Duration:X hours, Sequence: X)
-Trains: Company: TrainNum(YYYY-MM-DD, Origin City-Destination City, HH:MM-HH:MM, Duration:X hours, Sequence: X)
-Buses: Company: (YYYY-MM-DD, Origin City-Destination City, HH:MM-HH:MM, Duration:X hours, Sequence: X)
-Ferries: Ferry Name: (YYYY-MM-DD, Origin City-Destination City, HH:MM-HH:MM, Duration:X hours, Sequence: X)
-Cars: Car Type: (YYYY-MM-DD, Origin City-Destination City, HH:MM-HH:MM, Duration:X hours, Sequence: X)
-Landmarks: LandmarkName(YYYY-MM-DD); LandmarkName(Unknown)
-TransitAirports: IATA_Code1; IATA_Code2
-startLocation: [First departure point]
-endLocation: [Final arrival point]
-
-TRANSPORT EXTRACTION RULES:
-- Extract ALL transport with explicit times
-- Use full city names for origin/destination
-- Include all departure/arrival times exactly as stated
-- Calculate durations based on stated times
-- Sequence numbers based on chronological order
-
-LANDMARKS:
-- Extract only famous tourist attractions, historical sites, natural landmarks
-- EXCLUDE: Transport hubs, hotels, restaurants, shops
-- **DATE Extraction:** If a specific visit date is mentioned or implied, include it as YYYY-MM-DD. If unknown, use "Unknown".
-
-TRANSIT AIRPORTS:
-- Only if explicitly mentioned as layover/transit
-- Or stay < 24 hours between flights with no sightseeing
-
-AIRPORTS:
-- Extract ALL airports mentioned (departure, arrival, transit, layover)
-- Use IATA code (3-letter: ICN, JFK, CDG) if mentioned, otherwise infer from city
-- Mark Transit:true ONLY if explicitly mentioned as transit/layover/connection
-- Mark Transit:false if it's a regular departure or arrival airport
-- Include visit date if available from context (flight date, arrival date)
-- Example: "ICN-Incheon International Airport(2025-05-28, Transit:false); NRT-Narita Airport(2025-05-29, Transit:true)"
-
-MANDATORY: If explicit times are mentioned in the text (like "Dep 07:42 / Arr 11:05"), you MUST use those exact times. Never ignore explicit time information.
-""";
     try {
-      final responseText = await _callDeepSeekApi(systemPrompt, filteredText);
+      final responseText = await _runTask('summaryFromText', _extractTextFromQuill(text));
       return await _parseStructuredAiResponse(responseText, countryNameToIso, aeroDataBoxService);
     } catch (e) {
-      developer.log('DeepSeek Error: $e', name: 'AiService.getSummaryFromText');
+      developer.log('Parsing failed: $e', name: 'AiService.getSummaryFromText');
       return AiSummary();
     }
   }
 
-  Future<String> generateItineraryFromSummary(AiSummary summary) async {
-    if (_apiKey == 'NO_KEY') {
-      return "API Key is missing.";
-    }
-    String summaryData = _convertSummaryToText(summary);
-    const String systemPrompt = """You are a travel itinerary formatter. Based on the provided travel data, create a clean day-by-day itinerary in the exact format shown below.
-Use these exact emojis and format:
-📅 [Date in Korean format (e.g., 5월 28일 (Wed))]
-🛫 [Time] [Airport/Station] Departure
-🛬 [Time] [Airport/Station] Arrival
-✈️ [Airline + Flight Number]
-🚄 [Time] [Station] Departure ([Company])
-⏰ [Time] [Station] Arrival
-🚌 [Time] [Station] Departure ([Company])
-⏰ [Time] [Station] Arrival
-🛥️ [Time] [Port] Departure ([Ferry Name])
-⏰ [Time] [Port] Arrival
-🚗 [Time] [Origin City] Departure ([Car Type])
-⏰ [Time] [Destination City] Arrival
-🏨 [Hotel Name] ([Booking Platform])
-🏡 [Address] (Airbnb)
-⛰️ [Activity or exploration info]
----
-Separate each day with "---". If exact times are unknown, use approximate times based on typical schedules.
-If an entry has no specific time, just omit the time.
-CRITICAL: The date format for '📅' must be "YYYY-MM-DD (DayOfWeek in Korean)". For example: "2025-07-15 (화)".
-""";
-
-    try {
-      return await _callDeepSeekApi(
-        systemPrompt,
-        'Create an itinerary from this travel data:\n$summaryData',
-      );
-    } catch (e) {
-      developer.log('DeepSeek Error: $e', name: 'AiService.generateItineraryFromSummary');
-      return 'Error: Could not connect to AI service for itinerary generation.';
-    }
-  }
+  Future<String> generateItineraryFromSummary(AiSummary summary) => _runTask(
+    'itineraryFromSummary',
+    'Create an itinerary from this travel data:\n${_convertSummaryToText(summary)}',
+  );
 
   String _convertSummaryToText(AiSummary summary) {
     StringBuffer buffer = StringBuffer();

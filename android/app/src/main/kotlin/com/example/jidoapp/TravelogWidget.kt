@@ -3,6 +3,7 @@ package com.example.jidoapp
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
 import android.content.Context
+import android.content.Intent
 import android.app.PendingIntent
 import android.graphics.BitmapFactory
 import android.view.View
@@ -48,7 +49,7 @@ class TravelogWidget : AppWidgetProvider() {
         }
 
         // 전체 위젯 클릭 → 앱 열기
-        val launchIntent = context.packageManager.getLaunchIntentForPackage(packageName)
+        val launchIntent = Intent(context, TravelogActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         val launchPendingIntent = PendingIntent.getActivity(
             context, 0, launchIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE

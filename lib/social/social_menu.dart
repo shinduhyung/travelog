@@ -38,44 +38,11 @@ class SocialMenu extends StatelessWidget {
             ),
             const SizedBox(width: 8),
             Expanded(
-              child: SocialShortcut(icon: Icons.bar_chart_rounded, label: 'Stats', isNew: true, onTap: onStats),
+              child: SocialShortcut(icon: Icons.bar_chart_rounded, label: 'Stats', onTap: onStats),
             ),
           ],
         ),
       ],
-    );
-  }
-}
-
-// ─────────────────────────────────────────────
-// 신규 기능 안내용 NEW 태그. (정적 — 애니메이션 없음)
-// ─────────────────────────────────────────────
-class _NewBadge extends StatelessWidget {
-  const _NewBadge();
-
-  @override
-  Widget build(BuildContext context) {
-    Localizations.maybeLocaleOf(context);
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(colors: [Color(0xFFFF6B9D), Color(0xFFFFB300)]),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: Colors.white, width: 1.5),
-        boxShadow: [BoxShadow(color: const Color(0xFFFFB300).withOpacity(0.6), blurRadius: 8, spreadRadius: 0.5)],
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(Icons.auto_awesome_rounded, size: 9, color: Colors.white),
-          SizedBox(width: 2),
-          Text(
-            tr('NEW'),
-            maxLines: 1,
-            style: TextStyle(fontSize: 9, fontWeight: FontWeight.w900, color: Colors.white, letterSpacing: 0.3),
-          ),
-        ],
-      ),
     );
   }
 }
@@ -214,7 +181,6 @@ class SocialMenuCard extends StatelessWidget {
                         ),
                         child: const Icon(Icons.people_alt_rounded, color: Color(0xFFB0445F), size: 26),
                       ),
-                      const Positioned(top: -7, right: -7, child: _NewBadge()),
                     ],
                   ),
                   const SizedBox(width: 14),

@@ -196,7 +196,10 @@ class TripLogProvider with ChangeNotifier {
     if (index == -1) return "Error: Log not found";
 
     final entry = _entries[index];
-    if (entry.generatedItinerary != null && entry.generatedItinerary!.isNotEmpty) {
+    // Older versions saved the AI's error text as the itinerary: try those again.
+    if (entry.generatedItinerary != null &&
+        entry.generatedItinerary!.isNotEmpty &&
+        !AiService.isFailure(entry.generatedItinerary!)) {
       return entry.generatedItinerary!;
     }
 
@@ -210,6 +213,7 @@ class TripLogProvider with ChangeNotifier {
 
     final entry = _entries[index];
     final itinerary = await _aiService.getItineraryFromText(entry.content, entry.title);
+    if (AiService.isFailure(itinerary)) return itinerary;
 
     // 기존 필드 유지하면서 일정만 업데이트
     final updatedEntry = TripLogEntry(

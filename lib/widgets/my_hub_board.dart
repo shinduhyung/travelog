@@ -40,8 +40,7 @@ class MyHubItem {
 
 final List<MyHubItem> myHubItems = [
   MyHubItem('Trip Log', Icons.auto_stories_rounded, const Color(0xFFF97316), (_) => const TripLogListScreen()),
-  MyHubItem('Discover', Icons.search_rounded, const Color(0xFF2563EB), (_) => const DiscoverScreen(),
-      isNew: true),
+  MyHubItem('Discover', Icons.search_rounded, const Color(0xFF2563EB), (_) => const DiscoverScreen()),
   MyHubItem('Favorites', Icons.favorite_rounded, const Color(0xFFEC4899), (_) => const FavoritesScreen()),
   MyHubItem('Calendar', Icons.calendar_month_rounded, const Color(0xFFEF4444), (_) => const CalendarScreen()),
   MyHubItem('Passport', Icons.book_rounded, const Color(0xFF8B5CF6), (_) => const PassportScreen()),
@@ -204,14 +203,14 @@ class _ShortcutTile extends StatelessWidget {
 // ── 개발자에게 연락하기 ────────────────────────────────────────────────────
 
 /// 메일 앱을 연다. 받는 사람과 제목, 본문 틀을 채워 둔다. 메일 앱이 없으면 false.
-Future<bool> openContactEmail() {
+Future<bool> openContactEmail({String subject = 'Travelog feedback', String body = 'Hi Travelog team,\n\n\n'}) {
   final platform = Platform.isIOS ? 'iOS' : (Platform.isAndroid ? 'Android' : Platform.operatingSystem);
   final uri = Uri(
     scheme: 'mailto',
     path: contactEmail,
     // mailto는 +를 공백으로 바꾸지 않아서 queryParameters 대신 직접 인코딩한다
-    query: 'subject=${Uri.encodeComponent('Travelog feedback')}'
-        '&body=${Uri.encodeComponent('Hi Travelog team,\n\n\n\n---\nPlatform: $platform')}',
+    query: 'subject=${Uri.encodeComponent(subject)}'
+        '&body=${Uri.encodeComponent('$body\n---\nPlatform: $platform')}',
   );
   return launchUrl(uri, mode: LaunchMode.externalApplication).catchError((_) => false);
 }

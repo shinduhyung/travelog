@@ -21,6 +21,9 @@ import 'package:jidoapp/screens/login_prompt_screen.dart';
 import 'package:jidoapp/utils/premium_access_manager.dart';
 import 'package:jidoapp/services/subscription_service.dart';
 import 'package:jidoapp/widgets/subscription_sheet.dart';
+import 'package:jidoapp/screens/new_landmarks_screen.dart';
+import 'package:jidoapp/services/app_open_notices.dart';
+import 'package:jidoapp/widgets/new_tag.dart';
 
 class ExploreMenuScreen extends StatelessWidget {
   const ExploreMenuScreen({super.key});
@@ -378,6 +381,52 @@ class ExploreMenuScreen extends StatelessWidget {
     );
   }
 
+  /// Opens the list of landmarks added in the latest update.
+  Widget _buildNewLandmarksButton(VoidCallback onTap) {
+    const teal = Color(0xFF0B8583);
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        Material(
+          color: const Color(0xFFDDF6F5),
+          borderRadius: BorderRadius.circular(20),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 7, 6, 7),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 150),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        tr('New landmarks'),
+                        maxLines: 1,
+                        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: teal),
+                      ),
+                    ),
+                  ),
+                  const Icon(Icons.chevron_right_rounded, size: 18, color: teal),
+                ],
+              ),
+            ),
+          ),
+        ),
+        Positioned(
+          top: -9,
+          right: -16,
+          child: ValueListenableBuilder<bool>(
+            valueListenable: NewLandmarks.showNew,
+            builder: (_, show, _) => show ? const IgnorePointer(child: NewTag()) : const SizedBox.shrink(),
+          ),
+        ),
+      ],
+    );
+  }
+
   Widget _buildLandmarksSection(
       BuildContext context, {
         required void Function(VoidCallback) gated,
@@ -387,13 +436,25 @@ class ExploreMenuScreen extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-         Text(
-          tr('Landmarks'),
-          style: TextStyle(
-            fontSize: 20,
-            fontWeight: FontWeight.w700,
-            color: Color(0xFF111827),
-          ),
+        Row(
+          children: [
+            Flexible(
+              child: Text(
+                tr('Landmarks'),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.w700,
+                  color: Color(0xFF111827),
+                ),
+              ),
+            ),
+            const SizedBox(width: 10),
+            _buildNewLandmarksButton(
+              () => gated(() => Navigator.push(context, MaterialPageRoute(builder: (_) => const NewLandmarksScreen()))),
+            ),
+          ],
         ),
         const SizedBox(height: 14),
         Row(

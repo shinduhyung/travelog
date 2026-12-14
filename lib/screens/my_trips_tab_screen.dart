@@ -1,5 +1,4 @@
 // lib/screens/my_trips_tab_screen.dart
-import 'package:jidoapp/widgets/new_tag.dart';
 import 'package:jidoapp/widgets/direct_add_coach.dart';
 import 'package:jidoapp/widgets/next_adventure_card.dart';
 import 'dart:convert';
@@ -31,6 +30,9 @@ import 'package:jidoapp/providers/airline_provider.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:jidoapp/services/subscription_service.dart';
+import 'package:jidoapp/services/christmas_campaign.dart';
+import 'package:jidoapp/widgets/christmas/christmas_header.dart';
+import 'package:jidoapp/widgets/christmas/christmas_sale_banner.dart';
 import 'package:jidoapp/widgets/subscription_sheet.dart';
 import 'package:jidoapp/widgets/premium_theme.dart';
 import 'package:jidoapp/screens/countries_share.dart';
@@ -346,6 +348,7 @@ class _MyTripsTabScreenState extends State<MyTripsTabScreen> {
   @override
   Widget build(BuildContext context) {
     Localizations.maybeLocaleOf(context);
+    final bool xmas = ChristmasCampaign.themeActive;
     return Scaffold(
       backgroundColor: const Color(0xFFF8F9FA),
       body: Stack(
@@ -403,7 +406,11 @@ class _MyTripsTabScreenState extends State<MyTripsTabScreen> {
                       width: double.infinity,
                       child: Stack(
                         children: [
-                          const Positioned.fill(child: ColoredBox(color: Colors.white)),
+                          if (xmas)
+                            const Positioned.fill(child: ChristmasHeaderBackground())
+                          else
+                            const Positioned.fill(child: ColoredBox(color: Colors.white)),
+                          if (!xmas)
                           Positioned(
                             left: 0,
                             right: 0,
@@ -437,8 +444,8 @@ class _MyTripsTabScreenState extends State<MyTripsTabScreen> {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Image.asset(
-                              'assets/icons/header_plane.png',
-                              height: 30,
+                              xmas ? 'assets/christmas/plane_santa.png' : 'assets/icons/header_plane.png',
+                              height: xmas ? 38 : 30,
                               fit: BoxFit.contain,
                             ),
                             const SizedBox(width: 10),
@@ -459,7 +466,12 @@ class _MyTripsTabScreenState extends State<MyTripsTabScreen> {
                     ),
                     Padding(
                       padding: EdgeInsets.only(top: MediaQuery.of(context).padding.top + 114, left: 24, right: 24),
-                      child: _buildProfileSection(context),
+                      child: Column(
+                        children: [
+                          const ChristmasSaleBanner(),
+                          _buildProfileSection(context),
+                        ],
+                      ),
                     ),
                   ],
                 ),
@@ -568,6 +580,7 @@ class _MyTripsTabScreenState extends State<MyTripsTabScreen> {
                               final double borderWidth =
                               kind == PremiumPlanKind.lifetime ? 2.5 : 2;
                               final double coreSize = avatarSize - borderWidth * 2;
+                              final String? rudolph = PremiumTheme.christmasAvatar(kind);
 
                               final Widget avatarCore = Container(
                                 width: coreSize,
@@ -583,7 +596,9 @@ class _MyTripsTabScreenState extends State<MyTripsTabScreen> {
                                   color: colors[0].withOpacity(0.1),
                                 ),
                                 child: user?.photoURL == null
-                                    ? Icon(Icons.workspace_premium_rounded, color: colors[0], size: 28)
+                                    ? (rudolph != null
+                                        ? Image.asset(rudolph, fit: BoxFit.cover)
+                                        : Icon(Icons.workspace_premium_rounded, color: colors[0], size: 28))
                                     : null,
                               );
 
@@ -591,7 +606,6 @@ class _MyTripsTabScreenState extends State<MyTripsTabScreen> {
                               // 컨테이너가 완전한 원으로 보임.
                               return PremiumGradientBorder(
                                 colors: colors,
-                                animated: PremiumTheme.isVivid(kind),
                                 borderWidth: borderWidth,
                                 borderRadius: avatarSize / 2,
                                 child: avatarCore,
@@ -741,10 +755,6 @@ class _MyTripsTabScreenState extends State<MyTripsTabScreen> {
                                   ),
                                   child: Icon(_getTravelerTypeIcon(),
                                       color: darkMint, size: 24)),
-                              // 새 계산식으로 다시 분석해야 하는 동안 NEW 표시
-                              if (_travelerType?.isNotEmpty != true)
-                                const Positioned(
-                                    top: -8, right: -10, child: NewTag()),
                             ],
                           ),
                           const SizedBox(width: 16),

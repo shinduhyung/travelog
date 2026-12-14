@@ -1,0 +1,32 @@
+const test = require("node:test");
+const assert = require("node:assert");
+const { ownersFrom, shouldSend, SALE_START, SALE_END } = require("./christmas_sale")._test;
+
+const now = SALE_START + 36 * 3600e3 + 12 * 3600e3 - 12 * 3600e3; // 16 Dec 12:00 UTC
+const base = { eligible: true, token: "t", uid: "u", deviceId: "d", utcOffsetMinutes: 0, createdAtMs: SALE_START, installedAtMs: SALE_START - 1e9 };
+const on = SALE_START; // switch turned on
+const none = ownersFrom([]);
+
+test("sends to a confirmed non-owner", () => assert.equal(shouldSend(base, none, now, on), true));
+test("never sends to Lifetime owners, by account or device", () => {
+  for (const o of [{ productId: "travelog_lifetime", uid: "u" }, { productId: "travelog_lifetime", deviceId: "d" },
+    { productId: "travelog_lifetime_christmas", uid: "u" }, { isLifetime: true, uid: "u", status: "refunded" }]) {
+    assert.equal(shouldSend(base, ownersFrom([o]), now, on), false);
+  }
+});
+test("monthly and yearly subscribers still get it", () =>
+  assert.equal(shouldSend(base, ownersFrom([{ productId: "travelog_premium_monthly", isLifetime: false, uid: "u" }]), now, on), true));
+test("unconfirmed, already sent, night time, out of window", () => {
+  assert.equal(shouldSend({ ...base, eligible: false }, none, now, on), false);
+  assert.equal(shouldSend({ ...base, eligible: undefined }, none, now, on), false);
+  assert.equal(shouldSend({ ...base, sentAt: 1 }, none, now, on), false);
+  assert.equal(shouldSend({ ...base, utcOffsetMinutes: 660 }, none, now, on), false);
+  assert.equal(shouldSend(base, none, SALE_END, on), false);
+  assert.equal(shouldSend(base, none, SALE_START - 1, on), false);
+});
+test("switch off, new installs and unknown install dates get nothing", () => {
+  assert.equal(shouldSend(base, none, now, null), false);
+  assert.equal(shouldSend({ ...base, installedAtMs: on + 1 }, none, now, on), false);
+  assert.equal(shouldSend({ ...base, installedAtMs: null }, none, now, on), false);
+  assert.equal(shouldSend({ ...base, createdAtMs: now - 3600e3 }, none, now, on), false);
+});

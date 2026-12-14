@@ -7,7 +7,10 @@ import 'package:in_app_purchase_storekit/store_kit_wrappers.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:provider/provider.dart';
 import 'package:jidoapp/services/ad_service.dart';
+import 'package:jidoapp/services/christmas_campaign.dart';
 import 'package:jidoapp/services/subscription_service.dart';
+import 'package:jidoapp/widgets/christmas/christmas_header.dart';
+import 'package:jidoapp/widgets/premium_theme.dart';
 
 /// Which plan is currently selected on the paywall. Purely UI state —
 /// the actual product id resolution happens in [_SubscriptionSheetState._selectedProductId].
@@ -40,15 +43,16 @@ const _lifetimeTheme = _PlanTheme([
   Color(0xFFA855F7),
   Color(0xFFEC4899),
 ], vivid: true);
+const _christmasTheme = _PlanTheme(ChristmasColors.sale, vivid: true);
 
-_PlanTheme _themeFor(_PlanChoice choice) {
+_PlanTheme _themeFor(_PlanChoice choice, {bool christmas = false}) {
   switch (choice) {
     case _PlanChoice.monthly:
       return _monthlyTheme;
     case _PlanChoice.yearly:
       return _yearlyTheme;
     case _PlanChoice.lifetime:
-      return _lifetimeTheme;
+      return christmas ? _christmasTheme : _lifetimeTheme;
   }
 }
 
@@ -61,14 +65,21 @@ class SubscriptionSheet extends StatefulWidget {
 
   const SubscriptionSheet({super.key, this.triggerContext});
 
+  static int _openCount = 0;
+  static bool get isOpen => _openCount > 0;
+
   static Future<void> show(BuildContext context, {String? triggerContext}) {
+    _openCount++;
     AdService.instance.setUiOverlayActive();
     return showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (_) => SubscriptionSheet(triggerContext: triggerContext),
-    ).whenComplete(() => AdService.instance.clearUiOverlayActive());
+    ).whenComplete(() {
+      _openCount--;
+      AdService.instance.clearUiOverlayActive();
+    });
   }
 
   @override
@@ -76,8 +87,15 @@ class SubscriptionSheet extends StatefulWidget {
 }
 
 class _SubscriptionSheetState extends State<SubscriptionSheet> {
+  _PlanChoice? _userChoice;
+
   // Yearly preselected — it's the plan we want most people to land on.
-  _PlanChoice _selected = _PlanChoice.yearly;
+  // During the Christmas sale it's the discounted Lifetime instead.
+  _PlanChoice get _selected =>
+      _userChoice ??
+      (SubscriptionService.instance.christmasOffer != null
+          ? _PlanChoice.lifetime
+          : _PlanChoice.yearly);
 
   @override
   void initState() {
@@ -137,38 +155,7 @@ class _SubscriptionSheetState extends State<SubscriptionSheet> {
             textAlign: TextAlign.center,
           ),
           const SizedBox(height: 20),
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(vertical: 16),
-            decoration: BoxDecoration(
-              color: const Color(0xFF3DDAD7).withOpacity(0.1),
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: const Color(0xFF3DDAD7)),
-            ),
-            child:  Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(
-                  Icons.check_circle_rounded,
-                  color: Color(0xFF3DDAD7),
-                  size: 20,
-                ),
-                SizedBox(width: 8),
-                Flexible(
-                  child: Text(
-                    tr('Premium Active'),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: Color(0xFF3DDAD7),
-                      fontWeight: FontWeight.bold,
-                      fontSize: 15,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
+          _CurrentPlanCard(kind: sub.activePlanKind),
 
           // 기존 구독자용 Lifetime 업그레이드 — 이미 lifetime인 유저에겐 숨김.
           // 가격은 항상 sub.productDetailsFor()로 스토어에서 조회한 실제
@@ -177,17 +164,27 @@ class _SubscriptionSheetState extends State<SubscriptionSheet> {
             const SizedBox(height: 20),
             Builder(
               builder: (context) {
-                final ProductDetails? lifetime = sub.productDetailsFor(
-                  SubscriptionService.kLifetimeId,
-                );
-                return _GradientGlowButton(
-                  theme: _lifetimeTheme,
+                final ChristmasOffer? offer = sub.christmasOffer;
+                final ProductDetails? lifetime =
+                    offer?.sale ??
+                    sub.productDetailsFor(SubscriptionService.kLifetimeId);
+                final Widget button = _GradientGlowButton(
+                  theme: offer != null ? _christmasTheme : _lifetimeTheme,
                   enabled: !sub.isLoading && lifetime != null,
                   loading: sub.isLoading,
                   label: lifetime != null
                       ? 'Upgrade to Lifetime — ${lifetime.price}'
                       : 'Upgrade to Lifetime',
-                  onTap: () => _handleUpgradeToLifetime(context, sub),
+                  onTap: () =>
+                      _handleUpgradeToLifetime(context, sub, lifetime!.id),
+                );
+                if (offer == null) return button;
+                return Column(
+                  children: [
+                    _ChristmasOfferLine(offer: offer),
+                    const SizedBox(height: 12),
+                    button,
+                  ],
                 );
               },
             ),
@@ -210,9 +207,10 @@ class _SubscriptionSheetState extends State<SubscriptionSheet> {
   Future<void> _handleUpgradeToLifetime(
     BuildContext context,
     SubscriptionService sub,
+    String productId,
   ) async {
     final bool success = await sub.buyProduct(
-      SubscriptionService.kLifetimeId,
+      productId,
       triggerContext: 'existing_subscriber_upgrade',
     );
     if (success && context.mounted) Navigator.of(context).pop();
@@ -220,7 +218,8 @@ class _SubscriptionSheetState extends State<SubscriptionSheet> {
 
   // ── Paywall ──────────────────────────────────────────────────────────
   Widget _buildPaywallSheet(BuildContext context, SubscriptionService sub) {
-    final _PlanTheme theme = _themeFor(_selected);
+    final ChristmasOffer? offer = sub.christmasOffer;
+    final _PlanTheme theme = _themeFor(_selected, christmas: offer != null);
     final ProductDetails? selectedDetails = _productDetailsFor(_selected, sub);
     // yearly 카드에 "월별로 냈으면 이만큼" 원가를 찍찍 긋고 보여주려면
     // monthly 가격이 항상 필요함 (선택된 게 monthly가 아니어도).
@@ -266,7 +265,8 @@ class _SubscriptionSheetState extends State<SubscriptionSheet> {
             // ── Segmented plan switch ───────────────────────────────────
             _PlanSwitch(
               selected: _selected,
-              onChanged: (choice) => setState(() => _selected = choice),
+              christmas: offer != null,
+              onChanged: (choice) => setState(() => _userChoice = choice),
             ),
             const SizedBox(height: 16),
 
@@ -276,6 +276,7 @@ class _SubscriptionSheetState extends State<SubscriptionSheet> {
               theme: theme,
               details: selectedDetails,
               monthlyForCompare: monthlyForCompare,
+              christmasOffer: offer,
             ),
             const SizedBox(height: 20),
 
@@ -288,7 +289,6 @@ class _SubscriptionSheetState extends State<SubscriptionSheet> {
               label: 'Unlock all 500+ badges',
               highlightWord: '500+ badges',
               color: theme.solid,
-              tag: 'NEW',
             ),
             const SizedBox(height: 10),
             _BenefitRow(
@@ -296,7 +296,6 @@ class _SubscriptionSheetState extends State<SubscriptionSheet> {
               label: 'Daily Quiz — Expert mode',
               highlightWord: 'Expert mode',
               color: theme.solid,
-              tag: 'NEW',
             ),
             const SizedBox(height: 10),
             _BenefitRow(
@@ -402,7 +401,8 @@ class _SubscriptionSheetState extends State<SubscriptionSheet> {
       case _PlanChoice.yearly:
         return sub.productDetailsFor(sub.yearlyProductIdToOffer);
       case _PlanChoice.lifetime:
-        return sub.productDetailsFor(SubscriptionService.kLifetimeId);
+        return sub.christmasOffer?.sale ??
+            sub.productDetailsFor(SubscriptionService.kLifetimeId);
     }
   }
 
@@ -413,7 +413,7 @@ class _SubscriptionSheetState extends State<SubscriptionSheet> {
       case _PlanChoice.yearly:
         return sub.yearlyProductIdToOffer;
       case _PlanChoice.lifetime:
-        return SubscriptionService.kLifetimeId;
+        return sub.christmasOffer?.sale.id ?? SubscriptionService.kLifetimeId;
     }
   }
 
@@ -425,7 +425,9 @@ class _SubscriptionSheetState extends State<SubscriptionSheet> {
 
   String _disclosureText() {
     if (_selected == _PlanChoice.lifetime) {
-      return 'One-time payment. No recurring charges.';
+      return SubscriptionService.instance.christmasOffer != null
+          ? 'One-time payment. No recurring charges. Christmas price ends Dec 31, 23:59 UTC.'
+          : 'One-time payment. No recurring charges.';
     }
     final String period = _selected == _PlanChoice.monthly ? 'month' : 'year';
     final String storeName = Platform.isIOS ? 'App Store' : 'Play Store';
@@ -453,7 +455,9 @@ class _SubscriptionSheetState extends State<SubscriptionSheet> {
   );
 
   Widget _logo() => Image.asset(
-    'assets/icons/app_logo_large.png',
+    ChristmasCampaign.themeActive
+        ? 'assets/christmas/plane_santa.png'
+        : 'assets/icons/app_logo_large.png',
     height: 56,
     fit: BoxFit.contain,
     errorBuilder: (_, __, ___) => const Icon(
@@ -462,6 +466,114 @@ class _SubscriptionSheetState extends State<SubscriptionSheet> {
       color: Color(0xFF3DDAD7),
     ),
   );
+}
+
+/// The plan the user is on right now, above the Lifetime upgrade. No price:
+/// the store only knows today's price, not what this subscriber pays.
+class _CurrentPlanCard extends StatelessWidget {
+  final PremiumPlanKind kind;
+  const _CurrentPlanCard({required this.kind});
+
+  @override
+  Widget build(BuildContext context) {
+    Localizations.maybeLocaleOf(context);
+    final (_PlanTheme theme, String name) = switch (kind) {
+      PremiumPlanKind.monthly => (_monthlyTheme, 'Monthly'),
+      PremiumPlanKind.lifetime => (_lifetimeTheme, 'Lifetime'),
+      _ => (_yearlyTheme, 'Yearly'),
+    };
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      decoration: BoxDecoration(
+        color: Color.alphaBlend(theme.solid.withOpacity(0.1), Colors.white),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: theme.solid),
+      ),
+      child: Row(
+        children: [
+          if (PremiumTheme.christmasAvatar(kind) case final rudolph?)
+            Image.asset(rudolph, width: 40, height: 40)
+          else
+            Icon(Icons.check_circle_rounded, color: theme.solid, size: 24),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  tr('Current plan'),
+                  style: TextStyle(fontSize: 12, color: Colors.grey[600]),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  tr(name),
+                  style: const TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w800,
+                    color: Color(0xFF1A1A2E),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+            decoration: BoxDecoration(
+              gradient: theme.gradient,
+              borderRadius: BorderRadius.circular(20),
+            ),
+            child: Text(
+              tr('Premium Active'),
+              style: const TextStyle(
+                color: Colors.white,
+                fontWeight: FontWeight.w700,
+                fontSize: 11.5,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// "Christmas offer · $49.99 → -50%" line above the upgrade button that
+/// monthly/yearly subscribers see.
+class _ChristmasOfferLine extends StatelessWidget {
+  final ChristmasOffer offer;
+  const _ChristmasOfferLine({required this.offer});
+
+  @override
+  Widget build(BuildContext context) {
+    Localizations.maybeLocaleOf(context);
+    return Text.rich(
+      TextSpan(
+        children: [
+          TextSpan(
+            text: '${tr('Christmas offer')}  ',
+            style: const TextStyle(
+              color: ChristmasColors.red,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+          TextSpan(
+            text: offer.regular.price,
+            style: TextStyle(
+              color: Colors.grey[500],
+              decoration: TextDecoration.lineThrough,
+            ),
+          ),
+          TextSpan(
+            text: '  ${tr('-${offer.percentOff}% OFF')}  ·  ${tr('Until Dec 31')}',
+          ),
+        ],
+      ),
+      textAlign: TextAlign.center,
+      style: const TextStyle(fontSize: 13.5, color: Color(0xFF1A1A2E)),
+    );
+  }
 }
 
 /// Promo-code entry sheet — same look as the paywall (white rounded sheet,
@@ -698,8 +810,13 @@ class _BenefitRow extends StatelessWidget {
 class _PlanSwitch extends StatelessWidget {
   final _PlanChoice selected;
   final ValueChanged<_PlanChoice> onChanged;
+  final bool christmas;
 
-  const _PlanSwitch({required this.selected, required this.onChanged});
+  const _PlanSwitch({
+    required this.selected,
+    required this.onChanged,
+    this.christmas = false,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -714,7 +831,11 @@ class _PlanSwitch extends StatelessWidget {
         children: [
           _pill(_PlanChoice.monthly, 'Monthly', _monthlyTheme),
           _pill(_PlanChoice.yearly, 'Yearly', _yearlyTheme),
-          _pill(_PlanChoice.lifetime, 'Lifetime', _lifetimeTheme),
+          _pill(
+            _PlanChoice.lifetime,
+            'Lifetime',
+            christmas ? _christmasTheme : _lifetimeTheme,
+          ),
         ],
       ),
     );
@@ -779,6 +900,7 @@ class _PlanHeroCard extends StatelessWidget {
   final _PlanTheme theme;
   final ProductDetails? details;
   final ProductDetails? monthlyForCompare;
+  final ChristmasOffer? christmasOffer;
 
   static const double _outerRadius = 18;
   static const double _borderWidth = 2.5;
@@ -789,6 +911,7 @@ class _PlanHeroCard extends StatelessWidget {
     required this.theme,
     required this.details,
     required this.monthlyForCompare,
+    this.christmasOffer,
   });
 
   String get _label {
@@ -882,9 +1005,13 @@ class _PlanHeroCard extends StatelessWidget {
         ? Colors.white.withOpacity(0.65)
         : const Color(0xFF9AA0AC);
 
-    final int? savingsPercent = _savingsPercent;
-    final String? originalAnnual = _originalAnnualText;
-    final bool showDiscountRow = isYearly && savingsPercent != null;
+    final ChristmasOffer? offer = choice == _PlanChoice.lifetime
+        ? christmasOffer
+        : null;
+    final int? savingsPercent = offer?.percentOff ?? _savingsPercent;
+    final String? originalAnnual = offer?.regular.price ?? _originalAnnualText;
+    final bool showDiscountRow =
+        (isYearly || offer != null) && savingsPercent != null;
 
     // Background: Monthly is a plain flat single-color tint (intentionally
     // the "least special" of the three). Yearly gets a visible two-tone
@@ -977,15 +1104,18 @@ class _PlanHeroCard extends StatelessWidget {
                             vertical: 4,
                           ),
                           decoration: BoxDecoration(
-                            gradient: theme.gradient,
+                            gradient: offer == null ? theme.gradient : null,
+                            color: offer == null ? null : ChristmasColors.gold,
                             borderRadius: BorderRadius.circular(20),
                           ),
                           child: Text(
                             tr('-$savingsPercent% OFF'),
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w800,
-                              color: Colors.white,
+                              color: offer == null
+                                  ? Colors.white
+                                  : const Color(0xFF7A1020),
                               letterSpacing: 0.2,
                             ),
                           ),
@@ -1017,14 +1147,13 @@ class _PlanHeroCard extends StatelessWidget {
     );
 
     // Monthly: flat single-color border. Yearly: static two-tone gradient
-    // border. Lifetime: the same gradient, but rotating.
+    // border, Lifetime likewise.
     final List<Color> borderColors = choice == _PlanChoice.monthly
         ? [theme.solid, theme.solid]
         : theme.colors;
 
-    final Widget bordered = _CardBorder(
+    final Widget bordered = PremiumGradientBorder(
       colors: borderColors,
-      animated: vivid,
       borderWidth: _borderWidth,
       borderRadius: _outerRadius,
       child: innerCard,
@@ -1054,7 +1183,7 @@ class _PlanHeroCard extends StatelessWidget {
       );
     }
 
-    if (!isYearly) return card;
+    if (!isYearly && offer == null) return card;
 
     // "MOST POPULAR" ribbon — a Positioned overlay in a Stack, so it never
     // affects the Stack's own size (Stack sizes to the non-positioned
@@ -1070,7 +1199,8 @@ class _PlanHeroCard extends StatelessWidget {
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
             decoration: BoxDecoration(
-              gradient: theme.gradient,
+              gradient: offer == null ? theme.gradient : null,
+              color: offer == null ? null : const Color(0xFF1F7A5C),
               borderRadius: BorderRadius.circular(20),
               boxShadow: [
                 BoxShadow(
@@ -1081,7 +1211,7 @@ class _PlanHeroCard extends StatelessWidget {
               ],
             ),
             child:  Text(
-              tr('MOST POPULAR'),
+              tr(offer == null ? 'MOST POPULAR' : 'CHRISTMAS OFFER'),
               style: TextStyle(
                 fontSize: 10,
                 fontWeight: FontWeight.w800,
@@ -1092,105 +1222,6 @@ class _PlanHeroCard extends StatelessWidget {
           ),
         ),
       ],
-    );
-  }
-}
-
-/// Wraps [child] in a border of constant [borderWidth], colored with
-/// [colors]. When [animated] is false it's a static gradient (or a flat
-/// color, if both entries in [colors] match) — when true, the gradient
-/// visibly spins around the card using a rotating [SweepGradient], giving
-/// a "light chasing around the edge" effect.
-class _CardBorder extends StatefulWidget {
-  final Widget child;
-  final List<Color> colors;
-  final bool animated;
-  final double borderWidth;
-  final double borderRadius;
-
-  const _CardBorder({
-    required this.child,
-    required this.colors,
-    required this.animated,
-    required this.borderWidth,
-    required this.borderRadius,
-  });
-
-  @override
-  State<_CardBorder> createState() => _CardBorderState();
-}
-
-class _CardBorderState extends State<_CardBorder>
-    with SingleTickerProviderStateMixin {
-  AnimationController? _controller;
-
-  @override
-  void initState() {
-    super.initState();
-    if (widget.animated) {
-      _controller = AnimationController(
-        vsync: this,
-        duration: const Duration(seconds: 2),
-      )..repeat();
-    }
-  }
-
-  @override
-  void dispose() {
-    _controller?.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    Localizations.maybeLocaleOf(context);
-    final Widget inner = ClipRRect(
-      borderRadius: BorderRadius.circular(
-        widget.borderRadius - widget.borderWidth,
-      ),
-      child: widget.child,
-    );
-
-    if (!widget.animated) {
-      return Container(
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(widget.borderRadius),
-          gradient: LinearGradient(
-            colors: widget.colors,
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-          ),
-        ),
-        padding: EdgeInsets.all(widget.borderWidth),
-        child: inner,
-      );
-    }
-
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(widget.borderRadius),
-      child: AnimatedBuilder(
-        animation: _controller!,
-        builder: (context, _) {
-          return Container(
-            decoration: BoxDecoration(
-              // 3색을 두 바퀴 반복 배치 -> 회전 중 "빛 덩어리" 하나가
-              // 도는 게 아니라 색 전체가 고르게 도는 느낌이 나도록.
-              gradient: SweepGradient(
-                colors: [
-                  ...widget.colors,
-                  ...widget.colors,
-                  widget.colors.first,
-                ],
-                transform: GradientRotation(
-                  _controller!.value * 6.283185307179586,
-                ),
-              ),
-            ),
-            padding: EdgeInsets.all(widget.borderWidth),
-            child: inner,
-          );
-        },
-      ),
     );
   }
 }

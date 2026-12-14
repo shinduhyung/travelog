@@ -12,10 +12,24 @@ import 'package:in_app_purchase_storekit/store_kit_2_wrappers.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:facebook_app_events/facebook_app_events.dart';
 import 'package:jidoapp/services/ad_service.dart';
+import 'package:jidoapp/services/christmas_campaign.dart';
+import 'package:jidoapp/services/christmas_sale_registration.dart';
 
 /// A user's current premium tier, for UI theming purposes (see
 /// [SubscriptionService.activePlanKind]).
 enum PremiumPlanKind { none, monthly, yearly, lifetime }
+
+/// The Christmas Lifetime deal: the half-price product and the regular one it
+/// is compared with. Both prices come from the store.
+class ChristmasOffer {
+  const ChristmasOffer({required this.sale, required this.regular});
+
+  final ProductDetails sale;
+  final ProductDetails regular;
+
+  int get percentOff =>
+      ((1 - sale.rawPrice / regular.rawPrice) * 100).round();
+}
 
 class SubscriptionService extends ChangeNotifier {
   SubscriptionService._();
@@ -31,10 +45,20 @@ class SubscriptionService extends ChangeNotifier {
   static const String kMonthlyId = 'travelog_premium_monthly';
   static const String kLifetimeId = 'travelog_lifetime';
 
+  /// Same entitlement as [kLifetimeId] at half price, sold only during the
+  /// Christmas sale. Keep recognising it forever: buyers own it.
+  static const String kLifetimeChristmasId = 'travelog_lifetime_christmas';
+
+  static const Set<String> lifetimeIds = {kLifetimeId, kLifetimeChristmasId};
+
   static const String _prefKeyIsPremium = 'is_premium';
   static const String _prefKeyHasEverBeenPremium = 'has_ever_been_premium';
   static const String _prefKeyActiveProductId = 'active_product_id';
   static const String _prefKeyIsLifetime = 'is_lifetime';
+
+  /// Set once Lifetime has been seen on this device and never cleared, so the
+  /// sale stays hidden even if the entitlement later can't be read.
+  static const String _prefKeyEverLifetime = 'ever_owned_lifetime';
 
   static const bool _debugForceNonPremium =
       false; // [디버깅용] true로 두면 실제 구독 상태와 무관하게 항상 비구독으로 취급됨. 프리미엄 뱃지 잠금 UI 테스트 끝나면 반드시 false로 되돌릴 것.
@@ -49,6 +73,8 @@ class SubscriptionService extends ChangeNotifier {
   final FacebookAppEvents _facebookAppEvents = FacebookAppEvents();
 
   StreamSubscription<List<PurchaseDetails>>? _purchaseSubscription;
+  StreamSubscription<User?>? _saleAuthSubscription;
+  String? _saleCheckedUid;
 
   bool _isPremium = false;
   bool _hasEverBeenPremium = false;
@@ -62,11 +88,129 @@ class SubscriptionService extends ChangeNotifier {
   /// products visible to any one user (yearly-or-legacy, monthly, lifetime).
   final Map<String, ProductDetails> _productDetailsById = {};
 
-  bool get isPremium => _isPremium;
+  bool get isPremium => ChristmasCampaign.preview != 'free' && _isPremium;
 
-  bool get hasEverBeenPremium => _hasEverBeenPremium;
+  bool get hasEverBeenPremium =>
+      ChristmasCampaign.preview != 'free' && _hasEverBeenPremium;
 
   bool get isLifetime => _isLifetime;
+
+  bool _everOwnedLifetime = false;
+
+  /// What the store said about Lifetime this session; null = not confirmed.
+  bool? _storeSaysLifetimeOwned;
+
+  /// What the server's order records say; null = not confirmed.
+  bool? _serverSaysSaleEligible;
+
+  /// The sale is certainly not for this user, so there is no point waiting.
+  bool get christmasRuledOut =>
+      _isLifetime ||
+      _everOwnedLifetime ||
+      _storeSaysLifetimeOwned == true ||
+      _serverSaysSaleEligible == false;
+
+  /// The Christmas deal, or null when it must not be shown. This is the ONLY
+  /// gate for sale UI: it needs a confirmed "no Lifetime" from this device,
+  /// the store and the server, so owners never see it, even for a moment
+  /// after a reinstall or while offline.
+  ChristmasOffer? get christmasOffer {
+    if (_isLifetime) return null;
+    if (const {'sale', 'sale_popup', 'landmarks_popup', 'free'}.contains(ChristmasCampaign.preview)) return _previewChristmasOffer;
+    if (!ChristmasCampaign.mayOffer(
+      saleActive: ChristmasCampaign.saleActive,
+      everOwnedLifetime: _everOwnedLifetime,
+      storeSaysOwned: _storeSaysLifetimeOwned,
+      serverSaysEligible: _serverSaysSaleEligible,
+    )) {
+      return null;
+    }
+    final sale = _productDetailsById[kLifetimeChristmasId];
+    final regular = _productDetailsById[kLifetimeId];
+    if (sale == null || regular == null) return null;
+    if (sale.currencyCode != regular.currencyCode ||
+        sale.rawPrice >= regular.rawPrice) {
+      return null;
+    }
+    return ChristmasOffer(sale: sale, regular: regular);
+  }
+
+  // Placeholder prices for screenshots, debug builds only.
+  static final ChristmasOffer _previewChristmasOffer = ChristmasOffer(
+    sale: ProductDetails(
+      id: kLifetimeChristmasId,
+      title: '',
+      description: '',
+      price: r'$24.99',
+      rawPrice: 24.99,
+      currencyCode: 'USD',
+    ),
+    regular: ProductDetails(
+      id: kLifetimeId,
+      title: '',
+      description: '',
+      price: r'$49.99',
+      rawPrice: 49.99,
+      currencyCode: 'USD',
+    ),
+  );
+
+  bool _saleCheckRunning = false;
+
+  /// Whether the store lists a Lifetime purchase; null when it can't say.
+  Future<bool?> _storeOwnsLifetime() async {
+    if (Platform.isAndroid) {
+      final past = await _iap
+          .getPlatformAddition<InAppPurchaseAndroidPlatformAddition>()
+          .queryPastPurchases();
+      if (past.error != null) return null;
+      return past.pastPurchases.any((p) => lifetimeIds.contains(p.productID));
+    }
+    if (!Platform.isIOS || !InAppPurchaseStoreKitPlatform.isStoreKit2Enabled) {
+      return null;
+    }
+    final transactions = await SK2Transaction.transactions();
+    return transactions.any((t) => lifetimeIds.contains(t.productId));
+  }
+
+  /// Confirms with the store and then the server that this person has no Lifetime.
+  Future<void> refreshChristmasEligibility() async {
+    if (!_isAvailable || _saleCheckRunning) return;
+    if (ChristmasCampaign.preview.isNotEmpty || !ChristmasCampaign.saleActive) {
+      return;
+    }
+    _saleCheckRunning = true;
+    try {
+      final owned = await _storeOwnsLifetime().timeout(
+        _entitlementCheckTimeout,
+      );
+      if (owned == null) return;
+      _storeSaysLifetimeOwned = owned;
+      if (owned) await _rememberLifetime();
+      // Repeat if the signed-in account changed while the server was asked.
+      String? uid;
+      bool? eligible;
+      do {
+        uid = FirebaseAuth.instance.currentUser?.uid;
+        eligible = await ChristmasSaleRegistration.sync(
+          ownsLifetime: owned || _isLifetime || _everOwnedLifetime,
+        );
+      } while (uid != FirebaseAuth.instance.currentUser?.uid);
+      _saleCheckedUid = uid;
+      _serverSaysSaleEligible = eligible;
+    } catch (e) {
+      debugPrint('[SubscriptionService] sale check failed: $e — no sale');
+    } finally {
+      _saleCheckRunning = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> _rememberLifetime() async {
+    _everOwnedLifetime = true;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_prefKeyEverLifetime, true);
+  }
 
   bool get isLoading => _isLoading;
 
@@ -81,7 +225,7 @@ class SubscriptionService extends ChangeNotifier {
   /// `isPremium` still covers that. Legacy and current-price yearly both
   /// report [PremiumPlanKind.yearly] since they should look the same.
   PremiumPlanKind get activePlanKind {
-    if (!_isPremium) return PremiumPlanKind.none;
+    if (!isPremium) return PremiumPlanKind.none;
     if (_isLifetime) return PremiumPlanKind.lifetime;
     if (_activeProductId == kMonthlyId) return PremiumPlanKind.monthly;
     return PremiumPlanKind.yearly;
@@ -118,6 +262,14 @@ class SubscriptionService extends ChangeNotifier {
     _isLifetime = _debugForceNonPremium
         ? false
         : (prefs.getBool(_prefKeyIsLifetime) ?? false);
+
+    _everOwnedLifetime =
+        (prefs.getBool(_prefKeyEverLifetime) ?? false) ||
+        (prefs.getBool(_prefKeyIsLifetime) ?? false);
+
+    if (ChristmasCampaign.preview == 'lifetime') {
+      _isPremium = _isLifetime = _everOwnedLifetime = true;
+    }
 
     _activeProductId = prefs.getString(_prefKeyActiveProductId);
 
@@ -158,6 +310,7 @@ class SubscriptionService extends ChangeNotifier {
       yearlyProductIdToOffer,
       kMonthlyId,
       kLifetimeId,
+      if (ChristmasCampaign.saleActive) kLifetimeChristmasId,
     };
 
     final response = await _iap.queryProductDetails(idsToQuery);
@@ -176,6 +329,16 @@ class SubscriptionService extends ChangeNotifier {
 
     if (!_debugForceNonPremium) {
       await _iap.restorePurchases();
+      unawaited(refreshChristmasEligibility());
+      // Another account may own Lifetime: hide the sale until it is re-checked.
+      _saleAuthSubscription ??= FirebaseAuth.instance.authStateChanges().listen((
+        user,
+      ) {
+        if (user?.uid == _saleCheckedUid) return;
+        _serverSaysSaleEligible = null;
+        notifyListeners();
+        unawaited(refreshChristmasEligibility());
+      });
       // 만료 확인은 앱 시작을 늦추지 않도록 기다리지 않고 백그라운드로 돌린다.
       unawaited(_verifyEntitlementOnStartup());
     }
@@ -270,7 +433,7 @@ class SubscriptionService extends ChangeNotifier {
 
     for (final p in response.pastPurchases) {
       // 보류(pending) 결제도 일단 보유로 본다 — 내리는 쪽으로는 보수적으로.
-      if (p.productID == kLifetimeId || _subscriptionIds.contains(p.productID)) {
+      if (lifetimeIds.contains(p.productID) || _subscriptionIds.contains(p.productID)) {
         return _EntitlementCheck(_EntitlementState.entitled, p.productID);
       }
     }
@@ -300,7 +463,7 @@ class SubscriptionService extends ChangeNotifier {
     var sawSubscription = false;
 
     for (final t in transactions) {
-      if (t.productId == kLifetimeId) {
+      if (lifetimeIds.contains(t.productId)) {
         return _EntitlementCheck(_EntitlementState.entitled, t.productId);
       }
       if (!_subscriptionIds.contains(t.productId)) continue;
@@ -356,6 +519,7 @@ class SubscriptionService extends ChangeNotifier {
 
   void _onPurchaseUpdate(List<PurchaseDetails> purchases) {
     for (final purchase in purchases) {
+      if (lifetimeIds.contains(purchase.productID)) _noteLifetime(purchase);
       switch (purchase.status) {
         case PurchaseStatus.pending:
           _setLoading(true);
@@ -391,6 +555,63 @@ class SubscriptionService extends ChangeNotifier {
       }
     }
   }
+
+  /// Makes this a Lifetime owner at once. Recording the order and the ad events
+  /// comes later and can take seconds, or never finish offline; the sale must
+  /// not be on screen in the meantime.
+  void _noteLifetime(PurchaseDetails purchase) {
+    if (_debugForceNonPremium) return;
+    if (purchase.status == PurchaseStatus.pending) {
+      // Android: paid by a slow method and not confirmed yet. (iOS reports
+      // "pending" as soon as the payment sheet opens, which means nothing.)
+      if (Platform.isAndroid) {
+        _storeSaysLifetimeOwned = true;
+        notifyListeners();
+      }
+      return;
+    }
+    if (purchase.status != PurchaseStatus.purchased &&
+        purchase.status != PurchaseStatus.restored) {
+      return;
+    }
+    final bool firstTime = !_everOwnedLifetime;
+    _isPremium = _isLifetime = _everOwnedLifetime = true;
+    _storeSaysLifetimeOwned = true;
+    notifyListeners();
+    unawaited(_saveLifetime(firstTime));
+  }
+
+  Future<void> _saveLifetime(bool firstTime) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_prefKeyEverLifetime, true);
+      await prefs.setBool(_prefKeyIsLifetime, true);
+      await prefs.setBool(_prefKeyIsPremium, true);
+    } catch (e) {
+      debugPrint('[SubscriptionService] lifetime not saved: $e');
+    }
+    // Take this device off the sale push list right away.
+    if (firstTime && ChristmasCampaign.saleActive) {
+      await ChristmasSaleRegistration.sync(ownsLifetime: true);
+    }
+  }
+
+  /// Puts the service in the state where the sale is allowed.
+  @visibleForTesting
+  void debugAllowSale({
+    required ProductDetails sale,
+    required ProductDetails regular,
+  }) {
+    _isPremium = _isLifetime = _everOwnedLifetime = false;
+    _productDetailsById[sale.id] = sale;
+    _productDetailsById[regular.id] = regular;
+    _storeSaysLifetimeOwned = false;
+    _serverSaysSaleEligible = true;
+  }
+
+  @visibleForTesting
+  void debugPurchaseUpdate(List<PurchaseDetails> purchases) =>
+      _onPurchaseUpdate(purchases);
 
   // completePurchase(=acknowledge) 실패가 조용히 묻히지 않도록 catch + 로그.
   Future<void> _completePurchaseSafely(PurchaseDetails purchase) async {
@@ -437,7 +658,7 @@ class SubscriptionService extends ChangeNotifier {
     required bool isRestore,
   }) async {
     final String productId = purchase.productID;
-    final bool isLifetimePurchase = productId == kLifetimeId;
+    final bool isLifetimePurchase = lifetimeIds.contains(productId);
 
     // 실제 스토어 가격 및 통화
     // 스토어 상품 정보가 아직 안 불러와졌거나 이 상품이 목록에 없으면 가격이 0으로
@@ -825,6 +1046,11 @@ class SubscriptionService extends ChangeNotifier {
     if (!_isAvailable || details == null) {
       return false;
     }
+    // Sale ended (or Lifetime turned up) while the sheet was open.
+    if (productId == kLifetimeChristmasId && christmasOffer == null) {
+      notifyListeners();
+      return false;
+    }
 
     _logFunnelEvent('checkout_started', productId, triggerContext);
     _checkoutStartedAt[productId] = DateTime.now();
@@ -924,13 +1150,20 @@ class SubscriptionService extends ChangeNotifier {
 
       await prefs.setBool(_prefKeyHasEverBeenPremium, true);
 
-      if (productId != null) {
+      // Lifetime wins over any subscription the store also returns. Restores
+      // arrive one by one in no fixed order, so a leftover monthly/yearly must
+      // not turn a Lifetime owner back into a subscriber.
+      final bool subscriptionOnTopOfLifetime = _isLifetime && !isLifetime;
+      if (productId != null && !subscriptionOnTopOfLifetime) {
         _activeProductId = productId;
         await prefs.setString(_prefKeyActiveProductId, productId);
       }
 
-      _isLifetime = isLifetime;
-      await prefs.setBool(_prefKeyIsLifetime, isLifetime);
+      if (isLifetime) {
+        _isLifetime = true;
+        await prefs.setBool(_prefKeyIsLifetime, true);
+        await _rememberLifetime();
+      }
     }
 
     notifyListeners();
@@ -951,6 +1184,7 @@ class SubscriptionService extends ChangeNotifier {
   @override
   void dispose() {
     _purchaseSubscription?.cancel();
+    _saleAuthSubscription?.cancel();
 
     super.dispose();
   }

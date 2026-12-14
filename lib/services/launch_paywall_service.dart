@@ -3,6 +3,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../main.dart' show navigatorKey, isOnboardingActive;
 import '../widgets/subscription_sheet.dart';
+import 'app_open_notices.dart';
 import 'subscription_service.dart';
 
 /// Shows the paywall once on the first day the user reaches the main screen
@@ -28,13 +29,20 @@ class LaunchPaywallService {
     if (_checkedThisProcess) return;
     _checkedThisProcess = true;
 
+    // Let the home screen settle (and any restore update the premium flag).
+    await Future.delayed(_delay);
+
+    // News popups come first; the paywall then waits for the next app start.
+    try {
+      if (await AppOpenNotices.maybeShow()) return;
+    } catch (e) {
+      debugPrint('[AppOpenNotices] $e');
+    }
+
     final prefs = await SharedPreferences.getInstance();
     final today = _today();
     final last = prefs.getString(_prefLastDay);
     if (last == today) return;
-
-    // Let the home screen settle (and any restore update the premium flag).
-    await Future.delayed(_delay);
 
     if (SubscriptionService.instance.isPremium) return;
     if (isOnboardingActive) {

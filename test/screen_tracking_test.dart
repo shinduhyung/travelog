@@ -39,16 +39,17 @@ void main() {
   });
 
   test(
-    'taxonomy has 152 original + 42 later entries; typed active map has 136',
+    'taxonomy has 151 original + 43 later entries; typed active map has 137',
     () {
       expect(screenGroups.length, 194);
-      expect(screenWidgetNames.length, 136);
-      expect(screenWidgetNames.values.toSet().length, 136);
+      expect(screenWidgetNames.length, 137);
+      expect(screenWidgetNames.values.toSet().length, 137);
       expect(screenWidgetNames.values.every(screenGroups.containsKey), isTrue);
       expect(screenGroups['population_stats'], '2-2');
       for (final name in const [
         'discover', 'travelog_polls', 'city_report', 'flag_guess_game',
         'higher_or_lower_lobby', 'social_stats', 'social_duel_game',
+        'social_top_landmarks',
       ]) {
         expect(screenGroups[name], isNotNull, reason: name);
       }

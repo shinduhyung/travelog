@@ -12,7 +12,16 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.util.Locale
 
-class MainActivity : FlutterActivity() {
+// Real activity class. The name "MainActivity" now belongs to the launcher alias
+// in AndroidManifest.xml, so home-screen shortcuts made before this stay valid.
+class TravelogActivity : FlutterActivity() {
+
+    override fun onStop() {
+        super.onStop()
+        // Swapped in the background only: changing the launcher entry while the
+        // app is on screen can close it on some devices.
+        SeasonalIcon.sync(applicationContext)
+    }
 
     companion object {
         private const val CHANNEL = "com.ahnlee.jidoapp/tiktok_events"
