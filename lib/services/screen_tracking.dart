@@ -482,6 +482,7 @@ const Map<String, String> screenGroups = {
   'population_stats': '2-2',
   'capitals': '2-2',
   'landmarks_list': '3-1',
+  'new_landmarks': '3-1',
   'landmarks_menu': '3-1',
   'landmark_map': '3-1',
   'explore_menu': '3-1',
