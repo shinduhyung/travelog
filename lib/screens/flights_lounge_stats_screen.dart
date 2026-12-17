@@ -5,9 +5,8 @@ import 'package:jidoapp/l10n/app_localizations.dart';
 import 'package:provider/provider.dart';
 import 'package:jidoapp/providers/airport_provider.dart';
 import 'package:jidoapp/models/airport_model.dart';
-import 'package:fl_chart/fl_chart.dart';
+import 'package:jidoapp/widgets/flight_design/airport_stats_parts.dart';
 import 'package:intl/intl.dart';
-import 'dart:math' as math;
 import '../models/airport_visit_entry.dart';
 
 // 랭킹 정렬 기준을 위한 Enum 타입 정의
@@ -21,7 +20,6 @@ class LoungeStatsScreen extends StatefulWidget {
 }
 
 class _LoungeStatsScreenState extends State<LoungeStatsScreen> {
-  final Color _themeColor = Colors.red.shade800; // 와인색 테마
   String _selectedPeriod = 'All Time';
   final List<String> _periods = ['30 Days', '365 Days', 'Year', 'All Time', 'Custom'];
   int _selectedYear = DateTime.now().year;
@@ -121,6 +119,7 @@ class _LoungeStatsScreenState extends State<LoungeStatsScreen> {
       processed.add({
         'name': airport.name,
         'iata': airport.iataCode,
+        'country': airport.country,
         'visitCount': visitCount,
         'rate': rate,
         'totalDuration': totalDuration,
@@ -143,7 +142,6 @@ class _LoungeStatsScreenState extends State<LoungeStatsScreen> {
           final ratingB = (b['highestRatedVisit'] as AirportVisitEntry?)?.loungeRating ?? 0.0;
           return ratingB.compareTo(ratingA);
         case LoungeSortType.mostVisits:
-        default:
           return (b['visitCount'] as int).compareTo(a['visitCount'] as int);
       }
     });
@@ -159,64 +157,62 @@ class _LoungeStatsScreenState extends State<LoungeStatsScreen> {
   @override
   Widget build(BuildContext context) {
     Localizations.maybeLocaleOf(context);
-    int totalLoungeVisits = _loungeVisitsInPeriod.length;
-    double totalAvgRating = 0;
-    if(totalLoungeVisits > 0) {
-      final totalRatingSum = _processedData.fold(0.0, (sum, item) => sum + ((item['avgRating'] as double) * (item['visitCount'] as int)));
-      totalAvgRating = totalRatingSum / totalLoungeVisits;
+    final totalLoungeVisits = _loungeVisitsInPeriod.length;
+    var averageRating = 0.0;
+    if (totalLoungeVisits > 0) {
+      final sum = _processedData.fold(
+        0.0,
+        (sum, item) =>
+            sum +
+            ((item['avgRating'] as double) * (item['visitCount'] as int)),
+      );
+      averageRating = sum / totalLoungeVisits;
     }
 
-    // ⭐️ Scaffold와 AppBar를 제거하고 SingleChildScrollView만 리턴
-    return Theme(
-      data: Theme.of(context).copyWith(
-        colorScheme: ColorScheme.fromSeed(seedColor: _themeColor),
-      ),
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.all(16.0),
-        child: Column(
-          children: [
-            _buildPeriodSelector(),
-            const SizedBox(height: 24),
-            _buildOverallStats(totalLoungeVisits, totalAvgRating, _totalAirportVisitsInPeriod, _totalLoungeDurationInPeriod),
-            const SizedBox(height: 24),
-            _buildRankingCard(),
-            const SizedBox(height: 24),
-            _buildLoungeLog(),
-            const SizedBox(height: 24),
-            _buildYearlyTrendCard(),
-          ],
-        ),
+    return SingleChildScrollView(
+      key: const ValueKey('lounge-stats-list'),
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          StatsChoices<String>(
+            color: loungeWine,
+            options: [for (final p in _periods) (p, tr(p))],
+            selected: _selectedPeriod,
+            onSelected: (value) {
+              if (value == 'Custom') {
+                _showCustomDateRangePicker();
+              } else {
+                setState(() => _selectedPeriod = value);
+                _prepareData();
+              }
+            },
+          ),
+          if (_selectedPeriod == 'Year')
+            YearStepper(
+              year: _selectedYear,
+              onChanged: (year) {
+                setState(() => _selectedYear = year);
+                _prepareData();
+              },
+            ),
+          const SizedBox(height: 8),
+          _buildOverallStats(totalLoungeVisits, averageRating),
+          _buildRanking(),
+          _buildLoungeLog(),
+          _buildYearlyTrend(),
+        ],
       ),
     );
   }
 
-  Widget _buildPeriodSelector() => Column(
-      children: [
-        DropdownButtonFormField<String>(
-          isExpanded: true,
-          value: _selectedPeriod,
-          decoration: InputDecoration(contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8), border: OutlineInputBorder(borderRadius: BorderRadius.circular(20))),
-          items: _periods.map((String value) => DropdownMenuItem<String>(value: value, child: Text(tr(value), maxLines: 1, overflow: TextOverflow.ellipsis))).toList(),
-          onChanged: (String? newValue) {
-            if (newValue == 'Custom') { _showCustomDateRangePicker(); }
-            else if (newValue != null) { setState(() { _selectedPeriod = newValue; }); _prepareData(); }
-          },
-        ),
-        if (_selectedPeriod == 'Year')
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 8.0),
-            child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-              IconButton(icon: const Icon(Icons.arrow_back_ios), onPressed: () => setState(() { _selectedYear--; _prepareData(); })),
-              Text(tr('$_selectedYear'), style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
-              IconButton(icon: const Icon(Icons.arrow_forward_ios), onPressed: () => setState(() { _selectedYear++; _prepareData(); }))
-            ]),
-          ),
-      ]
-  );
-
   void _showCustomDateRangePicker() async {
-    final picked = await showDateRangePicker(context: context, firstDate: DateTime(2000), lastDate: DateTime.now());
-    if (picked != null) {
+    final picked = await showDateRangePicker(
+      context: context,
+      firstDate: DateTime(2000),
+      lastDate: DateTime.now(),
+    );
+    if (picked != null && mounted) {
       setState(() {
         _selectedPeriod = 'Custom';
         _customStartDate = picked.start;
@@ -226,162 +222,251 @@ class _LoungeStatsScreenState extends State<LoungeStatsScreen> {
     }
   }
 
-  Widget _buildOverallStats(int totalLoungeVisits, double avgRating, int totalAirportVisits, int totalDuration) {
-    final ratio = totalAirportVisits > 0 ? (totalLoungeVisits / totalAirportVisits) * 100 : 0.0;
-    final avgDuration = totalLoungeVisits > 0 ? totalDuration / totalLoungeVisits : 0.0;
+  static String _duration(num minutes) {
+    final total = minutes.round();
+    return '${total ~/ 60}h ${total % 60}m';
+  }
 
-    String formatDuration(double totalMinutes) {
-      final hours = totalMinutes ~/ 60;
-      final minutes = (totalMinutes % 60).round();
-      return '${hours}h ${minutes}m';
-    }
-
-    Widget statItem(String title, String value, {Widget? icon}) {
-      return Column(
+  Widget _buildOverallStats(int visits, double averageRating) {
+    final ratio = _totalAirportVisitsInPeriod > 0
+        ? visits / _totalAirportVisitsInPeriod * 100
+        : 0.0;
+    Widget item(String label, String value) => Expanded(
+      child: Column(
         children: [
-          FittedBox(fit: BoxFit.scaleDown, child: Text(tr(title), maxLines: 1, style: Theme.of(context).textTheme.titleSmall)),
-          const SizedBox(height: 8),
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              if(icon != null) ...[icon, const SizedBox(width: 8)],
-              Flexible(child: FittedBox(fit: BoxFit.scaleDown, child: Text(tr(value), maxLines: 1, style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: _themeColor)))),
-            ],
-          )
+          Text(
+            tr(label),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(color: Colors.white70, fontSize: 10),
+          ),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              value,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 17,
+                fontWeight: FontWeight.w900,
+              ),
+            ),
+          ),
         ],
-      );
-    }
-
-    return Card(
-      elevation: 4,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 16.0),
-        child: Column(
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-              children: [
-                Flexible(child: statItem('Total Visits', NumberFormat.compact().format(totalLoungeVisits))),
-                Flexible(child: statItem('Usage Rate', '${ratio.toStringAsFixed(1)}%')),
-              ],
-            ),
-            const Divider(height: 24),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-              children: [
-                Flexible(child: statItem('Total Duration', formatDuration(totalDuration.toDouble()))),
-                Flexible(child: statItem('Average Duration', formatDuration(avgDuration))),
-              ],
-            ),
-            const Divider(height: 24),
-            statItem('Average Rating', avgRating.toStringAsFixed(2), icon: Icon(Icons.wine_bar, color: _themeColor, size: 22)),
-          ],
+      ),
+    );
+    return Container(
+      padding: const EdgeInsets.fromLTRB(18, 14, 18, 14),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          colors: [Color(0xFF6D1B3B), loungeWine],
         ),
+        borderRadius: BorderRadius.circular(22),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            tr('Total Visits'),
+            style: const TextStyle(
+              color: Colors.white70,
+              fontSize: 12,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+          Text(
+            NumberFormat.compact().format(visits),
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 46,
+              fontWeight: FontWeight.w900,
+              height: 1.15,
+            ),
+          ),
+          Row(
+            children: [
+              const Icon(Icons.wine_bar, color: Colors.white, size: 16),
+              const SizedBox(width: 4),
+              Flexible(
+                child: Text(
+                  '${averageRating.toStringAsFixed(2)} · ${tr('Average Rating')}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: Colors.white, fontSize: 13),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Container(
+            padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: .13),
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Row(
+              children: [
+                item('Usage Rate', '${ratio.toStringAsFixed(1)}%'),
+                item('Total Duration', _duration(_totalLoungeDurationInPeriod)),
+                item(
+                  'Average Duration',
+                  _duration(
+                    visits > 0 ? _totalLoungeDurationInPeriod / visits : 0,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
 
-  Widget _buildRankingCard() {
-    String getSortTypeName(LoungeSortType type) {
-      switch(type) {
-        case LoungeSortType.mostVisits: return 'Most Visits';
-        case LoungeSortType.rate: return 'Highest Rate';
-        case LoungeSortType.duration: return 'Longest Duration';
-        case LoungeSortType.avgRating: return 'Average Rating';
-        case LoungeSortType.highestRating: return 'Highest Rating';
-      }
-    }
+  static String _sortName(LoungeSortType type) => switch (type) {
+    LoungeSortType.mostVisits => 'Most Visits',
+    LoungeSortType.rate => 'Highest Rate',
+    LoungeSortType.duration => 'Longest Duration',
+    LoungeSortType.avgRating => 'Average Rating',
+    LoungeSortType.highestRating => 'Highest Rating',
+  };
 
-    return Card(
-      elevation: 4,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      child: Padding(
-        padding: const EdgeInsets.all(16.0),
-        child: Column(
-          children: [
-            DropdownButtonFormField<LoungeSortType>(
-              isExpanded: true,
-              value: _sortType,
-              decoration: InputDecoration(
-                filled: true,
-                fillColor: _themeColor.withOpacity(0.1),
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
+  static String _date(AirportVisitEntry entry) {
+    final year = entry.year?.toString() ?? '????';
+    final month = entry.month?.toString().padLeft(2, '0') ?? '??';
+    final day = entry.day?.toString().padLeft(2, '0') ?? '??';
+    return '$year-$month-$day';
+  }
+
+  static const _figure = TextStyle(
+    color: loungeWine,
+    fontWeight: FontWeight.w900,
+    fontSize: 14,
+  );
+
+  Widget _wine(String text) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      const Icon(Icons.wine_bar, color: loungeWine, size: 15),
+      const SizedBox(width: 2),
+      Text(text, style: _figure),
+    ],
+  );
+
+  Widget _buildRanking() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        StatsHeading(
+          tr('Most Used Lounges'),
+          trailing: PopupMenuButton<LoungeSortType>(
+            key: const ValueKey('lounge-sort'),
+            initialValue: _sortType,
+            onSelected: (type) {
+              setState(() => _sortType = type);
+              _prepareData();
+            },
+            itemBuilder: (context) => [
+              for (final type in LoungeSortType.values)
+                PopupMenuItem(value: type, child: Text(tr(_sortName(type)))),
+            ],
+            child: Container(
+              constraints: const BoxConstraints(maxWidth: 170),
+              padding: const EdgeInsets.fromLTRB(12, 5, 6, 5),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(16),
               ),
-              items: LoungeSortType.values.map((type) {
-                return DropdownMenuItem(value: type, child: Text(tr(getSortTypeName(type)), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.bold)));
-              }).toList(),
-              onChanged: (type) {
-                if (type != null) {
-                  setState(() { _sortType = type; });
-                  _prepareData();
-                }
-              },
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Flexible(
+                    child: Text(
+                      tr(_sortName(_sortType)),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                  const Icon(Icons.arrow_drop_down, size: 18),
+                ],
+              ),
             ),
-            const Divider(height: 24),
-            _processedData.isEmpty
-                ?  SizedBox(height: 150, child: Center(child: Text(tr('No lounge visits in this period.'))))
-                : ListView.builder(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              itemCount: math.min(_processedData.length, 10),
-              itemBuilder: (context, index) {
-                return _buildRankItem(index, _processedData[index]);
-              },
-            ),
-          ],
+          ),
         ),
-      ),
+        WhiteCard(
+          child: _processedData.isEmpty
+              ? SizedBox(
+                  height: 100,
+                  child: Center(
+                    child: Text(tr('No lounge visits in this period.')),
+                  ),
+                )
+              : Column(
+                  children: [
+                    for (final (index, item) in _processedData.take(10).indexed)
+                      _buildRankItem(index, item),
+                  ],
+                ),
+        ),
+      ],
     );
   }
 
   Widget _buildRankItem(int index, Map<String, dynamic> item) {
-    String formatDuration(int totalMinutes) {
-      final hours = totalMinutes ~/ 60;
-      final minutes = totalMinutes % 60;
-      return '${hours}h ${minutes}m';
-    }
-
-    Widget trailing;
-    switch(_sortType) {
+    final Widget trailing;
+    switch (_sortType) {
       case LoungeSortType.rate:
-        trailing = Text(tr('${((item['rate'] as double) * 100).toStringAsFixed(1)}%'), style: TextStyle(color: _themeColor, fontWeight: FontWeight.bold, fontSize: 16));
-        break;
+        trailing = Text(
+          '${((item['rate'] as double) * 100).toStringAsFixed(1)}%',
+          style: _figure,
+        );
       case LoungeSortType.duration:
-        trailing = Text(tr(formatDuration(item['totalDuration'])), style: TextStyle(color: _themeColor, fontWeight: FontWeight.bold, fontSize: 16));
-        break;
+        trailing = Text(
+          _duration(item['totalDuration'] as int),
+          style: _figure,
+        );
       case LoungeSortType.avgRating:
-        trailing = Row(children: [Icon(Icons.wine_bar, color: _themeColor, size: 18), Text(tr(' ${(item['avgRating'] as double).toStringAsFixed(2)}'), style: TextStyle(color: _themeColor, fontWeight: FontWeight.bold, fontSize: 16))]);
-        break;
+        trailing = _wine((item['avgRating'] as double).toStringAsFixed(2));
       case LoungeSortType.highestRating:
         final visit = item['highestRatedVisit'] as AirportVisitEntry?;
-        String dateString = 'N/A';
-        if (visit != null) {
-          final year = visit.year?.toString() ?? '????';
-          final month = visit.month?.toString().padLeft(2, '0') ?? '??';
-          final day = visit.day?.toString().padLeft(2, '0') ?? '??';
-          dateString = '$year-$month-$day';
-        }
         trailing = Column(
           crossAxisAlignment: CrossAxisAlignment.end,
           children: [
-            Row(children: [Icon(Icons.wine_bar, color: _themeColor, size: 18), Text(tr(' ${(visit?.loungeRating ?? 0).toStringAsFixed(1)}'), style: TextStyle(color: _themeColor, fontWeight: FontWeight.bold, fontSize: 16))]),
-            Text(tr(dateString), style: Theme.of(context).textTheme.bodySmall)
+            _wine((visit?.loungeRating ?? 0).toStringAsFixed(1)),
+            Text(
+              visit == null ? 'N/A' : _date(visit),
+              style: const TextStyle(fontSize: 10, color: statsGrey),
+            ),
           ],
         );
-        break;
       case LoungeSortType.mostVisits:
-      default:
-        trailing = Text(tr('${item['visitCount']} Visits'), style: TextStyle(color: _themeColor, fontWeight: FontWeight.bold, fontSize: 16));
+        trailing = Text(tr('${item['visitCount']} Visits'), style: _figure);
     }
-
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8.0),
+      padding: const EdgeInsets.symmetric(vertical: 7),
       child: Row(
         children: [
-          SizedBox(width: 30, child: Text(tr('#${index + 1}'), style: const TextStyle(fontSize: 16, color: Colors.grey))),
-          Expanded(child: Text(tr(item['name']), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16), overflow: TextOverflow.ellipsis)),
+          SizedBox(
+            width: 22,
+            child: Text(
+              '${index + 1}',
+              style: const TextStyle(
+                fontWeight: FontWeight.w900,
+                color: statsGrey,
+              ),
+            ),
+          ),
+          ..._airportLead(item['iata'] as String, item['country'] as String),
+          Expanded(
+            child: Text(
+              item['name'] as String,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 12),
+            ),
+          ),
           const SizedBox(width: 8),
           trailing,
         ],
@@ -389,122 +474,96 @@ class _LoungeStatsScreenState extends State<LoungeStatsScreen> {
     );
   }
 
+  List<Widget> _airportLead(String iata, String country) => [
+    Text(flagOf(country), style: const TextStyle(fontSize: 20)),
+    const SizedBox(width: 8),
+    SizedBox(
+      width: 40,
+      child: Text(
+        iata,
+        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w900),
+      ),
+    ),
+    const SizedBox(width: 6),
+  ];
+
   Widget _buildLoungeLog() {
     if (_loungeVisitsInPeriod.isEmpty) return const SizedBox.shrink();
-
-    String formatDuration(int? totalMinutes) {
-      if (totalMinutes == null || totalMinutes == 0) return '-';
-      final hours = totalMinutes ~/ 60;
-      final minutes = totalMinutes % 60;
-      return '${hours}h ${minutes}m';
-    }
-
-    return Card(
-      elevation: 4,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      child: Padding(
-        padding: const EdgeInsets.all(16.0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(tr("Lounge Log"), style: Theme.of(context).textTheme.titleLarge),
-            const Divider(),
-            ListView.builder(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              itemCount: _loungeVisitsInPeriod.length,
-              itemBuilder: (context, index) {
-                final visit = _loungeVisitsInPeriod[index];
-                final airport = visit['airport'] as Airport;
-                final entry = visit['entry'] as AirportVisitEntry;
-
-                String dateString = 'Unknown Date';
-                if (entry.date != null) {
-                  final year = entry.year?.toString() ?? '????';
-                  final month = entry.month?.toString().padLeft(2, '0') ?? '??';
-                  final day = entry.day?.toString().padLeft(2, '0') ?? '??';
-                  dateString = '$year-$month-$day';
-                }
-
-                return ListTile(
-                  title: Text(airport.name, style: const TextStyle(fontWeight: FontWeight.bold)),
-                  subtitle: Text(tr(dateString)),
-                  trailing: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(tr(formatDuration(entry.loungeDurationInMinutes)), style: const TextStyle(color: Colors.black54)),
-                      const SizedBox(width: 8),
-                      Icon(Icons.wine_bar, color: _themeColor, size: 18),
-                      Text(tr(' ${(entry.loungeRating ?? 0).toStringAsFixed(1)}'), style: const TextStyle(fontWeight: FontWeight.bold)),
-                    ],
-                  ),
-                );
-              },
-            ),
-          ],
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        StatsHeading(tr('Lounge Log')),
+        WhiteCard(
+          child: Column(
+            children: [
+              for (final visit in _loungeVisitsInPeriod)
+                _buildLogItem(
+                  visit['airport'] as Airport,
+                  visit['entry'] as AirportVisitEntry,
+                ),
+            ],
+          ),
         ),
+      ],
+    );
+  }
+
+  Widget _buildLogItem(Airport airport, AirportVisitEntry entry) {
+    final minutes = entry.loungeDurationInMinutes ?? 0;
+    final date = entry.date == null ? tr('Unknown Date') : _date(entry);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 7),
+      child: Row(
+        children: [
+          ..._airportLead(airport.iataCode, airport.country),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  airport.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 12),
+                ),
+                Text(
+                  '$date · ${minutes == 0 ? '-' : _duration(minutes)}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 10, color: statsGrey),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          _wine((entry.loungeRating ?? 0).toStringAsFixed(1)),
+        ],
       ),
     );
   }
 
-  Widget _buildYearlyTrendCard() {
-    final airportProvider = Provider.of<AirportProvider>(context, listen: false);
-    final int currentYear = DateTime.now().year;
-    final int startYear = currentYear - 9;
-    final Map<int, int> yearlyCounts = { for (var i = startYear; i <= currentYear; i++) i: 0 };
-
-    airportProvider.allAirports.forEach((airport) {
-      airportProvider.getVisitEntries(airport.iataCode)
-          .where((entry) => entry.isLoungeUsed && entry.date != null && entry.date!.year >= startYear && entry.date!.year <= currentYear)
-          .forEach((entry) {
-        yearlyCounts[entry.date!.year] = (yearlyCounts[entry.date!.year] ?? 0) + 1;
-      });
-    });
-
-    final spots = yearlyCounts.entries.map((e) => FlSpot(e.key.toDouble(), e.value.toDouble())).toList();
-    final maxY = (yearlyCounts.values.fold(0, (prev, curr) => curr > prev ? curr : prev) * 1.25);
-
-    return Card(
-      elevation: 4,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      child: Padding(
-        padding: const EdgeInsets.all(16.0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(tr("Yearly Trend"), style: Theme.of(context).textTheme.titleLarge),
-            const SizedBox(height: 20),
-            SizedBox(
-              height: 200,
-              child: LineChart(
-                LineChartData(
-                  gridData: const FlGridData(show: true),
-                  titlesData: FlTitlesData(
-                    bottomTitles: AxisTitles(sideTitles: SideTitles(showTitles: true, interval: 1, getTitlesWidget: (v, m) => Text(tr(v.toInt().toString().substring(2))))),
-                    leftTitles: AxisTitles(sideTitles: SideTitles(showTitles: true, reservedSize: 30, getTitlesWidget: (value, meta) => Text(tr(value.toInt().toString())))),
-                    topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-                    rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-                  ),
-                  borderData: FlBorderData(show: true),
-                  minX: startYear.toDouble(),
-                  maxX: currentYear.toDouble(),
-                  maxY: maxY < 10 ? 10 : maxY,
-                  lineBarsData: [
-                    LineChartBarData(
-                      spots: spots,
-                      isCurved: false,
-                      color: _themeColor,
-                      barWidth: 3,
-                      dotData: const FlDotData(show: false),
-                      belowBarData: BarAreaData(show: true, color: _themeColor.withOpacity(0.2)),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ],
+  Widget _buildYearlyTrend() {
+    final airports = Provider.of<AirportProvider>(context, listen: false);
+    final first = DateTime.now().year - 9;
+    final counts = List.filled(10, 0);
+    for (final airport in airports.allAirports) {
+      for (final entry in airports.getVisitEntries(airport.iataCode)) {
+        final year = entry.date?.year;
+        if (!entry.isLoungeUsed || year == null) continue;
+        if (year >= first && year <= first + 9) counts[year - first]++;
+      }
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        StatsHeading(tr('Yearly Trend')),
+        WhiteCard(
+          child: TenYearChart(
+            firstYear: first,
+            series: [('Lounge', loungeWine, counts)],
+          ),
         ),
-      ),
+      ],
     );
   }
 }

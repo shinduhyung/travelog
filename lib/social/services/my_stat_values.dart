@@ -52,7 +52,7 @@ class MyStatValues {
     }
     out[StatMetric.gawcCities] = gawcVisited;
 
-    out[StatMetric.top250Landmarks] = stats.landmarkMetas.where((l) => l.rank > 0 && l.rank <= 250).length;
+    out[StatMetric.top250Landmarks] = stats.landmarkMetas.where((l) => l.rank > 0 && l.rank <= 350).length;
     return MyStatValues._(out);
   }
 }

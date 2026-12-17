@@ -10,10 +10,10 @@ import 'cards.dart';
 import 'flag.dart';
 import '../social_hub.dart';
 
-/// Travelog Top 250 (rank 1..250)
-List<LandmarkMeta> get top250 => GeoData.I.topLandmarks.take(250).toList();
+/// Travelog Top 350 (rank 1..350)
+List<LandmarkMeta> get top250 => GeoData.I.topLandmarks.take(350).toList();
 
-/// One person in a Top 250 comparison: profile + color + label + visited set.
+/// One person in a Top 350 comparison: profile + color + label + visited set.
 class TopPerson {
   TopPerson({required this.profile, required this.color, required this.label}) : visited = profile.landmarks.toSet();
 
@@ -40,7 +40,7 @@ class TopPerson {
   }
 }
 
-/// "You 37/250" + progress bar
+/// "You 37/350" + progress bar
 class TopScoreLine extends StatelessWidget {
   const TopScoreLine({super.key, required this.person, required this.total, this.avatar = false});
 
@@ -139,7 +139,7 @@ class VisitDot extends StatelessWidget {
   }
 }
 
-/// Card: score per person, strip of visited Top 250 landmarks, "See all 250"
+/// Card: score per person, strip of visited Top 350 landmarks, "See all 350"
 class TopLandmarksPreview extends StatelessWidget {
   const TopLandmarksPreview({super.key, required this.uids});
 
@@ -158,7 +158,7 @@ class TopLandmarksPreview extends StatelessWidget {
 
     return SectionCard(
       emoji: '🌟',
-      title: tr('Top 250 landmarks'),
+      title: tr('Top 350 landmarks'),
       tint: AppColors.gold,
       subtitle: people.length > 1 ? tr('Lit up = visited') : tr('Travelog world ranking'),
       child: Column(
@@ -167,7 +167,7 @@ class TopLandmarksPreview extends StatelessWidget {
           for (final p in people) TopScoreLine(person: p, total: top.length),
           const SizedBox(height: 10),
           if (visited.isEmpty)
-            EmptyHint(tr('None of the Top 250 yet'), emoji: '🗺️')
+            EmptyHint(tr('None of the Top 350 yet'), emoji: '🗺️')
           else
             SizedBox(
               height: 110,
@@ -263,7 +263,7 @@ class _StripTile extends StatelessWidget {
 
 enum _TopFilter { all, first, second, both, neither }
 
-/// The full ranked Top 250 with lit/dim indicators per person.
+/// The full ranked Top 350 with lit/dim indicators per person.
 class TopLandmarksScreen extends StatefulWidget {
   const TopLandmarksScreen({super.key, required this.uids});
 
@@ -338,7 +338,7 @@ class _TopLandmarksScreenState extends State<TopLandmarksScreen> {
     );
 
     return Scaffold(
-      appBar: AppBar(title: Text(tr('Top 250 landmarks'), maxLines: 1, overflow: TextOverflow.ellipsis)),
+      appBar: AppBar(title: Text(tr('Top 350 landmarks'), maxLines: 1, overflow: TextOverflow.ellipsis)),
       body: ListView.builder(
         padding: const EdgeInsets.fromLTRB(16, 4, 16, 120),
         itemCount: rows.length + 1 + (rows.isEmpty ? 1 : 0),

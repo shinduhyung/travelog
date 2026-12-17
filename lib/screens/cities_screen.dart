@@ -1572,6 +1572,7 @@ class _CitiesScreenState extends State<CitiesScreen> {
                     ),
                     Expanded(
                       child: SingleChildScrollView(
+                        padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom),
                         child: _buildCityDetailsContent(context, city, provider),
                       ),
                     ),
@@ -3147,7 +3148,7 @@ class _CityVisitDetailEditorSheetState extends State<_CityVisitDetailEditorSheet
   }
 }
 
-void showExternalCityDetailsModal(BuildContext context, City city) {
+void showExternalCityDetailsModal(BuildContext context, City city, {String? description}) {
   final cityProvider = Provider.of<CityProvider>(context, listen: false);
   final countryProvider = Provider.of<CountryProvider>(context, listen: false);
 
@@ -3442,11 +3443,35 @@ void showExternalCityDetailsModal(BuildContext context, City city) {
                   ),
                   Expanded(
                     child: SingleChildScrollView(
+                      padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom),
                       child: Padding(
                         padding: const EdgeInsets.all(16.0),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
+                            if (description != null && description.trim().isNotEmpty) ...[
+                              Container(
+                                width: double.infinity,
+                                padding: const EdgeInsets.all(14),
+                                decoration: BoxDecoration(
+                                  color: headerColor.withOpacity(0.08),
+                                  borderRadius: BorderRadius.circular(14),
+                                  border: Border(left: BorderSide(color: headerColor, width: 4)),
+                                ),
+                                child: Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Icon(Icons.location_city_rounded, size: 20, color: headerColor),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: Text(tr(description),
+                                          style: TextStyle(fontSize: 14, height: 1.5, color: Colors.grey.shade900)),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(height: 14),
+                            ],
                             Row(
                               mainAxisAlignment: MainAxisAlignment.start,
                               children: [

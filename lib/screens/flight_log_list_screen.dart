@@ -1,14 +1,20 @@
+import 'package:jidoapp/services/subscription_service.dart';
+import 'package:jidoapp/widgets/new_tag.dart';
 import 'package:jidoapp/widgets/flight_log_delete.dart';
 // lib/screens/flight_log_list_screen.dart
 
 import 'package:flutter/material.dart';
 import 'package:jidoapp/l10n/app_localizations.dart';
-import 'package:flutter_rating_bar/flutter_rating_bar.dart';
 import 'package:jidoapp/models/airline_model.dart';
+import 'package:jidoapp/models/airport_model.dart';
 import 'package:jidoapp/providers/airline_provider.dart';
+import 'package:jidoapp/providers/airport_provider.dart';
+import 'package:jidoapp/widgets/flight_design/design_picker.dart';
+import 'package:jidoapp/widgets/flight_design/flight_design_prefs.dart';
+import 'package:jidoapp/widgets/flight_design/flight_parts.dart';
+import 'package:jidoapp/widgets/flight_design/log_designs.dart';
 import 'package:jidoapp/screens/add_flight_log_screen.dart';
 import 'package:provider/provider.dart';
-import 'package:intl/intl.dart';
 
 class FlightLogListScreen extends StatefulWidget {
   final String? highlightLogId;
@@ -25,9 +31,16 @@ class _FlightLogListScreenState extends State<FlightLogListScreen> {
   bool _deleteMode = false;
   bool _compactView = false;
 
+  /// The wallet pass the user pulled out of the stack.
+  String? _openPass;
+
+  Map<String, Airport> _airports = const {};
+  List<Airport>? _airportSource;
+
   @override
   void initState() {
     super.initState();
+    FlightDesignPrefs.load();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (widget.highlightLogId != null && _targetKey.currentContext != null) {
         if (!_hasScrolled) {
@@ -43,14 +56,118 @@ class _FlightLogListScreenState extends State<FlightLogListScreen> {
     });
   }
 
+  Map<String, Airport> _airportsByCode(BuildContext context) {
+    final List<Airport> all;
+    try {
+      all = context.watch<AirportProvider>().allAirports;
+    } on ProviderNotFoundException {
+      return const {};
+    }
+    if (!identical(all, _airportSource) || _airports.isEmpty) {
+      _airportSource = all;
+      _airports = {for (final a in all) a.iataCode: a};
+    }
+    return _airports;
+  }
+
   @override
   Widget build(BuildContext context) {
     Localizations.maybeLocaleOf(context);
+    return ValueListenableBuilder<FlightLogStyle>(
+      valueListenable: FlightDesignPrefs.log,
+      // Subscribing (or lapsing) changes which saved design may be drawn.
+      builder: (context, _, _) => ListenableBuilder(
+        listenable: SubscriptionService.instance,
+        builder: (context, _) =>
+            _buildScreen(context, FlightDesignPrefs.shownLog),
+      ),
+    );
+  }
+
+  Widget _buildScreen(BuildContext context, FlightLogStyle style) {
+    final dark = isDarkLog(style) && !_compactView;
+    final onBackground = dark ? Colors.white : const Color(0xFF1F2430);
     return Scaffold(
-      backgroundColor: Colors.grey.shade100,
+      backgroundColor: _compactView
+          ? Colors.grey.shade100
+          : logBackground(style),
       body: SafeArea(
         child: Column(
           children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(4, 4, 12, 6),
+              child: Row(
+                children: [
+                  BackButton(color: onBackground),
+                  Expanded(
+                    // Shrinks rather than cuts off beside the four buttons.
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        tr('Flight Logs'),
+                        maxLines: 1,
+                        style: TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.w800,
+                          color: onBackground,
+                        ),
+                      ),
+                    ),
+                  ),
+                  NewTagged(
+                    id: 'flight_log_design',
+                    top: -3,
+                    right: -8,
+                    child: _headerButton(
+                      key: const ValueKey('flight-log-design'),
+                      icon: Icons.palette_outlined,
+                      tooltip: tr('Design'),
+                      onPressed: () {
+                        NewTags.open('flight_log_design');
+                        _pickDesign(context);
+                      },
+                    ),
+                  ),
+                  _headerButton(
+                    key: const ValueKey('flight-delete-mode'),
+                    icon: Icons.close_rounded,
+                    tooltip: tr(
+                      _deleteMode ? 'Finish deleting' : 'Delete flights',
+                    ),
+                    onPressed: () => setState(() => _deleteMode = !_deleteMode),
+                    background: _deleteMode
+                        ? Colors.red.shade600
+                        : Colors.white,
+                    foreground: _deleteMode
+                        ? Colors.white
+                        : Colors.red.shade600,
+                  ),
+                  _headerButton(
+                    key: const ValueKey('flight-view-toggle'),
+                    icon: _compactView
+                        ? Icons.view_agenda_rounded
+                        : Icons.view_list_rounded,
+                    tooltip: tr(_compactView ? 'Ticket view' : 'Compact list'),
+                    onPressed: () =>
+                        setState(() => _compactView = !_compactView),
+                  ),
+                  _headerButton(
+                    key: const ValueKey('flight-add'),
+                    icon: Icons.add,
+                    tooltip: tr('Add flight'),
+                    onPressed: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => const AddFlightLogScreen(),
+                      ),
+                    ),
+                    background: Colors.deepPurple.shade600,
+                    foreground: Colors.white,
+                  ),
+                ],
+              ),
+            ),
             Expanded(
               child: Consumer<AirlineProvider>(
                 builder: (context, provider, child) {
@@ -62,8 +179,7 @@ class _FlightLogListScreenState extends State<FlightLogListScreen> {
                     );
                   }
 
-                  final allLogs = provider.allFlightLogs;
-                  if (allLogs.isEmpty) {
+                  if (provider.allFlightLogs.isEmpty) {
                     return Center(
                       child: Text(
                         tr(
@@ -75,81 +191,9 @@ class _FlightLogListScreenState extends State<FlightLogListScreen> {
                     );
                   }
 
-                  final connections = provider.flightConnections;
-                  final logMap = {for (var log in allLogs) log.id: log};
-                  final connectedLogIds = connections
-                      .expand((c) => c.flightLogIds)
-                      .toSet();
+                  final items = _buildItems(context, provider, style);
 
-                  List<Widget> items = [];
-
-                  // 1. 연결편 처리
-                  for (final itinerary in connections) {
-                    List<Widget> itineraryItems = [];
-                    for (int i = 0; i < itinerary.flightLogIds.length; i++) {
-                      final logId = itinerary.flightLogIds[i];
-                      final log = logMap[logId];
-                      if (log != null) {
-                        Key? key;
-                        if (widget.highlightLogId == log.id) {
-                          key = _targetKey;
-                        }
-
-                        itineraryItems.add(
-                          Container(
-                            key: key,
-                            child: _buildFlightItem(context, log, provider),
-                          ),
-                        );
-
-                        if (i < itinerary.connections.length) {
-                          itineraryItems.add(
-                            _buildConnectionInfoWidget(
-                              itinerary.connections[i],
-                            ),
-                          );
-                        }
-                      }
-                    }
-
-                    if (itineraryItems.isNotEmpty) {
-                      items.add(
-                        Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 16,
-                            vertical: 12,
-                          ),
-                          child: Column(children: itineraryItems),
-                        ),
-                      );
-                    }
-                  }
-
-                  // 2. 단독 비행 처리
-                  final standaloneLogs = allLogs
-                      .where((log) => !connectedLogIds.contains(log.id))
-                      .toList();
-                  for (final log in standaloneLogs) {
-                    Key? key;
-                    if (widget.highlightLogId == log.id) {
-                      key = _targetKey;
-                    }
-
-                    items.add(
-                      Padding(
-                        padding: const EdgeInsets.symmetric(
-                          vertical: 8.0,
-                          horizontal: 16.0,
-                        ),
-                        child: Container(
-                          key: key,
-                          child: _buildFlightItem(context, log, provider),
-                        ),
-                      ),
-                    );
-                  }
-
-                  // 3. 렌더링 후 스크롤 로직 트리거
+                  // 렌더링 후 스크롤 로직 트리거
                   if (widget.highlightLogId != null && !_hasScrolled) {
                     WidgetsBinding.instance.addPostFrameCallback((_) {
                       if (_targetKey.currentContext != null) {
@@ -165,7 +209,7 @@ class _FlightLogListScreenState extends State<FlightLogListScreen> {
                   }
 
                   return ListView.builder(
-                    padding: const EdgeInsets.only(top: 8, bottom: 80),
+                    padding: const EdgeInsets.only(top: 4, bottom: 24),
                     itemCount: items.length,
                     itemBuilder: (context, index) {
                       return items[index];
@@ -177,108 +221,234 @@ class _FlightLogListScreenState extends State<FlightLogListScreen> {
           ],
         ),
       ),
-      floatingActionButton: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          FloatingActionButton.small(
-            key: const ValueKey('flight-delete-mode'),
-            heroTag: 'flight-delete-mode',
-            tooltip: tr(_deleteMode ? 'Finish deleting' : 'Delete flights'),
-            onPressed: () => setState(() => _deleteMode = !_deleteMode),
-            backgroundColor: _deleteMode ? Colors.red.shade600 : Colors.white,
-            foregroundColor: _deleteMode ? Colors.white : Colors.red.shade600,
-            child: const Icon(Icons.close_rounded),
-          ),
-          const SizedBox(width: 10),
-          FloatingActionButton.small(
-            key: const ValueKey('flight-view-toggle'),
-            heroTag: 'flight-view-toggle',
-            tooltip: tr(_compactView ? 'Ticket view' : 'Compact list'),
-            onPressed: () => setState(() => _compactView = !_compactView),
-            backgroundColor: Colors.white,
-            foregroundColor: Colors.deepPurple.shade600,
-            child: Icon(
-              _compactView
-                  ? Icons.view_agenda_rounded
-                  : Icons.view_list_rounded,
-            ),
-          ),
-          const SizedBox(width: 10),
-          FloatingActionButton.small(
-            heroTag: 'flight-add',
-            tooltip: tr('Add flight'),
-            onPressed: () => Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => const AddFlightLogScreen()),
-            ),
-            backgroundColor: Colors.deepPurple.shade600,
-            foregroundColor: Colors.white,
-            child: const Icon(Icons.add),
-          ),
-        ],
-      ),
     );
   }
 
-  Widget _buildFlightItem(
-    BuildContext context,
-    FlightLog log,
-    AirlineProvider provider,
-  ) => Stack(
-    key: ValueKey('flight-item-${log.id}'),
-    children: [
-      Padding(
-        padding: EdgeInsets.only(
-          top: _deleteMode ? 12 : 0,
-          right: _deleteMode ? 12 : 0,
-        ),
-        child: IgnorePointer(
-          ignoring: _deleteMode,
-          child: _compactView
-              ? _buildCompactFlight(context, log, provider)
-              : _buildBoardingPassCard(context, log, provider),
-        ),
-      ),
-      if (_deleteMode)
-        Positioned(
-          top: 0,
-          right: 0,
-          child: IconButton.filled(
-            key: ValueKey('delete-flight-${log.id}'),
-            tooltip: tr('Delete flight'),
-            style: IconButton.styleFrom(
-              backgroundColor: Colors.red.shade600,
-              foregroundColor: Colors.white,
-              minimumSize: const Size(40, 40),
+  /// One of the four round buttons at the top right.
+  Widget _headerButton({
+    Key? key,
+    required IconData icon,
+    required String tooltip,
+    required VoidCallback onPressed,
+    Color background = Colors.white,
+    Color? foreground,
+  }) => Padding(
+    padding: const EdgeInsets.only(left: 6),
+    child: Tooltip(
+      message: tooltip,
+      child: Material(
+        key: key,
+        color: background,
+        shape: const CircleBorder(),
+        elevation: 2,
+        child: InkWell(
+          customBorder: const CircleBorder(),
+          onTap: onPressed,
+          child: SizedBox(
+            width: 38,
+            height: 38,
+            child: Icon(
+              icon,
+              size: 20,
+              color: foreground ?? Colors.deepPurple.shade600,
             ),
-            icon: const Icon(Icons.close_rounded, size: 20),
-            onPressed: () => deleteFlightLog(context, log),
           ),
         ),
-    ],
+      ),
+    ),
   );
 
-  Widget _buildCompactFlight(
+  /// Connected trips and single flights, newest first.
+  List<Widget> _buildItems(
     BuildContext context,
-    FlightLog log,
     AirlineProvider provider,
+    FlightLogStyle style,
   ) {
-    final airline = provider.airlines
-        .where((a) => a.code == log.airlineCode)
-        .firstOrNull;
-    final accent = _parseHexColor(airline?.themeColorHex);
+    final airports = _airportsByCode(context);
+    final allLogs = provider.allFlightLogs;
+    final logMap = {for (var log in allLogs) log.id: log};
+    FlightView view(FlightLog log) =>
+        FlightView.of(log, provider.airlines, airports);
+
+    final trips = <(List<FlightView>, List<ConnectionInfo>)>[];
+    final connectedIds = <String>{};
+    for (final itinerary in provider.flightConnections) {
+      final flights = <FlightView>[];
+      for (final id in itinerary.flightLogIds) {
+        final log = logMap[id];
+        if (log != null) {
+          flights.add(view(log));
+          connectedIds.add(id);
+        }
+      }
+      if (flights.isNotEmpty) trips.add((flights, itinerary.connections));
+    }
+    for (final log in allLogs) {
+      if (!connectedIds.contains(log.id)) trips.add(([view(log)], const []));
+    }
+    DateTime dateOf((List<FlightView>, List<ConnectionInfo>) trip) =>
+        trip.$1.first.day ?? DateTime(0);
+    trips.sort((a, b) => dateOf(b).compareTo(dateOf(a)));
+
+    final compact = _compactView;
+    final dark = !compact && isDarkLog(style);
+    final grouped = !compact && style == FlightLogStyle.itinerary;
+    final stacked = !compact && style == FlightLogStyle.wallet;
+    final flush =
+        !compact &&
+        (style == FlightLogStyle.board || style == FlightLogStyle.logbook);
+    final gap = EdgeInsets.symmetric(
+      horizontal: flush && style == FlightLogStyle.board ? 0 : 16,
+      vertical: stacked || flush ? 0 : 6,
+    );
+
+    var openId = _openPass ?? widget.highlightLogId;
+    if (openId == null || !logMap.containsKey(openId)) {
+      openId = trips.first.$1.first.log.id;
+    }
+    var seen = 0;
+    final total = trips.fold<int>(0, (sum, t) => sum + t.$1.length);
+
+    Widget card(FlightView f) {
+      final isLast = ++seen == total;
+      return _buildFlightItem(
+        context,
+        f.log,
+        compact
+            ? _buildCompactFlight(context, f)
+            : FlightCard(
+                style: style,
+                flight: f,
+                onOpen: () => _openLog(context, f.log),
+                expanded: f.log.id == openId,
+                onExpand: () => setState(() => _openPass = f.log.id),
+                last: isLast,
+              ),
+      );
+    }
+
+    return [
+      for (final (flights, connections) in trips)
+        Padding(
+          padding: gap,
+          child: grouped
+              ? ItineraryCard(
+                  flights: flights,
+                  connections: connections,
+                  onOpen: (f) => _openLog(context, f.log),
+                  wrap: (f, leg) => _buildFlightItem(context, f.log, leg),
+                )
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (var i = 0; i < flights.length; i++) ...[
+                      card(flights[i]),
+                      if (i < connections.length && i < flights.length - 1)
+                        Padding(
+                          padding: EdgeInsets.symmetric(
+                            vertical: stacked ? 6 : 8,
+                            horizontal: 4,
+                          ),
+                          child: TransferLine(connections[i], dark: dark),
+                        ),
+                    ],
+                  ],
+                ),
+        ),
+    ];
+  }
+
+  void _openLog(BuildContext context, FlightLog log) => Navigator.push(
+    context,
+    MaterialPageRoute(
+      builder: (_) => AddFlightLogScreen(initialLog: log, isEditing: true),
+    ),
+  );
+
+  Future<void> _pickDesign(BuildContext context) async {
+    final provider = context.read<AirlineProvider>();
+    final airports = _airports;
+    final logs = provider.allFlightLogs;
+    // Previews use the user's newest flight that has a route.
+    final sample = logs.firstWhere(
+      (l) => l.departureIata != null && l.arrivalIata != null,
+      orElse: () => FlightLog(
+        flightNumber: 'KE901',
+        date: '2026-11-14',
+        airlineCode: 'KE',
+        airlineName: 'Korean Air',
+        departureIata: 'ICN',
+        arrivalIata: 'CDG',
+        scheduledDepartureTime: '13:05',
+        scheduledArrivalTime: '19:00',
+        duration: '13h 55m',
+        seatClass: 'Business',
+      ),
+    );
+    final flight = FlightView.of(sample, provider.airlines, airports);
+    final picked = await showDesignPicker(
+      context,
+      labels: [for (final s in FlightLogStyle.values) s.label],
+      selected: FlightDesignPrefs.shownLog.index,
+      isLocked: (i) =>
+          FlightDesignPrefs.isLogLocked(FlightLogStyle.values[i]),
+      previewSize: const Size(360, 440),
+      preview: (context, index) =>
+          LogDesignPreview(style: FlightLogStyle.values[index], flight: flight),
+    );
+    if (picked == null || !mounted) return;
+    if (_compactView) setState(() => _compactView = false);
+    await FlightDesignPrefs.setLog(FlightLogStyle.values[picked]);
+  }
+
+  Widget _buildFlightItem(BuildContext context, FlightLog log, Widget child) =>
+      KeyedSubtree(
+        key: widget.highlightLogId == log.id ? _targetKey : null,
+        child: Stack(
+          key: ValueKey('flight-item-${log.id}'),
+          clipBehavior: Clip.none,
+          children: [
+            Padding(
+              padding: EdgeInsets.only(
+                top: _deleteMode ? 12 : 0,
+                right: _deleteMode ? 12 : 0,
+              ),
+              child: IgnorePointer(ignoring: _deleteMode, child: child),
+            ),
+            if (_deleteMode)
+              Positioned(
+                top: 0,
+                right: 0,
+                child: IconButton.filled(
+                  key: ValueKey('delete-flight-${log.id}'),
+                  tooltip: tr('Delete flight'),
+                  style: IconButton.styleFrom(
+                    backgroundColor: Colors.red.shade600,
+                    foregroundColor: Colors.white,
+                    minimumSize: const Size(40, 40),
+                  ),
+                  icon: const Icon(Icons.close_rounded, size: 20),
+                  onPressed: () => deleteFlightLog(context, log),
+                ),
+              ),
+          ],
+        ),
+      );
+
+  Widget _buildCompactFlight(BuildContext context, FlightView f) {
+    final log = f.log;
     final details = [
       if (log.date != 'Unknown') log.date,
-      if (log.flightNumber.isNotEmpty &&
-          log.flightNumber.toUpperCase() != 'UNKNOWN')
-        log.flightNumber,
+      if (f.flightNo != '-') f.flightNo,
       if (log.airlineName != null) log.airlineName!,
     ];
     return Material(
-      color: Colors.white,
+      color: f.isPremiumCabin ? f.cabinTint : Colors.white,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(14),
-        side: const BorderSide(color: Color(0xFFE2E8F0)),
+        side: f.isPremiumCabin
+            ? BorderSide(color: f.cabinColor, width: 2)
+            : const BorderSide(color: Color(0xFFE2E8F0)),
       ),
       clipBehavior: Clip.antiAlias,
       child: ListTile(
@@ -288,674 +458,45 @@ class _FlightLogListScreenState extends State<FlightLogListScreen> {
           width: 40,
           height: 40,
           decoration: BoxDecoration(
-            color: accent.withValues(alpha: .1),
+            color: f.color.withValues(alpha: .1),
             borderRadius: BorderRadius.circular(12),
           ),
           child: Icon(
             log.isCanceled
                 ? Icons.flight_land_rounded
                 : Icons.flight_takeoff_rounded,
-            color: log.isCanceled ? Colors.grey : accent,
+            color: f.ink,
             size: 22,
           ),
         ),
         title: Text(
-          '${log.departureIata ?? "—"} → ${log.arrivalIata ?? "—"}',
+          '${flagIata(log.departureIata, "—")} → ${flagIata(log.arrivalIata, "—")}',
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 17),
         ),
-        subtitle: Text(
-          details.join(' · '),
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-          style: const TextStyle(fontSize: 12),
-        ),
-        trailing: const Icon(Icons.chevron_right_rounded, size: 20),
-        onTap: () => Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder: (_) =>
-                AddFlightLogScreen(initialLog: log, isEditing: true),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildConnectionInfoWidget(ConnectionInfo info) {
-    return Container(
-      margin: const EdgeInsets.symmetric(vertical: 8),
-      padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
-      decoration: BoxDecoration(
-        color: Colors.orange.shade50,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: Colors.orange.shade200),
-      ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(
-            Icons.connecting_airports,
-            color: Colors.orange.shade700,
-            size: 20,
-          ),
-          const SizedBox(width: 8),
-          Flexible(
-           child: Text(
-            tr(info.type.toUpperCase()),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              color: Colors.orange.shade800,
-              fontWeight: FontWeight.bold,
-              letterSpacing: 1.2,
-            ),
-           ),
-          ),
-          if (info.duration != null && info.duration!.trim().isNotEmpty)
+        subtitle: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
             Text(
-              tr(' (${info.duration})'),
-              style: TextStyle(color: Colors.grey.shade700),
+              details.join(' · '),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 12),
             ),
-        ],
-      ),
-    );
-  }
-
-  Color _parseHexColor(String? hexString) {
-    if (hexString == null || hexString.isEmpty) {
-      return Colors.deepPurple.shade700;
-    }
-    final buffer = StringBuffer();
-    if (hexString.length == 6 || hexString.length == 7) buffer.write('ff');
-    buffer.write(hexString.replaceFirst('#', ''));
-    return Color(int.parse(buffer.toString(), radix: 16));
-  }
-
-  // 🎫 비행기 표 스타일 카드
-  Widget _buildBoardingPassCard(
-    BuildContext context,
-    FlightLog log,
-    AirlineProvider provider,
-  ) {
-    String displayDate = log.date;
-    if (displayDate != 'Unknown') {
-      try {
-        final date = DateTime.parse(displayDate);
-        displayDate = DateFormat.MMMd(
-          AppLocale.instance.locale.languageCode,
-        ).format(date);
-      } catch (e) {}
-    }
-
-    final flightNumberUpper = log.flightNumber.toUpperCase();
-    final displayFlightNumber =
-        (flightNumberUpper == 'UNKNOWN' || flightNumberUpper.isEmpty)
-        ? '-'
-        : flightNumberUpper;
-
-    final airline = provider.airlines.firstWhere(
-      (a) => a.code == log.airlineCode,
-      orElse: () =>
-          Airline(name: 'Unknown', code: '', themeColorHex: '#673AB7'),
-    );
-
-    Color accentColor = _parseHexColor(airline.themeColorHex);
-    String classSuffix = '';
-    Color? borderColor;
-    const double cardRadius = 12.0;
-
-    IconData? classIcon;
-    Color classTextColor = Colors.white;
-    FontWeight classFontWeight = FontWeight.bold;
-    Color classContainerColor = Colors.white.withOpacity(0.3);
-
-    double borderWidth = 0.0;
-    Color cardBackgroundColor = Colors.white;
-
-    if (log.seatClass == 'First') {
-      classSuffix = 'First Class';
-      borderColor = Colors.pink.shade700;
-      classIcon = Icons.diamond;
-      classTextColor = Colors.pink.shade800;
-      classFontWeight = FontWeight.w900;
-      classContainerColor = Colors.white;
-      borderWidth = 4.0;
-      cardBackgroundColor = Colors.pink.shade50;
-    } else if (log.seatClass == 'Business') {
-      classSuffix = 'Business';
-      borderColor = Colors.purple.shade700;
-      classIcon = Icons.star_rate;
-      classTextColor = Colors.purple.shade800;
-      classContainerColor = Colors.white;
-      borderWidth = 3.0;
-      cardBackgroundColor = Colors.purple.shade50;
-    } else if (log.seatClass == 'Premium Economy') {
-      classSuffix = 'Premium Economy';
-      classIcon = Icons.grade;
-      classTextColor = Colors.white;
-      classContainerColor = Colors.white.withOpacity(0.25);
-    }
-
-    final double innerRadius = (borderColor != null)
-        ? cardRadius - borderWidth
-        : cardRadius;
-
-    // code3를 사용하여 avcodes_banners 경로 설정
-    final String bannerCode =
-        (airline.code3 != null && airline.code3!.isNotEmpty)
-        ? airline.code3!
-        : (log.airlineCode ?? 'unknown');
-    final bannerPath = 'assets/avcodes_banners/$bannerCode.png';
-
-    return InkWell(
-      onTap: () {
-        Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder: (context) =>
-                AddFlightLogScreen(initialLog: log, isEditing: true),
-          ),
-        );
-      },
-      child: Container(
-        decoration: BoxDecoration(
-          color: cardBackgroundColor,
-          borderRadius: BorderRadius.circular(cardRadius),
-          border: borderColor != null
-              ? Border.all(color: borderColor, width: borderWidth)
-              : null,
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withOpacity(borderColor != null ? 0.2 : 0.1),
-              blurRadius: borderColor != null ? 12 : 8,
-              offset: Offset(0, borderColor != null ? 5 : 3),
-            ),
-          ],
-        ),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(innerRadius),
-          child: Stack(
-            children: [
-              // 🔥 [수정] 배경 이미지 크기 및 fit 조정
-              Positioned.fill(
-                child: Center(
-                  child: Opacity(
-                    // 크기가 줄어들어 존재감이 약해질 수 있으므로 투명도를 약간 올림 (0.12 -> 0.15)
-                    opacity: 0.15,
-                    child: Image.asset(
-                      bannerPath,
-                      // double.infinity 제거 및 고정 크기/비율 설정
-                      width: 280, // 배너가 너무 넓게 퍼지지 않도록 제한
-                      height: 180, // 배너 높이 제한
-                      fit: BoxFit.contain, // 이미지가 잘리지 않고 전체가 다 보이도록 설정
-                      errorBuilder: (context, error, stackTrace) {
-                        return Icon(
-                          Icons.flight_takeoff,
-                          size: 120, // 에러 아이콘 크기도 적절히 조절
-                          color: Colors.grey[300],
-                        );
-                      },
-                    ),
-                  ),
+            if (f.cabin != Cabin.economy || f.cancelled || f.delay != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Wrap(
+                  spacing: 6,
+                  children: [CabinBadge(f), StatusTag(f)],
                 ),
               ),
-
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // 상단 항공사 바
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 10,
-                    ),
-                    decoration: BoxDecoration(
-                      color: log.isCanceled
-                          ? Colors.grey.shade400
-                          : accentColor,
-                    ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Flexible(
-                          child: Text(
-                            log.airlineName ?? 'Unknown Airline',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.bold,
-                              color: Colors.white,
-                              letterSpacing: 0.5,
-                            ),
-                          ),
-                        ),
-                        if (classSuffix.isNotEmpty && !log.isCanceled)
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 5,
-                            ),
-                            decoration: BoxDecoration(
-                              color: classContainerColor,
-                              borderRadius: BorderRadius.circular(20),
-                              boxShadow: [
-                                if (log.seatClass == 'First' ||
-                                    log.seatClass == 'Business')
-                                  BoxShadow(
-                                    color:
-                                        (log.seatClass == 'First'
-                                                ? Colors.pink.shade200
-                                                : Colors.purple.shade200)
-                                            .withOpacity(0.7),
-                                    blurRadius: 5,
-                                    offset: const Offset(0, 3),
-                                  ),
-                              ],
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                if (classIcon != null)
-                                  Icon(
-                                    classIcon,
-                                    size: 14,
-                                    color: classTextColor,
-                                  ),
-                                if (classIcon != null) const SizedBox(width: 4),
-                                Text(
-                                  tr(classSuffix),
-                                  style: TextStyle(
-                                    fontSize: log.seatClass == 'First'
-                                        ? 12
-                                        : 10,
-                                    fontWeight: classFontWeight,
-                                    color: classTextColor,
-                                    letterSpacing: 0.5,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-
-                  Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Column(
-                      children: [
-                        // 날짜 & 편명
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          crossAxisAlignment: CrossAxisAlignment.center,
-                          children: [
-                            Flexible(
-                              child: Row(
-                                children: [
-                                  Icon(
-                                    Icons.calendar_today,
-                                    size: 18,
-                                    color: accentColor,
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Flexible(
-                                    child: Text(
-                                      tr(displayDate),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: 20,
-                                        fontWeight: FontWeight.bold,
-                                        color: Colors.grey.shade900,
-                                        letterSpacing: 0.3,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 6,
-                              ),
-                              decoration: BoxDecoration(
-                                color: accentColor.withOpacity(0.1),
-                                borderRadius: BorderRadius.circular(6),
-                                border: Border.all(
-                                  color: accentColor.withOpacity(0.3),
-                                  width: 1.5,
-                                ),
-                              ),
-                              child: Text(
-                                tr(displayFlightNumber),
-                                style: TextStyle(
-                                  fontSize: 18,
-                                  fontWeight: FontWeight.bold,
-                                  color: accentColor,
-                                  decoration: log.isCanceled
-                                      ? TextDecoration.lineThrough
-                                      : null,
-                                  letterSpacing: 0.5,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-
-                        const SizedBox(height: 16),
-
-                        // 출발 → 도착
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    tr('DEPARTURE'),
-                                    style: TextStyle(
-                                      fontSize: 10,
-                                      fontWeight: FontWeight.bold,
-                                      color: Colors.grey.shade500,
-                                      letterSpacing: 1.2,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 4),
-                                  Text(
-                                    tr(log.departureIata ?? 'N/A'),
-                                    style: TextStyle(
-                                      fontSize: 32,
-                                      fontWeight: FontWeight.bold,
-                                      color: log.isCanceled
-                                          ? Colors.grey.shade600
-                                          : accentColor,
-                                      decoration: log.isCanceled
-                                          ? TextDecoration.lineThrough
-                                          : null,
-                                    ),
-                                  ),
-                                  if (log.scheduledDepartureTime != null &&
-                                      log
-                                          .scheduledDepartureTime!
-                                          .isNotEmpty) ...[
-                                    const SizedBox(height: 4),
-                                    Text(
-                                      tr(log.scheduledDepartureTime!),
-                                      style: TextStyle(
-                                        fontSize: 14,
-                                        fontWeight: FontWeight.bold,
-                                        color: Colors.grey.shade800,
-                                      ),
-                                    ),
-                                  ],
-                                ],
-                              ),
-                            ),
-
-                            Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                              ),
-                              child: Column(
-                                children: [
-                                  if (log.delay != null &&
-                                      log.delay!.isNotEmpty &&
-                                      log.delay != 'Unknown' &&
-                                      !log.isCanceled) ...[
-                                    Text(
-                                      tr('+ ${log.delay}'),
-                                      style: TextStyle(
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.bold,
-                                        color: Colors.orange.shade800,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 2),
-                                  ],
-                                  Icon(
-                                    Icons.flight_takeoff,
-                                    size: 24,
-                                    color: accentColor.withOpacity(0.7),
-                                  ),
-                                  const SizedBox(height: 4),
-                                  Container(
-                                    width: 40,
-                                    height: 2,
-                                    decoration: BoxDecoration(
-                                      gradient: LinearGradient(
-                                        colors: [
-                                          accentColor.withOpacity(0.1),
-                                          accentColor.withOpacity(0.5),
-                                          accentColor.withOpacity(0.1),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                  if (log.duration != null &&
-                                      log.duration!.isNotEmpty &&
-                                      log.duration != 'Unknown') ...[
-                                    const SizedBox(height: 4),
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 6,
-                                        vertical: 3,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: accentColor.withOpacity(0.1),
-                                        borderRadius: BorderRadius.circular(8),
-                                        border: Border.all(
-                                          color: accentColor.withOpacity(0.3),
-                                          width: 1,
-                                        ),
-                                      ),
-                                      child: Text(
-                                        tr(log.duration!),
-                                        style: TextStyle(
-                                          fontSize: 10,
-                                          fontWeight: FontWeight.bold,
-                                          color: accentColor,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ],
-                              ),
-                            ),
-
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.end,
-                                children: [
-                                  Text(
-                                    tr('ARRIVAL'),
-                                    style: TextStyle(
-                                      fontSize: 10,
-                                      fontWeight: FontWeight.bold,
-                                      color: Colors.grey.shade500,
-                                      letterSpacing: 1.2,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 4),
-                                  Text(
-                                    tr(log.arrivalIata ?? 'N/A'),
-                                    style: TextStyle(
-                                      fontSize: 32,
-                                      fontWeight: FontWeight.bold,
-                                      color: log.isCanceled
-                                          ? Colors.grey.shade600
-                                          : accentColor,
-                                      decoration: log.isCanceled
-                                          ? TextDecoration.lineThrough
-                                          : null,
-                                    ),
-                                  ),
-                                  if (log.scheduledArrivalTime != null &&
-                                      log.scheduledArrivalTime!.isNotEmpty) ...[
-                                    const SizedBox(height: 4),
-                                    Text(
-                                      tr(log.scheduledArrivalTime!),
-                                      style: TextStyle(
-                                        fontSize: 14,
-                                        fontWeight: FontWeight.bold,
-                                        color: Colors.grey.shade800,
-                                      ),
-                                    ),
-                                  ],
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-
-                        if (!log.isCanceled) ...[
-                          const SizedBox(height: 16),
-
-                          Container(
-                            padding: const EdgeInsets.all(10),
-                            decoration: BoxDecoration(
-                              color: accentColor.withOpacity(0.05),
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceAround,
-                              children: [
-                                _buildInfoColumn(
-                                  'Terminal',
-                                  log.departureTerminal,
-                                  Icons.business,
-                                ),
-                                _buildVerticalDivider(),
-                                _buildInfoColumn(
-                                  'Gate',
-                                  log.departureGate,
-                                  Icons.sensors,
-                                ),
-                                _buildVerticalDivider(),
-                                _buildInfoColumn(
-                                  'Arr. Terminal',
-                                  log.arrivalTerminal,
-                                  Icons.location_on,
-                                ),
-                                _buildVerticalDivider(),
-                                _buildInfoColumn(
-                                  'Arr. Gate',
-                                  log.arrivalGate,
-                                  Icons.place,
-                                ),
-                              ],
-                            ),
-                          ),
-
-                          if (log.rating > 0) ...[
-                            const SizedBox(height: 10),
-                            RatingBar.builder(
-                              initialRating: log.rating,
-                              itemCount: 5,
-                              itemSize: 20.0,
-                              itemBuilder: (context, _) => Icon(
-                                Icons.airplanemode_active,
-                                color: Colors.amber.shade600,
-                              ),
-                              onRatingUpdate: (rating) {},
-                              ignoreGestures: true,
-                            ),
-                          ],
-                        ],
-
-                        if (log.isCanceled) ...[
-                          const SizedBox(height: 12),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 6,
-                            ),
-                            decoration: BoxDecoration(
-                              color: Colors.red.shade50,
-                              border: Border.all(
-                                color: Colors.red.shade300,
-                                width: 2,
-                              ),
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  Icons.cancel,
-                                  color: Colors.red.shade700,
-                                  size: 18,
-                                ),
-                                const SizedBox(width: 6),
-                                Text(
-                                  tr('CANCELED'),
-                                  style: TextStyle(
-                                    color: Colors.red.shade700,
-                                    fontWeight: FontWeight.bold,
-                                    fontSize: 14,
-                                    letterSpacing: 1.2,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
+          ],
         ),
+        trailing: const Icon(Icons.chevron_right_rounded, size: 20),
+        onTap: () => _openLog(context, log),
       ),
     );
-  }
-
-  Widget _buildInfoColumn(String label, String? value, IconData icon) {
-    final displayValue =
-        (value != null && value.isNotEmpty && value != 'Unknown') ? value : '-';
-    return Flexible(
-      child: Column(
-        children: [
-          Icon(icon, size: 14, color: Colors.grey.shade600),
-          const SizedBox(height: 3),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Text(
-              tr(label),
-              maxLines: 1,
-              style: TextStyle(
-                fontSize: 9,
-                color: Colors.grey.shade600,
-                fontWeight: FontWeight.w500,
-                overflow: TextOverflow.ellipsis,
-              ),
-              textAlign: TextAlign.center,
-            ),
-          ),
-          const SizedBox(height: 2),
-          Text(
-            tr(displayValue),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.bold,
-              color: Colors.grey.shade800,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildVerticalDivider() {
-    return Container(width: 1, height: 35, color: Colors.grey.shade300);
   }
 }

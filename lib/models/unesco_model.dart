@@ -1,5 +1,6 @@
 // lib/models/unesco_model.dart
 
+import 'package:jidoapp/l10n/app_localizations.dart';
 import 'package:jidoapp/models/visit_date_model.dart';
 
 class UnescoSubLocation {
@@ -31,7 +32,20 @@ class UnescoSubLocation {
 }
 
 class UnescoSite {
+  /// The registered name. Visit records are keyed by it; never show-only text.
   final String name;
+
+  /// File name of the site's art in Storage (unesco_art/ and unesco_art_thumb/).
+  final String? imageKey;
+
+  /// Shorter name for screens, set only where [name] is too long for a line.
+  final String? shortName;
+
+  String get displayName => shortName ?? name;
+
+  /// For places that translate the name. Short names exist only in English.
+  String get localizedName =>
+      AppLocale.instance.isEnglish ? displayName : tr(name);
   // [Added] Type field (Cultural, Natural, Mixed)
   final String type;
   final double latitude;
@@ -52,6 +66,8 @@ class UnescoSite {
 
   UnescoSite({
     required this.name,
+    this.imageKey,
+    this.shortName,
     required this.type, // [Added]
     required this.latitude,
     required this.longitude,
@@ -86,6 +102,8 @@ class UnescoSite {
 
     return UnescoSite(
       name: mainName,
+      imageKey: json['image'] as String?,
+      shortName: json['short_name'] as String?,
       // [Added] Parse type, default to Cultural if missing
       type: json['type'] as String? ?? 'Cultural',
       latitude: mainLat,
@@ -103,6 +121,8 @@ class UnescoSite {
   Map<String, dynamic> toJson() {
     return {
       'name': name,
+      if (imageKey != null) 'image': imageKey,
+      if (shortName != null) 'short_name': shortName,
       'type': type, // [Added]
       'latitude': latitude,
       'longitude': longitude,

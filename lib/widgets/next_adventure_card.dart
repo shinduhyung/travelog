@@ -6,6 +6,8 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:jidoapp/l10n/app_localizations.dart';
+import 'package:jidoapp/services/christmas_campaign.dart';
+import 'package:jidoapp/widgets/christmas/christmas_header.dart';
 import 'package:jidoapp/models/city_model.dart';
 import 'package:jidoapp/models/country_model.dart';
 import 'package:jidoapp/models/landmarks_model.dart';
@@ -133,7 +135,7 @@ class _Pick {
   final Country? country;
 }
 
-/// 메인 화면의 "Your next adventure" 카드.
+/// My Trips의 "Next Adventure" 한 줄 검색창.
 /// 검색창을 누르면 검색 모달이 열리고, 결과에 맞는 화면(도시 여행 가이드, 랜드마크, 나라)으로 이어진다.
 class NextAdventureCard extends StatelessWidget {
   const NextAdventureCard({super.key});
@@ -170,94 +172,47 @@ class NextAdventureCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    Localizations.maybeLocaleOf(context);
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: () => _openSearch(context),
       child: Container(
-        padding: const EdgeInsets.fromLTRB(16, 16, 12, 14),
-        decoration: BoxDecoration(
-          color: const Color(0xFFF4F5FA),
-          borderRadius: BorderRadius.circular(28),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Padding(
-              padding: const EdgeInsets.only(left: 4),
-              child: Row(
-                children: [
-                  Flexible(
-                    child: RichText(
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      text: TextSpan(
-                        style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, letterSpacing: -0.2),
-                        children: [
-                          TextSpan(text: tr('Next '), style: const TextStyle(color: Color(0xFF111827))),
-                          TextSpan(text: tr('Adventure'), style: const TextStyle(color: Color(0xFF0AA4C8))),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 12),
-            Container(
-              height: 56,
-              padding: const EdgeInsets.only(left: 16, right: 5),
-              decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(28)),
-              child: Row(
-                children: [
-                  const Text('🔍', style: TextStyle(fontSize: 20)),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text('Paris', style: TextStyle(color: Colors.grey.shade500, fontSize: 17, fontWeight: FontWeight.w500)),
-                  ),
-                  Container(
-                    width: 46,
-                    height: 46,
-                    decoration: const BoxDecoration(color: _cyan, shape: BoxShape.circle),
-                    child: const Icon(Icons.arrow_right_alt_rounded, color: Colors.white, size: 28),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 12),
-            // 한 줄에 다 들어가도록, 좁은 화면에서는 통째로 줄어든다
-            SizedBox(
-              width: double.infinity,
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.centerLeft,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    _tag('🚌', 'Day trips'),
-                    const SizedBox(width: 16),
-                    _tag('🗓️', 'Plans'),
-                    const SizedBox(width: 16),
-                    _tag('🏨', 'Hotels'),
-                    const SizedBox(width: 16),
-                    _tag('🎁', 'Souvenirs'),
-                  ],
+        constraints: const BoxConstraints(minHeight: 48),
+        padding: const EdgeInsets.fromLTRB(16, 4, 4, 4),
+        decoration: BoxDecoration(color: const Color(0xFFF4F5FA), borderRadius: BorderRadius.circular(28)),
+        child: LayoutBuilder(
+          builder: (context, box) => Row(
+            children: [
+              Icon(Icons.search_rounded, size: 22, color: Colors.grey.shade600),
+              const SizedBox(width: 10),
+              // 긴 번역은 검색창 폭의 절반 남짓에서 줄어든다
+              ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: box.maxWidth * 0.55),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(tr('Next Adventure'), maxLines: 1, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: _ink)),
                 ),
               ),
-            ),
-          ],
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text('Paris',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: Colors.grey.shade500, fontSize: 15, fontWeight: FontWeight.w500)),
+              ),
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                    color: ChristmasCampaign.themeActive ? ChristmasColors.red : _cyan, shape: BoxShape.circle),
+                child: const Icon(Icons.arrow_right_alt_rounded, color: Colors.white, size: 24),
+              ),
+            ],
+          ),
         ),
       ),
     );
   }
-
-  static Widget _tag(String emoji, String text) => Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(emoji, style: const TextStyle(fontSize: 15)),
-          const SizedBox(width: 6),
-          Text(tr(text), maxLines: 1, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Color(0xFF4B5563))),
-        ],
-      );
 }
 
 /// 랜드마크 모달: 소개와 하이라이트, 그 도시의 여행 가이드로 가는 버튼.

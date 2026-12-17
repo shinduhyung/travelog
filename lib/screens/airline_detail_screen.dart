@@ -1,5 +1,6 @@
 // lib/screens/airline_detail_screen.dart
 
+import 'package:jidoapp/models/airport_model.dart';
 import 'package:flutter/material.dart';
 import 'package:jidoapp/l10n/app_localizations.dart';
 import 'package:intl/intl.dart';
@@ -703,6 +704,7 @@ class _AirlineDetailScreenState extends State<AirlineDetailScreen> {
                          SliverFillRemaining(
                           child: Center(child: Text(tr('No upgradeable flights found.'))),
                         ),
+                      SliverToBoxAdapter(child: SizedBox(height: MediaQuery.paddingOf(context).bottom)),
                     ],
                   ),
                 ),
@@ -723,7 +725,7 @@ class _AirlineDetailScreenState extends State<AirlineDetailScreen> {
           text: TextSpan(
             style: DefaultTextStyle.of(context).style.copyWith(fontSize: 16),
             children: [
-              TextSpan(text: tr('${log.airlineName} ${log.flightNumber.isNotEmpty ? log.flightNumber : ""}(${log.departureIata} → ${log.arrivalIata})')),
+              TextSpan(text: tr('${log.airlineName} ${log.flightNumber.isNotEmpty ? log.flightNumber : ""}(${flagIata(log.departureIata)} → ${flagIata(log.arrivalIata)})')),
               if (isUpgraded)
                  TextSpan(
                   text: tr(' (upgraded)'),
@@ -878,7 +880,7 @@ class _AirlineDetailScreenState extends State<AirlineDetailScreen> {
               ),
               const SizedBox(height: 8),
               Text(
-                tr('Route: ${log.departureIata} → ${log.arrivalIata}'),
+                tr('Route: ${flagIata(log.departureIata)} → ${flagIata(log.arrivalIata)}'),
                 style: TextStyle(fontStyle: FontStyle.italic, color: Colors.grey.shade600),
               ),
               const Divider(height: 20),
@@ -940,7 +942,7 @@ class _AirlineDetailScreenState extends State<AirlineDetailScreen> {
                 children: [
                   Expanded(
                     child: Text(
-                      tr('${log.departureIata} → ${log.arrivalIata}'),
+                      tr('${flagIata(log.departureIata)} → ${flagIata(log.arrivalIata)}'),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
@@ -1127,7 +1129,7 @@ class _AirlineDetailScreenState extends State<AirlineDetailScreen> {
                 ),
               const SizedBox(height: 8),
               Text(
-                tr('${log.departureIata ?? 'N/A'} → ${log.arrivalIata ?? 'N/A'}'),
+                tr('${flagIata(log.departureIata, 'N/A')} → ${flagIata(log.arrivalIata, 'N/A')}'),
                 style: TextStyle(fontSize: 16, fontWeight: FontWeight.w500, color: Colors.grey.shade800),
               ),
               const Divider(height: 20, thickness: 1),

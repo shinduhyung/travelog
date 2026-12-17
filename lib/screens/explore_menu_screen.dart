@@ -1,9 +1,7 @@
-import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:jidoapp/l10n/app_localizations.dart';
 import 'package:provider/provider.dart';
 import 'package:jidoapp/providers/unesco_provider.dart';
-import 'package:jidoapp/providers/landmarks_provider.dart';
 
 import 'package:jidoapp/screens/unesco_sites_screen.dart';
 import 'package:jidoapp/screens/unesco_map_screen.dart';
@@ -24,6 +22,7 @@ import 'package:jidoapp/widgets/subscription_sheet.dart';
 import 'package:jidoapp/screens/new_landmarks_screen.dart';
 import 'package:jidoapp/services/app_open_notices.dart';
 import 'package:jidoapp/widgets/new_tag.dart';
+import 'package:jidoapp/widgets/explore_art.dart';
 
 class ExploreMenuScreen extends StatelessWidget {
   const ExploreMenuScreen({super.key});
@@ -31,7 +30,7 @@ class ExploreMenuScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     Localizations.maybeLocaleOf(context);
-    final isPremium = context.watch<SubscriptionService>().isPremium;
+    context.watch<SubscriptionService>();
 
     void gated(VoidCallback action) {
       final auth = Provider.of<AuthProvider>(context, listen: false);
@@ -72,46 +71,7 @@ class ExploreMenuScreen extends StatelessWidget {
               slivers: [
                 SliverToBoxAdapter(
                   child: Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 32, 20, 10),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          tr('Ready for an adventure?'),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w600,
-                            color: Colors.grey[500],
-                            letterSpacing: 1.2,
-                            fontStyle: FontStyle.italic,
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        FittedBox(
-                          fit: BoxFit.scaleDown,
-                          alignment: Alignment.centerLeft,
-                          child: Text(
-                            tr('Explore'),
-                            maxLines: 1,
-                            style: TextStyle(
-                              fontSize: 46,
-                              fontWeight: FontWeight.w900,
-                              color: Colors.black,
-                              letterSpacing: -1.2,
-                              height: 1.1,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-
-                SliverToBoxAdapter(
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 24, 20, 0),
+                    padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
                     child: Consumer<UnescoProvider>(
                       builder: (context, unescoProvider, child) {
                         final total = unescoProvider.allSites.length;
@@ -123,7 +83,6 @@ class ExploreMenuScreen extends StatelessWidget {
                           visited: visited,
                           total: total,
                           progress: progress,
-                          isPremium: isPremium,
                           onMainTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const UnescoSitesScreen())),
                           onMapTap: () => premiumGated(() {
                             Navigator.push(context, MaterialPageRoute(
@@ -153,7 +112,7 @@ class ExploreMenuScreen extends StatelessWidget {
                 SliverToBoxAdapter(
                   child: Padding(
                     padding: const EdgeInsets.fromLTRB(20, 24, 20, 0),
-                    child: _buildLandmarksSection(context, gated: gated, premiumGated: premiumGated, isPremium: isPremium),
+                    child: _buildLandmarksSection(context, gated: gated, premiumGated: premiumGated),
                   ),
                 ),
 
@@ -176,205 +135,154 @@ class ExploreMenuScreen extends StatelessWidget {
         required int visited,
         required int total,
         required double progress,
-        required bool isPremium,
         required VoidCallback onMainTap,
         required VoidCallback onMapTap,
         required VoidCallback onStatsTap,
       }) {
-    return Column(
-      children: [
-        GestureDetector(
-          onTap: onMainTap,
-          child: Container(
-            height: 220,
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(24),
-              border: Border.all(
-                color: const Color(0xFFFF8C42),
-                width: 2.0,
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: const Color(0xFFFF8C42).withOpacity(0.35),
-                  blurRadius: 20,
-                  offset: const Offset(0, 8),
-                ),
-              ],
-            ),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(22),
-              child: Stack(
-                children: [
-                  Positioned.fill(
-                    child: Image.asset(
-                      'assets/explore_icons/unesco.png',
-                      fit: BoxFit.cover,
-                      errorBuilder: (context, error, stackTrace) => const SizedBox.shrink(),
-                    ),
-                  ),
-
-                  Positioned(
-                    left: 0,
-                    right: 0,
-                    bottom: 0,
-                    child: ClipRRect(
-                      child: BackdropFilter(
-                        filter: ImageFilter.blur(sigmaX: 8.0, sigmaY: 8.0),
-                        child: Container(
-                          padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
-                          decoration: BoxDecoration(
-                            color: Colors.white.withOpacity(0.85),
-                            border: Border(
-                              top: BorderSide(color: Colors.white.withOpacity(0.5), width: 1),
+    const orange = Color(0xFFF2740F);
+    return Container(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(18),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.07),
+            blurRadius: 14,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Material(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        clipBehavior: Clip.antiAlias,
+        child: Column(
+          children: [
+            // The main entry: solid orange, with every number in one place.
+            Ink(
+              color: orange,
+              child: InkWell(
+                onTap: () {
+                  NewTags.open('unesco');
+                  onMainTap();
+                },
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 20, 12, 20),
+                  child: Column(
+                    children: [
+                      Row(
+                        children: [
+                          Container(
+                            width: 48,
+                            height: 48,
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: const Icon(Icons.account_balance_rounded, size: 28, color: orange),
+                          ),
+                          const SizedBox(width: 14),
+                          Expanded(
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerLeft,
+                              child: Text(
+                                tr('UNESCO sites'),
+                                maxLines: 1,
+                                style: const TextStyle(
+                                  fontSize: 22,
+                                  fontWeight: FontWeight.w800,
+                                  color: Colors.white,
+                                  letterSpacing: -0.3,
+                                ),
+                              ),
                             ),
                           ),
-                          child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.end,
-                            children: [
-                              Expanded(
-                                child: Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Row(
-                                      crossAxisAlignment: CrossAxisAlignment.end,
-                                      children: [
-                                        Text(
-                                          tr('$visited'),
-                                          style: const TextStyle(
-                                            fontSize: 34,
-                                            fontWeight: FontWeight.w800,
-                                            color: Color(0xFFFF8C42),
-                                            height: 1,
-                                            letterSpacing: -1,
-                                          ),
-                                        ),
-                                        const SizedBox(width: 6),
-                                        Padding(
-                                          padding: const EdgeInsets.only(bottom: 3),
-                                          child: Text(
-                                            tr('/ $total'),
-                                            style: TextStyle(
-                                              fontSize: 16,
-                                              fontWeight: FontWeight.w600,
-                                              color: Colors.grey[600],
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                    const SizedBox(height: 10),
-                                    ClipRRect(
-                                      borderRadius: BorderRadius.circular(10),
-                                      child: SizedBox(
-                                        height: 8,
-                                        child: LinearProgressIndicator(
-                                          value: progress,
-                                          backgroundColor: Colors.grey[200],
-                                          valueColor: const AlwaysStoppedAnimation<Color>(Color(0xFFFF8C42)),
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              const SizedBox(width: 20),
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFFFF8C42).withOpacity(0.1),
-                                  borderRadius: BorderRadius.circular(12),
-                                  border: Border.all(
-                                    color: const Color(0xFFFF8C42).withOpacity(0.3),
-                                    width: 1.5,
-                                  ),
-                                ),
-                                child: Text(
-                                  tr('${(progress * 100).toStringAsFixed(0)}%'),
-                                  style: const TextStyle(
-                                    fontSize: 18,
-                                    fontWeight: FontWeight.w800,
-                                    color: Color(0xFFFF8C42),
-                                  ),
-                                ),
-                              ),
-                            ],
+                          const SizedBox(width: 8),
+                          const NewTag('unesco'),
+                          const SizedBox(width: 4),
+                          const Icon(Icons.chevron_right_rounded, size: 28, color: Colors.white),
+                        ],
+                      ),
+                      const SizedBox(height: 18),
+                      Padding(
+                        padding: const EdgeInsets.only(right: 4),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.baseline,
+                          textBaseline: TextBaseline.alphabetic,
+                          children: [
+                            Text(
+                              '$visited',
+                              style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w800, color: Colors.white),
+                            ),
+                            Text(
+                              ' / $total',
+                              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: Colors.white.withOpacity(0.85)),
+                            ),
+                            const Spacer(),
+                            Text(
+                              '${(progress * 100).toStringAsFixed(0)}%',
+                              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: Colors.white),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Padding(
+                        padding: const EdgeInsets.only(right: 4),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(6),
+                          child: LinearProgressIndicator(
+                            value: progress,
+                            minHeight: 6,
+                            backgroundColor: Colors.white.withOpacity(0.35),
+                            valueColor: const AlwaysStoppedAnimation<Color>(Colors.white),
                           ),
                         ),
                       ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-        const SizedBox(height: 16),
-        Row(
-          children: [
-            Expanded(
-              child: _buildIconButton(
-                icon: Icons.explore_outlined,
-                label: 'Map',
-                color: const Color(0xFF667EEA),
-                onTap: onMapTap,
-                showLock: !isPremium,
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: _buildIconButton(
-                icon: Icons.analytics_outlined,
-                label: 'Stats',
-                color: const Color(0xFFEC4899),
-                onTap: onStatsTap,
-                showLock: !isPremium,
-              ),
-            ),
-          ],
-        ),
-      ],
-    );
-  }
-
-  Widget _buildIconButton({
-    required IconData icon,
-    required String label,
-    required Color color,
-    required VoidCallback onTap,
-    bool showLock = false,
-  }) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 14),
-        decoration: BoxDecoration(
-          color: color.withOpacity(0.1),
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(
-            color: color.withOpacity(0.3),
-            width: 1.5,
-          ),
-        ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(icon, size: 18, color: color),
-            const SizedBox(width: 8),
-            Flexible(
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Text(
-                  tr(label),
-                  maxLines: 1,
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                    color: color,
+                    ],
                   ),
                 ),
               ),
             ),
+            _buildUnescoRow(icon: Icons.map_rounded, label: 'Map', onTap: onMapTap),
+            const Divider(height: 1, thickness: 1, indent: 58, color: Color(0xFFEEEEEE)),
+            _buildUnescoRow(icon: Icons.bar_chart_rounded, label: 'Stats', onTap: onStatsTap),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildUnescoRow({
+    required IconData icon,
+    required String label,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
+        child: Row(
+          children: [
+            Container(
+              width: 30,
+              height: 30,
+              decoration: BoxDecoration(
+                color: const Color(0xFFFFF0E3),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Icon(icon, size: 18, color: const Color(0xFFE8650A)),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                tr(label),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: Color(0xFF111827)),
+              ),
+            ),
+            const Icon(Icons.chevron_right_rounded, size: 22, color: Color(0xFFC4C4C8)),
           ],
         ),
       ),
@@ -420,10 +328,79 @@ class ExploreMenuScreen extends StatelessWidget {
           right: -16,
           child: ValueListenableBuilder<bool>(
             valueListenable: NewLandmarks.showNew,
-            builder: (_, show, _) => show ? const IgnorePointer(child: NewTag()) : const SizedBox.shrink(),
+            builder: (_, show, _) => show ? const IgnorePointer(child: NewTag('new_landmarks')) : const SizedBox.shrink(),
           ),
         ),
       ],
+    );
+  }
+
+  /// The most important entry of the Landmarks section.
+  Widget _buildTopPicksHero({required VoidCallback onTap}) {
+    return _buildPosterCard(
+      onTap: () {
+        NewTags.open('top_picks');
+        onTap();
+      },
+      radius: 22,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const SizedBox(height: 172, width: double.infinity, child: ExploreArtView(ExploreArt.topPicks)),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 14, 14, 16),
+            child: Row(
+              children: [
+                Expanded(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      tr('Top Picks'),
+                      maxLines: 1,
+                      style: const TextStyle(
+                        fontSize: 28,
+                        fontWeight: FontWeight.w900,
+                        color: Color(0xFF172247),
+                        letterSpacing: -0.6,
+                      ),
+                    ),
+                  ),
+                ),
+                const NewTag('top_picks'),
+                const SizedBox(width: 4),
+                const Icon(Icons.chevron_right_rounded, size: 30, color: Color(0xFF172247)),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// White tappable card with a soft shadow; the ripple paints above the art.
+  Widget _buildPosterCard({required Widget child, required VoidCallback onTap, double radius = 18}) {
+    final shape = BorderRadius.circular(radius);
+    return Container(
+      decoration: BoxDecoration(
+        borderRadius: shape,
+        boxShadow: [
+          BoxShadow(color: Colors.black.withOpacity(0.09), blurRadius: 14, offset: const Offset(0, 5)),
+        ],
+      ),
+      child: Material(
+        color: Colors.white,
+        borderRadius: shape,
+        clipBehavior: Clip.antiAlias,
+        child: Stack(
+          children: [
+            child,
+            Positioned.fill(
+              child: Material(type: MaterialType.transparency, child: InkWell(onTap: onTap)),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -431,7 +408,6 @@ class ExploreMenuScreen extends StatelessWidget {
       BuildContext context, {
         required void Function(VoidCallback) gated,
         required void Function(VoidCallback) premiumGated,
-        required bool isPremium,
       }) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -457,22 +433,24 @@ class ExploreMenuScreen extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 14),
+        _buildTopPicksHero(
+          onTap: () => premiumGated(() => Navigator.push(context, MaterialPageRoute(builder: (_) => const TopPicksMenuScreen()))),
+        ),
+        const SizedBox(height: 12),
         Row(
           children: [
             Expanded(
-              child: _buildLandmarkCard(
-                context,
+              child: _buildCategoryPoster(
                 title: 'Cultural',
-                imagePath: 'assets/explore_icons/landmarks_top.png',
+                art: ExploreArt.cultural,
                 onTap: () => gated(() => Navigator.push(context, MaterialPageRoute(builder: (_) => const LandmarksMenuScreen()))),
               ),
             ),
             const SizedBox(width: 12),
             Expanded(
-              child: _buildLandmarkCard(
-                context,
+              child: _buildCategoryPoster(
                 title: 'Natural',
-                imagePath: 'assets/explore_icons/mountains.png',
+                art: ExploreArt.natural,
                 onTap: () => gated(() => Navigator.push(context, MaterialPageRoute(builder: (_) => const NaturalMenuScreen()))),
               ),
             ),
@@ -482,34 +460,18 @@ class ExploreMenuScreen extends StatelessWidget {
         Row(
           children: [
             Expanded(
-              child: _buildSmallOutlineButton(
-                context,
-                title: 'Top Picks',
-                icon: Icons.emoji_events_rounded,
-                color: const Color(0xFFF59E0B),
-                onTap: () => premiumGated(() => Navigator.push(context, MaterialPageRoute(builder: (_) => const TopPicksMenuScreen()))),
-                showLock: !isPremium,
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: _buildSmallOutlineButton(
-                context,
+              child: _buildToolButton(
                 title: 'Stats',
-                icon: Icons.analytics_outlined,
-                color: const Color(0xFF3B82F6),
+                icon: Icons.bar_chart_rounded,
                 onTap: () => premiumGated(() => Navigator.push(context, MaterialPageRoute(builder: (_) => const LandmarkStatsScreen()))),
               ),
             ),
-            const SizedBox(width: 10),
+            const SizedBox(width: 12),
             Expanded(
-              child: _buildSmallOutlineButton(
-                context,
+              child: _buildToolButton(
                 title: 'Logs',
                 icon: Icons.history_edu_rounded,
-                color: const Color(0xFF10B981),
                 onTap: () => premiumGated(() => Navigator.push(context, MaterialPageRoute(builder: (_) => const LandmarkVisitLogScreen()))),
-                showLock: !isPremium,
               ),
             ),
           ],
@@ -518,138 +480,75 @@ class ExploreMenuScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildLandmarkCard(
-      BuildContext context, {
-        required String title,
-        required String imagePath,
-        required VoidCallback onTap,
-      }) {
-    return GestureDetector(
+  Widget _buildCategoryPoster({
+    required String title,
+    required ExploreArt art,
+    required VoidCallback onTap,
+  }) {
+    return _buildPosterCard(
       onTap: onTap,
-      child: Container(
-        height: 180,
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(16),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withOpacity(0.06),
-              blurRadius: 10,
-              offset: const Offset(0, 4),
-            ),
-          ],
-        ),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(16),
-          child: Stack(
-            children: [
-              Positioned.fill(
-                child: Image.asset(
-                  imagePath,
-                  fit: BoxFit.cover,
-                  errorBuilder: (context, error, stackTrace) => const SizedBox.shrink(),
-                ),
-              ),
-              Positioned.fill(
-                child: Container(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [
-                        Colors.transparent,
-                        Colors.black.withOpacity(0.7),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-              Positioned(
-                left: 16,
-                right: 16,
-                bottom: 16,
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    tr(title),
-                    maxLines: 1,
-                    style: const TextStyle(
-                      fontSize: 24,
-                      fontWeight: FontWeight.w800,
-                      color: Colors.white,
-                      letterSpacing: -0.5,
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildSmallOutlineButton(
-      BuildContext context, {
-        required String title,
-        required IconData icon,
-        required Color color,
-        required VoidCallback onTap,
-        bool showLock = false,
-      }) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        height: 100,
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(
-            color: color,
-            width: 1.5,
-          ),
-          boxShadow: [
-            BoxShadow(
-              color: color.withOpacity(0.05),
-              blurRadius: 8,
-              offset: const Offset(0, 4),
-            ),
-          ],
-        ),
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Container(
-                width: 28,
-                height: 28,
-                decoration: BoxDecoration(
-                  color: color.withOpacity(0.1),
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(
-                  icon,
-                  color: color,
-                  size: 16,
-                ),
-              ),
-              FittedBox(
+      child: SizedBox(
+        height: 196,
+        width: double.infinity,
+        child: Stack(
+          children: [
+            Positioned.fill(child: ExploreArtView(art)),
+            Positioned(
+              left: 14,
+              right: 14,
+              top: 12,
+              child: FittedBox(
                 fit: BoxFit.scaleDown,
                 alignment: Alignment.centerLeft,
                 child: Text(
                   tr(title),
                   maxLines: 1,
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w700,
-                    color: color,
+                  style: const TextStyle(
+                    fontSize: 22,
+                    fontWeight: FontWeight.w800,
+                    color: Colors.white,
+                    letterSpacing: -0.4,
                   ),
                 ),
               ),
-            ],
-          ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildToolButton({
+    required String title,
+    required IconData icon,
+    required VoidCallback onTap,
+  }) {
+    return _buildPosterCard(
+      onTap: onTap,
+      radius: 14,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        child: Row(
+          children: [
+            Container(
+              width: 30,
+              height: 30,
+              decoration: BoxDecoration(
+                color: const Color(0xFFEDF0F6),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Icon(icon, size: 18, color: const Color(0xFF34406B)),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                tr(title),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: Color(0xFF111827)),
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -668,101 +567,51 @@ class ExploreMenuScreen extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 14),
-        GestureDetector(
+        _buildPosterCard(
+          radius: 22,
           onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ActivitiesMenuScreen())),
-          child: Container(
-            height: 140,
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(16),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withOpacity(0.06),
-                  blurRadius: 10,
-                  offset: const Offset(0, 4),
-                ),
-              ],
-            ),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(16),
-              child: Stack(
-                children: [
-                  Positioned.fill(
-                    child: Image.asset(
-                      'assets/explore_icons/activities_top.png',
-                      fit: BoxFit.cover,
-                      errorBuilder: (context, error, stackTrace) => const SizedBox.shrink(),
-                    ),
-                  ),
-                  Positioned.fill(
-                    child: Container(
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          colors: [
-                            Colors.black.withOpacity(0.3),
-                            Colors.black.withOpacity(0.7),
-                          ],
-                        ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const SizedBox(height: 172, width: double.infinity, child: ExploreArtView(ExploreArt.activities)),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(18, 14, 14, 16),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.centerLeft,
+                            child: Text(
+                              tr('Browse Activities'),
+                              maxLines: 1,
+                              style: const TextStyle(
+                                fontSize: 24,
+                                fontWeight: FontWeight.w900,
+                                color: Color(0xFF2A1540),
+                                letterSpacing: -0.5,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            tr('Paintings, Foods, Amusement Parks & More'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: Colors.grey[600]),
+                          ),
+                        ],
                       ),
                     ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.all(20),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisAlignment: MainAxisAlignment.end,
-                            children: [
-                              FittedBox(
-                                fit: BoxFit.scaleDown,
-                                alignment: Alignment.centerLeft,
-                                child: Text(
-                                  tr('Browse Activities'),
-                                  maxLines: 1,
-                                  style: TextStyle(
-                                    fontSize: 26,
-                                    fontWeight: FontWeight.w800,
-                                    color: Colors.white,
-                                    letterSpacing: -0.5,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                tr('Paintings, Foods, Amusement Parks & More'),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w500,
-                                  color: Colors.white.withOpacity(0.9),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        Container(
-                          width: 48,
-                          height: 48,
-                          decoration: BoxDecoration(
-                            color: Colors.white.withOpacity(0.2),
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: const Icon(
-                            Icons.arrow_forward_rounded,
-                            color: Colors.white,
-                            size: 24,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
+                    const SizedBox(width: 8),
+                    const Icon(Icons.chevron_right_rounded, size: 30, color: Color(0xFF2A1540)),
+                  ],
+                ),
               ),
-            ),
+            ],
           ),
         ),
       ],

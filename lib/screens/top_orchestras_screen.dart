@@ -12,6 +12,7 @@ import 'package:jidoapp/models/visit_date_model.dart';
 import 'dart:io';
 import 'package:image_picker/image_picker.dart';
 import 'package:jidoapp/widgets/my_match_badge.dart';
+import 'package:jidoapp/widgets/landmark_detail_sheet.dart';
 
 class TopOrchestrasScreen extends StatelessWidget {
   const TopOrchestrasScreen({super.key});
@@ -123,7 +124,7 @@ class TopOrchestrasScreen extends StatelessWidget {
                   return GestureDetector(
                     onTap: () {
                       if (landmark != null) {
-                        _showLandmarkDetailsModal(context, landmark, const Color(0xFF6B4EFF));
+                        showLandmarkDetailSheet(context, landmark, const Color(0xFF6B4EFF));
                       } else {
                         ScaffoldMessenger.of(context).showSnackBar(
                           SnackBar(content: Text(tr("$name details not found in database"))),
@@ -231,134 +232,6 @@ class TopOrchestrasScreen extends StatelessWidget {
     );
   }
 
-  void _showLandmarkDetailsModal(BuildContext context, Landmark landmark, Color themeColor) {
-    final provider = context.read<LandmarksProvider>();
-    final countryProvider = context.read<CountryProvider>();
-    final isVisited = provider.visitedLandmarks.contains(landmark.name);
-    final isWishlisted = provider.wishlistedLandmarks.contains(landmark.name);
-
-    final countryNames = provider.getCountryNames(landmark.countriesIsoA3);
-    final locationDisplay = countryNames.isNotEmpty
-        ? '${landmark.city}, $countryNames'
-        : landmark.city;
-
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (sheetContext) {
-        final freshLandmark = provider.allLandmarks.firstWhere((l) => l.name == landmark.name);
-        final headerTextColor = Colors.white;
-
-        return DraggableScrollableSheet(
-          initialChildSize: 0.9,
-          minChildSize: 0.5,
-          maxChildSize: 0.95,
-          builder: (context, scrollController) => Container(
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withOpacity(0.1),
-                  blurRadius: 10,
-                  offset: const Offset(0, -2),
-                )
-              ],
-            ),
-            child: Column(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(20),
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                      colors: [themeColor, themeColor.withOpacity(0.8)],
-                    ),
-                    borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.end,
-                        children: [
-                          MyMatchBadge.landmark(landmark: freshLandmark, onDark: headerTextColor == Colors.white),
-                          ElevatedButton(
-                              onPressed: () => Navigator.pop(sheetContext),
-                              child: Text(tr('Done'), style: TextStyle(fontWeight: FontWeight.w600, color: themeColor)),
-                              style: ElevatedButton.styleFrom(backgroundColor: headerTextColor)),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                      Row(
-                        children: [
-                          Expanded(
-                              child: Text(freshLandmark.name, maxLines: 2, overflow: TextOverflow.ellipsis,
-                                  style: Theme.of(sheetContext).textTheme.titleLarge?.copyWith(
-                                      fontWeight: FontWeight.bold, fontSize: 26, color: headerTextColor))),
-                          if (isVisited) Icon(Icons.check_circle, color: headerTextColor, size: 24),
-                        ],
-                      ),
-                      
-                      const SizedBox(height: 6),
-                      Row(
-                        children: [
-                          Icon(Icons.location_on, size: 14, color: headerTextColor.withOpacity(0.8)),
-                          const SizedBox(width: 4),
-                          Expanded(
-                              child: Text(tr(locationDisplay), maxLines: 1, overflow: TextOverflow.ellipsis,
-                                  style: Theme.of(sheetContext).textTheme.titleSmall?.copyWith(
-                                      color: headerTextColor.withOpacity(0.8), fontWeight: FontWeight.normal))),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-                Expanded(
-                  child: Container(
-                    color: Colors.white,
-                    child: SingleChildScrollView(
-                      child: Padding(
-                        padding: const EdgeInsets.all(16.0),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Flexible(child: Row(mainAxisSize: MainAxisSize.min, children: [ Flexible(child: Text(tr('Wishlist:'), maxLines: 1, overflow: TextOverflow.ellipsis)), IconButton(visualDensity: VisualDensity.compact, icon: Icon(isWishlisted ? Icons.favorite : Icons.favorite_border, color: isWishlisted ? Colors.red : Colors.grey), onPressed: () => provider.toggleWishlistStatus(freshLandmark.name))])),
-                                Flexible(child: Row(mainAxisSize: MainAxisSize.min, children: [ Flexible(child: Text(tr('My Rating:'), maxLines: 1, overflow: TextOverflow.ellipsis)), const SizedBox(width: 8), RatingBar.builder(initialRating: freshLandmark.rating ?? 0.0, minRating: 0, direction: Axis.horizontal, allowHalfRating: true, itemCount: 5, itemSize: 28.0, itemBuilder: (context, _) => const Icon(Icons.star, color: Colors.amber), onRatingUpdate: (rating) => provider.updateLandmarkRating(freshLandmark.name, rating))])),
-                              ],
-                            ),
-                            const Divider(height: 20),
-                            Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [Flexible(child: Text(tr('History (${freshLandmark.visitDates.length} entries)'), maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(sheetContext).textTheme.titleSmall)), OutlinedButton.icon(icon: const Icon(Icons.add), label:  Text(tr('Add Visit'), maxLines: 1, overflow: TextOverflow.ellipsis), onPressed: () => provider.addVisitDate(freshLandmark.name))]),
-                            const SizedBox(height: 8),
-                            if (freshLandmark.visitDates.isNotEmpty) ...freshLandmark.visitDates.asMap().entries.map((entry) => _LandmarkVisitEditorCard(
-                              key: ValueKey('${freshLandmark.name}_${entry.key}'),
-                              landmarkName: freshLandmark.name,
-                              visitDate: entry.value,
-                              index: entry.key,
-                              onDelete: () => provider.removeVisitDate(freshLandmark.name, entry.key),
-                              availableLocations: freshLandmark.locations,
-                            )) else  Center(child: Text(tr('No visits recorded.'))),
-                            const Divider(height: 24),
-                            LandmarkInfoCard(overview: freshLandmark.overview, historySignificance: freshLandmark.history_significance, highlights: freshLandmark.highlights, themeColor: themeColor),
-                            const SizedBox(height: 40),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        );
-      },
-    );
-  }
 }
 
 class _LandmarkVisitEditorCard extends StatefulWidget {

@@ -4,6 +4,7 @@ class Airport {
   final String iataCode;
   final String name;
   final String country; // country field
+  final String? city;
   final String? continent; // continent field
   final double latitude;
   final double longitude;
@@ -13,10 +14,14 @@ class Airport {
   bool isHub; // My Hub status
   bool isFavorite; // Favorite status
 
+  /// Two-letter country of every airport loaded so far, by IATA code.
+  static final Map<String, String> _countries = {};
+
   Airport({
     required this.iataCode,
     required this.name,
     required this.country,
+    this.city,
     required this.latitude,
     required this.longitude,
     this.continent,
@@ -25,13 +30,18 @@ class Airport {
     this.isTransit = false,
     this.isHub = false,
     this.isFavorite = false,
-  });
+  }) {
+    if (iataCode.isNotEmpty && country.length == 2) {
+      _countries[iataCode] = country.toUpperCase();
+    }
+  }
 
   factory Airport.fromJson(Map<String, dynamic> json) {
     return Airport(
       iataCode: json['iata'] ?? json['icao'] ?? 'N/A',
       name: json['name'] ?? 'Unknown',
       country: json['country'] ?? 'Unknown',
+      city: json['city'],
       continent: json['continent'],
       latitude: (json['lat'] is String) ? double.tryParse(json['lat']) ?? 0.0 : (json['lat'] as num?)?.toDouble() ?? 0.0,
       longitude: (json['lon'] is String) ? double.tryParse(json['lon']) ?? 0.0 : (json['lon'] as num?)?.toDouble() ?? 0.0,
@@ -48,6 +58,7 @@ class Airport {
       'iata': iataCode,
       'name': name,
       'country': country,
+      'city': city,
       'continent': continent,
       'lat': latitude.toString(),
       'lon': longitude.toString(),
@@ -58,4 +69,15 @@ class Airport {
       'isFavorite': isFavorite,
     };
   }
+}
+
+/// An airport code with its country's flag in front, e.g. 🇰🇷 ICN.
+String flagIata(String? code, [String fallback = 'N/A']) {
+  if (code == null || code.isEmpty) return fallback;
+  final country = Airport._countries[code];
+  if (country == null) return code;
+  final flag = String.fromCharCodes([
+    for (final letter in country.codeUnits) 0x1F1E6 + letter - 0x41,
+  ]);
+  return '$flag $code';
 }

@@ -50,7 +50,7 @@ String _categoryOf(Landmark l) {
 // ─────────────────────────────────────────────────────────────────────────────
 // Entry points
 // ─────────────────────────────────────────────────────────────────────────────
-void showCityDetailModal(BuildContext context, City city) {
+void showCityDetailModal(BuildContext context, City city, {String? description}) {
   final countryProvider = context.read<CountryProvider>();
   final country = countryProvider.allCountries
       .firstWhereOrNull((c) => c.isoA2.toUpperCase() == city.countryIsoA2.toUpperCase());
@@ -61,12 +61,12 @@ void showCityDetailModal(BuildContext context, City city) {
       initialChildSize: 0.88, minChildSize: 0.5, maxChildSize: 0.95, expand: false,
       builder: (_, sc) => _CityDetailSheet(
           city: city, themeColor: themeColor,
-          countryIsoA3: country?.isoA3, scrollController: sc),
+          countryIsoA3: country?.isoA3, scrollController: sc, description: description),
     ),
   );
 }
-void showExternalCityDetailsModal(BuildContext context, City city) =>
-    showCityDetailModal(context, city);
+void showExternalCityDetailsModal(BuildContext context, City city, {String? description}) =>
+    showCityDetailModal(context, city, description: description);
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Sheet
@@ -76,8 +76,9 @@ class _CityDetailSheet extends StatefulWidget {
   final Color themeColor;
   final String? countryIsoA3;
   final ScrollController scrollController;
+  final String? description;
   const _CityDetailSheet({required this.city, required this.themeColor,
-    required this.countryIsoA3, required this.scrollController});
+    required this.countryIsoA3, required this.scrollController, this.description});
   @override
   State<_CityDetailSheet> createState() => _CityDetailSheetState();
 }
@@ -316,7 +317,7 @@ class _CityDetailSheetState extends State<_CityDetailSheet> {
                   decoration: BoxDecoration(color: Colors.grey.shade300, borderRadius: BorderRadius.circular(2)))),
               Expanded(child: SingleChildScrollView(
                 controller: sc,
-                padding: const EdgeInsets.fromLTRB(20, 4, 20, 32),
+                padding: EdgeInsets.fromLTRB(20, 4, 20, 32 + MediaQuery.paddingOf(ctx).bottom),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Expanded(child: Text(freshL.name,
@@ -341,7 +342,7 @@ class _CityDetailSheetState extends State<_CityDetailSheet> {
 
                   if (freshL.attributes.isNotEmpty) ...[
                     const SizedBox(height: 4),
-                    Text(tr(freshL.attributes.take(2).join(' · ')),
+                    Text(freshL.attributes.take(2).map(landmarkTypeLabel).join(' · '),
                         maxLines: 1, overflow: TextOverflow.ellipsis,
                         style: TextStyle(fontSize: 12, color: Colors.grey.shade500)),
                   ],
@@ -498,6 +499,7 @@ class _CityDetailSheetState extends State<_CityDetailSheet> {
           borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
       child: SingleChildScrollView(
         controller: scrollController,
+        padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           CityTourButton(city: city.name, countryCode: city.countryIsoA2, latitude: city.latitude, longitude: city.longitude),
 
@@ -534,6 +536,12 @@ class _CityDetailSheetState extends State<_CityDetailSheet> {
               Text(tr([city.country, if (country?.continent != null) country!.continent!].join(' · ')),
                   maxLines: 1, overflow: TextOverflow.ellipsis,
                   style: TextStyle(fontSize: 13, color: Colors.grey.shade600)),
+
+              if (widget.description != null && widget.description!.trim().isNotEmpty) ...[
+                const SizedBox(height: 10),
+                Text(tr(widget.description!),
+                    style: TextStyle(fontSize: 14, height: 1.5, color: Colors.grey.shade800)),
+              ],
 
               const SizedBox(height: 10),
               Wrap(spacing: 6, runSpacing: 6, children: [

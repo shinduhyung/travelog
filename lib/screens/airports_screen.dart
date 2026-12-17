@@ -3,7 +3,6 @@
 import 'package:flutter/material.dart';
 import 'package:jidoapp/l10n/app_localizations.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_map/flutter_map.dart';
 import 'package:jidoapp/models/airport_model.dart';
 import 'package:jidoapp/models/airport_visit_entry.dart';
 import 'package:jidoapp/providers/airport_provider.dart';
@@ -12,7 +11,7 @@ import 'package:jidoapp/screens/airport_stats_screen.dart';
 import 'package:jidoapp/providers/auth_provider.dart';
 import 'package:jidoapp/screens/login_prompt_screen.dart';
 import 'package:jidoapp/utils/premium_access_manager.dart';
-import 'package:latlong2/latlong.dart';
+import 'package:jidoapp/widgets/flight_design/airport_globe.dart';
 import 'package:provider/provider.dart';
 import 'package:flutter_rating_bar/flutter_rating_bar.dart';
 import 'package:flutter_colorpicker/flutter_colorpicker.dart';
@@ -77,8 +76,6 @@ class AirportsScreen extends StatefulWidget {
 class _AirportsScreenState extends State<AirportsScreen> {
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
-  final MapController _mapController = MapController();
-  LatLngBounds? _currentMapBounds;
 
   AirportColorMode _colorMode = AirportColorMode.byUseCount;
   AirportSortOption _currentSortOption = AirportSortOption.byCounts;
@@ -110,6 +107,7 @@ class _AirportsScreenState extends State<AirportsScreen> {
   late Color _hubColor;
 
   bool _initialModalShown = false;
+  static const _hubAccent = Color(0xFFFFB300);
 
   @override
   void initState() {
@@ -152,7 +150,6 @@ class _AirportsScreenState extends State<AirportsScreen> {
   @override
   void dispose() {
     _searchController.dispose();
-    _mapController.dispose();
     for (var range in _useCountRanges) {
       range.controller.dispose();
     }
@@ -166,115 +163,128 @@ class _AirportsScreenState extends State<AirportsScreen> {
     return String.fromCharCode(firstLetter) + String.fromCharCode(secondLetter);
   }
 
+  /// Dot colour by how often the airport was used; hubs keep their own.
   Color _getAirportColor(Airport airport, AirportProvider provider) {
-    final isHub = provider.isHub(airport.iataCode);
-    final isVisited = provider.isVisited(airport.iataCode);
-
-    if (!isVisited) return Colors.transparent;
-
-    if (isHub && _isHubColorEnabled) {
+    if (provider.isHub(airport.iataCode) && _isHubColorEnabled) {
       return _hubColor;
     }
-
-    return Colors.blue.shade200;
+    return _useColor(provider.getVisitCount(airport.iataCode));
   }
 
-  Widget _buildMap(AirportProvider airportProvider, CountryProvider countryProvider) {
-    final usedAirports = airportProvider.allAirports
-        .where((airport) => airportProvider.isVisited(airport.iataCode))
-        .toList();
+  Color _useColor(int uses) =>
+      _useCountRanges.lastWhereOrNull((r) => uses >= r.from)?.color ??
+      _useCountRanges.first.color;
 
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-      child: Container(
-        height: 220,
-        clipBehavior: Clip.hardEdge,
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(24),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withOpacity(0.08),
-              blurRadius: 24,
-              offset: const Offset(0, 8),
-            ),
+  Widget _buildMap(
+    AirportProvider airportProvider,
+    CountryProvider countryProvider,
+  ) {
+    final used = airportProvider.allAirports
+        .where((a) => airportProvider.isVisited(a.iataCode))
+        .toList();
+    final hub = airportProvider.currentHubIata;
+    final home = airportProvider.allAirports.firstWhereOrNull(
+      (a) => a.iataCode == hub,
+    );
+    final visits = used.fold<int>(
+      0,
+      (sum, a) => sum + airportProvider.getVisitCount(a.iataCode),
+    );
+
+    return Column(
+      children: [
+        const SizedBox(height: 8),
+        AirportGlobe(
+          key: const ValueKey('airport-globe'),
+          countries: countryProvider.allCountries,
+          centre: home == null ? null : (home.latitude, home.longitude),
+          size: min(MediaQuery.sizeOf(context).width - 40, 340),
+          dots: [
+            for (final a in used)
+              (
+                lat: a.latitude,
+                lon: a.longitude,
+                color: _getAirportColor(a, airportProvider),
+                hub: airportProvider.isHub(a.iataCode),
+              ),
           ],
         ),
-        child: Stack(
-          children: [
-            Positioned.fill(
-              child: Container(
-                color: Colors.white,
-              ),
-            ),
-            Positioned(
-              top: -20,
-              left: -20,
-              right: -20,
-              bottom: -50,
-              child: FlutterMap(
-                mapController: _mapController,
-                options: MapOptions(
-                  initialCenter: const LatLng(30, 0),
-                  initialZoom: 0.3,
-                  minZoom: 0.3,
-                  maxZoom: 0.3,
-                  backgroundColor: Colors.white,
-                  interactionOptions: const InteractionOptions(
-                    flags: InteractiveFlag.none,
-                  ),
-                  onMapReady: () {
-                    setState(() {
-                      _currentMapBounds = _mapController.camera.visibleBounds;
-                    });
-                  },
-                  onPositionChanged: (position, hasGesture) {
-                    setState(() {
-                      _currentMapBounds = _mapController.camera.visibleBounds;
-                    });
-                  },
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+          child: Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 12,
+            children: [
+              for (final range in _useCountRanges)
+                _legend(
+                  range.color,
+                  range == _useCountRanges.last
+                      ? '${range.from}+'
+                      : '${range.from}',
                 ),
-                children: [
-                  PolygonLayer(
-                    polygons: countryProvider.allCountries.expand((country) {
-                      return country.polygonsData.map((polygonData) => Polygon(
-                        points: polygonData.first,
-                        holePointsList: polygonData.length > 1 ? polygonData.sublist(1) : null,
-                        color: Colors.grey.withOpacity(0.25),
-                        borderColor: Colors.grey.withOpacity(0.3),
-                        borderStrokeWidth: 0.3,
-                        isFilled: true,
-                      ));
-                    }).toList(),
-                  ),
-                  MarkerLayer(
-                    markers: usedAirports.map((airport) {
-                      final color = _getAirportColor(airport, airportProvider);
-                      return Marker(
-                        width: 40.0,
-                        height: 40.0,
-                        point: LatLng(airport.latitude, airport.longitude),
-                        child: Center(
-                          child: Container(
-                            width: 3.0,
-                            height: 3.0,
-                            decoration: BoxDecoration(
-                              color: color,
-                              shape: BoxShape.circle,
-                            ),
-                          ),
-                        ),
-                      );
-                    }).toList(),
-                  ),
-                ],
-              ),
-            ),
-          ],
+              _legend(_hubColor, tr('My Hub'), ring: true),
+            ],
+          ),
         ),
-      ),
+        Container(
+          margin: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+          padding: const EdgeInsets.symmetric(vertical: 10),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(18),
+          ),
+          child: Row(
+            children: [
+              _total(used.length, tr('Airports')),
+              _total(used.map((a) => a.country).toSet().length, tr('Countries')),
+              _total(visits, tr('Visits')),
+            ],
+          ),
+        ),
+      ],
     );
   }
+
+  Widget _legend(Color color, String label, {bool ring = false}) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Container(
+        width: 10,
+        height: 10,
+        decoration: BoxDecoration(
+          color: color,
+          shape: BoxShape.circle,
+          border: ring ? Border.all(color: _hubAccent, width: 2.5) : null,
+        ),
+      ),
+      const SizedBox(width: 4),
+      Text(
+        label,
+        style: TextStyle(
+          fontSize: 11,
+          fontWeight: FontWeight.w700,
+          color: Colors.grey.shade700,
+        ),
+      ),
+    ],
+  );
+
+  Widget _total(int value, String label) => Expanded(
+    child: Column(
+      children: [
+        Text(
+          '$value',
+          style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
+        ),
+        Text(
+          label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+        ),
+      ],
+    ),
+  );
 
   void _showMemoAndPhotoDialog(BuildContext context, String iataCode, {int? useIndex, bool isForLounge = false}) {
     final provider = Provider.of<AirportProvider>(context, listen: false);
@@ -1091,7 +1101,7 @@ class _AirportsScreenState extends State<AirportsScreen> {
                         ),
                         const SizedBox(height: 16),
                         Text(
-                          tr('${airport.name} (${airport.iataCode})'),
+                          tr('${airport.name} (${flagIata(airport.iataCode)})'),
                           style: Theme.of(context).textTheme.titleLarge?.copyWith(
                             fontWeight: FontWeight.bold,
                             color: Colors.white,
@@ -1155,6 +1165,7 @@ class _AirportsScreenState extends State<AirportsScreen> {
                   ),
                   Expanded(
                     child: SingleChildScrollView(
+                      padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom),
                       child: _buildUseDetails(context, airport, airportProvider),
                     ),
                   ),
@@ -1167,189 +1178,185 @@ class _AirportsScreenState extends State<AirportsScreen> {
     );
   }
 
-  Widget _buildAirportExpansionTile(BuildContext context, Airport airport, AirportProvider provider) {
-    final useCount = provider.getVisitCount(airport.iataCode);
-    final isUsed = useCount > 0;
+  Widget _buildAirportTile(
+    BuildContext context,
+    Airport airport,
+    AirportProvider provider,
+  ) {
+    final uses = provider.getVisitCount(airport.iataCode);
+    final isUsed = uses > 0;
     final rating = provider.getRating(airport.iataCode);
     final isHub = provider.isHub(airport.iataCode);
     final isFavorite = provider.isFavorite(airport.iataCode);
-
-    final tileBorderColor = isUsed ? Colors.blue.shade200 : Colors.grey.shade200;
+    final ink = isHub
+        ? Colors.white
+        : isUsed
+        ? Colors.grey.shade900
+        : Colors.grey.shade600;
+    final soft = isHub ? Colors.white70 : Colors.grey.shade600;
 
     return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 6.0),
+      key: ValueKey('${isHub ? 'hub' : 'airport'}-${airport.iataCode}'),
+      margin: EdgeInsets.symmetric(horizontal: 16, vertical: isHub ? 6 : 4),
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: tileBorderColor.withOpacity(0.3),
-          width: 1.5,
-        ),
+        color: isHub ? null : Colors.white,
+        gradient: isHub
+            ? const LinearGradient(
+                colors: [Color(0xFF1E2A6B), Color(0xFF3B2A8C)],
+              )
+            : null,
+        borderRadius: BorderRadius.circular(18),
+        border: isHub ? Border.all(color: _hubAccent, width: 2.5) : null,
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.03),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
+            color: isHub
+                ? _hubAccent.withValues(alpha: .35)
+                : Colors.black.withValues(alpha: .03),
+            blurRadius: isHub ? 12 : 8,
+            offset: const Offset(0, 3),
           ),
         ],
       ),
-      child: Stack(
-        children: [
-          Material(
-            color: Colors.transparent,
-            child: InkWell(
-              onTap: () => _showAirportDetailsModal(airport),
-              borderRadius: BorderRadius.circular(16),
-              child: Padding(
-                padding: const EdgeInsets.all(16.0),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 48,
-                      height: 48,
-                      decoration: BoxDecoration(
-                        color: Colors.grey.shade100,
-                        borderRadius: BorderRadius.circular(12),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: () => _showAirportDetailsModal(airport),
+          borderRadius: BorderRadius.circular(18),
+          child: Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: 12,
+              vertical: isHub ? 14 : 10,
+            ),
+            child: Row(
+              children: [
+                SizedBox(
+                  width: 54,
+                  child: Column(
+                    children: [
+                      Text(
+                        _getFlagEmoji(airport.country),
+                        style: const TextStyle(fontSize: 22),
                       ),
-                      child: Center(
-                        child: Text(
-                          tr(_getFlagEmoji(airport.country)),
-                          style: const TextStyle(fontSize: 26),
+                      Text(
+                        airport.iataCode,
+                        style: TextStyle(
+                          fontSize: isHub ? 19 : 17,
+                          fontWeight: FontWeight.w900,
+                          color: ink,
                         ),
                       ),
-                    ),
-                    const SizedBox(width: 16),
-
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            airport.name,
-                            style: TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.bold,
-                              color: isUsed ? Colors.grey.shade900 : Colors.grey.shade600,
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (isHub) ...[
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 2,
                           ),
-                          const SizedBox(height: 4),
-                          Row(
+                          decoration: BoxDecoration(
+                            color: _hubAccent,
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
                             children: [
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                decoration: BoxDecoration(
-                                  color: Colors.grey.shade100,
-                                  borderRadius: BorderRadius.circular(4),
-                                ),
+                              const Icon(
+                                Icons.home_rounded,
+                                size: 13,
+                                color: Color(0xFF3A2600),
+                              ),
+                              const SizedBox(width: 3),
+                              Flexible(
                                 child: Text(
-                                  airport.iataCode,
-                                  style: TextStyle(
+                                  tr('My Hub'),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
                                     fontSize: 11,
-                                    fontWeight: FontWeight.bold,
-                                    color: Colors.grey.shade700,
+                                    fontWeight: FontWeight.w900,
+                                    color: Color(0xFF3A2600),
                                   ),
                                 ),
                               ),
-                              const SizedBox(width: 8),
-                              if (isUsed) ...[
-                                Icon(Icons.flight_takeoff, size: 12, color: Colors.grey.shade500),
-                                const SizedBox(width: 4),
-                                Flexible(
-                                  child: Text(
-                                    tr('$useCount ${useCount == 1 ? 'use' : 'uses'}'),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      color: Colors.grey.shade600,
-                                      fontWeight: FontWeight.w500,
-                                    ),
-                                  ),
-                                ),
-                                if (rating > 0) ...[
-                                  const SizedBox(width: 10),
-                                  Icon(Icons.star, size: 12, color: Colors.amber.shade600),
-                                  const SizedBox(width: 3),
-                                  Text(
-                                    tr(rating.toStringAsFixed(1)),
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      color: Colors.grey.shade600,
-                                      fontWeight: FontWeight.w500,
-                                    ),
-                                  ),
-                                ],
-                              ] else
-                                Flexible(
-                                  child: Text(
-                                    tr('Not visited'),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(fontSize: 12, color: Colors.grey.shade400),
-                                  ),
-                                ),
                             ],
                           ),
+                        ),
+                        const SizedBox(height: 4),
+                      ],
+                      Text(
+                        airport.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.bold,
+                          color: ink,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Row(
+                        children: [
+                          if (!isUsed)
+                            Flexible(
+                              child: Text(
+                                tr('Not visited'),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(fontSize: 12, color: soft),
+                              ),
+                            ),
+                          if (rating > 0) ...[
+                            Icon(
+                              Icons.star,
+                              size: 13,
+                              color: Colors.amber.shade600,
+                            ),
+                            const SizedBox(width: 3),
+                            Text(
+                              rating.toStringAsFixed(1),
+                              style: TextStyle(fontSize: 12, color: soft),
+                            ),
+                            const SizedBox(width: 8),
+                          ],
+                          if (isFavorite)
+                            Icon(
+                              Icons.favorite,
+                              size: 13,
+                              color: Colors.red.shade300,
+                            ),
                         ],
                       ),
-                    ),
-
-                    Icon(
-                      Icons.arrow_forward_ios,
-                      size: 14,
-                      color: Colors.grey.shade400,
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
+                if (isUsed) ...[
+                  const SizedBox(width: 8),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 80),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        tr('$uses ${uses == 1 ? 'use' : 'uses'}'),
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w800,
+                          color: ink,
+                        ),
+                      ),
+                    ),
+                  ),
+                ] else
+                  Icon(Icons.arrow_forward_ios, size: 14, color: soft),
+              ],
             ),
           ),
-          if ((isHub && _isHubColorEnabled) || isFavorite)
-            Positioned(
-              top: 0,
-              right: 0,
-              child: Row(
-                children: [
-                  if (isFavorite)
-                    Container(
-                      padding: const EdgeInsets.all(4),
-                      decoration: BoxDecoration(
-                        color: Colors.red.shade400,
-                        borderRadius: BorderRadius.only(
-                          bottomLeft: const Radius.circular(12),
-                          topRight: (isHub && _isHubColorEnabled)
-                              ? Radius.zero
-                              : const Radius.circular(16),
-                        ),
-                      ),
-                      child: const Icon(
-                        Icons.favorite,
-                        color: Colors.white,
-                        size: 14,
-                      ),
-                    ),
-                  if (isHub && _isHubColorEnabled)
-                    Container(
-                      padding: const EdgeInsets.all(4),
-                      decoration: const BoxDecoration(
-                        color: Colors.amber,
-                        borderRadius: BorderRadius.only(
-                          topRight: Radius.circular(16),
-                          bottomLeft: Radius.circular(12),
-                        ),
-                      ),
-                      child: const Icon(
-                        Icons.star,
-                        color: Colors.white,
-                        size: 14,
-                      ),
-                    ),
-                ],
-              ),
-            ),
-        ],
+        ),
       ),
     );
   }
@@ -1427,8 +1434,6 @@ class _AirportsScreenState extends State<AirportsScreen> {
 
           List<Airport> filteredList = airportProvider.allAirports.where((airport) {
             final query = _searchQuery.toLowerCase();
-            final latLng = LatLng(airport.latitude, airport.longitude);
-            final isInVisibleBounds = _currentMapBounds == null || _currentMapBounds!.contains(latLng);
             final matchesSearchQuery = query.isEmpty ||
                 airport.name.toLowerCase().contains(query) ||
                 airport.iataCode.toLowerCase().contains(query);
@@ -1439,7 +1444,7 @@ class _AirportsScreenState extends State<AirportsScreen> {
             final isFavoriteMode = _currentSortOption == AirportSortOption.favorites;
             final matchesFavorite = !isFavoriteMode || airportProvider.isFavorite(airport.iataCode);
 
-            return isInVisibleBounds && matchesSearchQuery && matchesMyHub && matchesFavorite;
+            return matchesSearchQuery && matchesMyHub && matchesFavorite;
           }).toList();
 
           _sortList(filteredList, _currentSortOption, airportProvider);
@@ -1447,303 +1452,151 @@ class _AirportsScreenState extends State<AirportsScreen> {
           return CustomScrollView(
             slivers: [
               SliverAppBar(
-                expandedHeight: 140.0,
-                floating: false,
                 pinned: true,
                 elevation: 0,
-                automaticallyImplyLeading: false,
-                backgroundColor: Colors.white,
-                flexibleSpace: FlexibleSpaceBar(
-                  centerTitle: false,
-                  title:  Text(
-                    tr('Airports'),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontWeight: FontWeight.bold,
-                      color: Colors.black87,
-                      fontSize: 28,
-                    ),
-                  ),
-                  titlePadding: const EdgeInsets.only(left: 20, bottom: 16),
-                  background: Container(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                        colors: [
-                          Colors.blue[100]!.withOpacity(0.3),
-                          Colors.cyan[50]!.withOpacity(0.2),
-                          Colors.white,
-                        ],
-                      ),
-                    ),
+                scrolledUnderElevation: 0,
+                backgroundColor: Colors.grey[50],
+                foregroundColor: Colors.black87,
+                title: Text(
+                  tr('Airports'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 24,
                   ),
                 ),
-              ),
-
-              SliverToBoxAdapter(
-                child: Container(
-                  margin: const EdgeInsets.fromLTRB(16, 16, 16, 12),
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      colors: [Colors.blue[600]!, Colors.blue[800]!],
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                    ),
-                    borderRadius: BorderRadius.circular(20),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.blue.withOpacity(0.4),
-                        blurRadius: 20,
-                        offset: const Offset(0, 8),
+                actions: [
+                  Padding(
+                    padding: const EdgeInsets.only(right: 12),
+                    child: FilledButton.icon(
+                      key: const ValueKey('airport-statistics'),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: Colors.blue.shade700,
+                        visualDensity: VisualDensity.compact,
                       ),
-                    ],
-                  ),
-                  child: Material(
-                    color: Colors.transparent,
-                    child: InkWell(
-                      onTap: () {
-                        final auth = Provider.of<AuthProvider>(context, listen: false);
-                        if (auth.user == null) {
-                          showModalBottomSheet(
-                            context: context,
-                            isScrollControlled: true,
-                            backgroundColor: Colors.transparent,
-                            builder: (_) => const LoginPromptScreen(),
-                          );
-                          return;
-                        }
-                        Navigator.push(context, MaterialPageRoute(builder: (_) => const AirportStatsScreen()));
-                      },
-                      borderRadius: BorderRadius.circular(20),
-                      child: Stack(
-                        children: [
-                          Padding(
-                            padding: const EdgeInsets.all(20),
-                            child: Row(
-                              children: [
-                                Container(
-                                  padding: const EdgeInsets.all(14),
-                                  decoration: BoxDecoration(
-                                    color: Colors.white.withOpacity(0.2),
-                                    borderRadius: BorderRadius.circular(16),
-                                  ),
-                                  child: const Icon(
-                                    Icons.analytics,
-                                    color: Colors.white,
-                                    size: 32,
-                                  ),
-                                ),
-                                const SizedBox(width: 16),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                       Text(
-                                        tr('View Statistics'),
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(
-                                          color: Colors.white,
-                                          fontSize: 20,
-                                          fontWeight: FontWeight.bold,
-                                        ),
-                                      ),
-                                      const SizedBox(height: 4),
-                                      Text(
-                                        tr('Explore your airport data'),
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(
-                                          color: Colors.white.withOpacity(0.9),
-                                          fontSize: 13,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                const Icon(
-                                  Icons.arrow_forward_ios,
-                                  color: Colors.white,
-                                  size: 20,
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
+                      onPressed: () => _openStatistics(context),
+                      icon: const Icon(Icons.analytics, size: 18),
+                      label: Text(tr('Statistics')),
                     ),
                   ),
-                ),
+                ],
               ),
-
               SliverToBoxAdapter(
                 child: _buildMap(airportProvider, countryProvider),
               ),
-
               SliverAppBar(
                 pinned: true,
+                primary: false,
+                automaticallyImplyLeading: false,
                 backgroundColor: Colors.grey[50],
                 scrolledUnderElevation: 0,
                 elevation: 0,
-                automaticallyImplyLeading: false,
-                toolbarHeight: 150,
+                toolbarHeight: 112,
                 titleSpacing: 0,
-                title: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
-                  color: Colors.grey[50],
-                  child: Column(
-                    children: [
-                      Container(
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(20),
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withOpacity(0.05),
-                              blurRadius: 10,
-                              offset: const Offset(0, 2),
-                            ),
-                          ],
-                        ),
-                        child: TextField(
-                          controller: _searchController,
-                          decoration: InputDecoration(
-                            hintText: tr('Search airports'),
-                            hintStyle: TextStyle(
-                              color: Colors.grey[400],
-                              fontSize: 15,
-                            ),
-                            prefixIcon: Icon(Icons.search, color: Colors.grey[500], size: 24),
-                            suffixIcon: _searchQuery.isNotEmpty
-                                ? IconButton(
-                              icon: Icon(Icons.close, color: Colors.grey[500]),
-                              onPressed: () => _searchController.clear(),
-                            )
-                                : null,
-                            border: InputBorder.none,
-                            contentPadding: const EdgeInsets.symmetric(
-                              horizontal: 20,
-                              vertical: 16,
-                            ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(20),
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withOpacity(0.05),
-                              blurRadius: 10,
-                              offset: const Offset(0, 2),
-                            ),
-                          ],
-                        ),
-                        child: DropdownButtonHideUnderline(
-                          child: DropdownButton<AirportSortOption>(
-                            value: _currentSortOption,
-                            icon: Icon(Icons.expand_more, color: Colors.grey[600]),
-                            isExpanded: true,
-                            style: TextStyle(
-                              fontSize: 14,
-                              color: Colors.grey[800],
-                              fontWeight: FontWeight.w600,
-                            ),
-                            items:  [
-                              DropdownMenuItem(
-                                value: AirportSortOption.alphabetical,
-                                child: Row(
-                                  children: [
-                                    Icon(Icons.sort_by_alpha, size: 20, color: Colors.grey),
-                                    SizedBox(width: 10),
-                                    Flexible(child: Text(tr('A-Z'), maxLines: 1, overflow: TextOverflow.ellipsis)),
-                                  ],
-                                ),
-                              ),
-                              DropdownMenuItem(
-                                value: AirportSortOption.byCounts,
-                                child: Row(
-                                  children: [
-                                    Icon(Icons.trending_up, size: 20, color: Colors.blue),
-                                    SizedBox(width: 10),
-                                    Flexible(child: Text(tr('Most Uses'), maxLines: 1, overflow: TextOverflow.ellipsis)),
-                                  ],
-                                ),
-                              ),
-                              DropdownMenuItem(
-                                value: AirportSortOption.lastVisitDate,
-                                child: Row(
-                                  children: [
-                                    Icon(Icons.schedule, size: 20, color: Colors.grey),
-                                    SizedBox(width: 10),
-                                    Flexible(child: Text(tr('Recent Visit'), maxLines: 1, overflow: TextOverflow.ellipsis)),
-                                  ],
-                                ),
-                              ),
-                              DropdownMenuItem(
-                                value: AirportSortOption.byRatings,
-                                child: Row(
-                                  children: [
-                                    Icon(Icons.star, size: 20, color: Colors.amber),
-                                    SizedBox(width: 10),
-                                    Flexible(child: Text(tr('Top Rated'), maxLines: 1, overflow: TextOverflow.ellipsis)),
-                                  ],
-                                ),
-                              ),
-                              DropdownMenuItem(
-                                value: AirportSortOption.myHubs,
-                                child: Row(
-                                  children: [
-                                    Icon(Icons.home, size: 20, color: Colors.black),
-                                    SizedBox(width: 10),
-                                    Flexible(child: Text(tr('My Hubs Only'), maxLines: 1, overflow: TextOverflow.ellipsis)),
-                                  ],
-                                ),
-                              ),
-                              DropdownMenuItem(
-                                value: AirportSortOption.favorites,
-                                child: Row(
-                                  children: [
-                                    Icon(Icons.favorite, size: 20, color: Colors.red),
-                                    SizedBox(width: 10),
-                                    Flexible(child: Text(tr('Favorites Only'), maxLines: 1, overflow: TextOverflow.ellipsis)),
-                                  ],
-                                ),
-                              ),
-                            ],
-                            onChanged: (AirportSortOption? newValue) {
-                              if (newValue != null) {
-                                setState(() {
-                                  _currentSortOption = newValue;
-                                });
-                              }
-                            },
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
+                title: _buildSearchAndSort(),
               ),
-
               SliverList(
                 delegate: SliverChildBuilderDelegate(
-                      (context, index) {
-                    final airport = filteredList[index];
-                    return _buildAirportExpansionTile(context, airport, airportProvider);
-                  },
+                  (context, index) => _buildAirportTile(
+                    context,
+                    filteredList[index],
+                    airportProvider,
+                  ),
                   childCount: filteredList.length,
                 ),
               ),
+              SliverToBoxAdapter(child: SizedBox(height: 24 + MediaQuery.paddingOf(context).bottom)),
             ],
           );
         },
       ),
     );
   }
-}
+
+  void _openStatistics(BuildContext context) {
+    final auth = Provider.of<AuthProvider>(context, listen: false);
+    if (auth.user == null) {
+      showModalBottomSheet(
+        context: context,
+        isScrollControlled: true,
+        backgroundColor: Colors.transparent,
+        builder: (_) => const LoginPromptScreen(),
+      );
+      return;
+    }
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const AirportStatsScreen()),
+    );
+  }
+
+  Widget _buildSearchAndSort() {
+    const options = [
+      (AirportSortOption.alphabetical, 'A-Z'),
+      (AirportSortOption.byCounts, 'Most Uses'),
+      (AirportSortOption.lastVisitDate, 'Recent Visit'),
+      (AirportSortOption.byRatings, 'Top Rated'),
+      (AirportSortOption.myHubs, 'My Hubs Only'),
+      (AirportSortOption.favorites, 'Favorites Only'),
+    ];
+    return Column(
+      children: [
+        Container(
+          margin: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+          height: 48,
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(16),
+          ),
+          child: TextField(
+            controller: _searchController,
+            style: const TextStyle(fontSize: 15),
+            decoration: InputDecoration(
+              hintText: tr('Search airports'),
+              hintStyle: TextStyle(color: Colors.grey[400], fontSize: 15),
+              prefixIcon: Icon(Icons.search, color: Colors.grey[500], size: 22),
+              suffixIcon: _searchQuery.isNotEmpty
+                  ? IconButton(
+                      icon: Icon(Icons.close, color: Colors.grey[500]),
+                      onPressed: () => _searchController.clear(),
+                    )
+                  : null,
+              border: InputBorder.none,
+              contentPadding: const EdgeInsets.symmetric(vertical: 14),
+            ),
+          ),
+        ),
+        SizedBox(
+          height: 40,
+          child: ListView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            children: [
+              for (final (option, label) in options)
+                Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: ChoiceChip(
+                    key: ValueKey('sort-${option.name}'),
+                    showCheckmark: false,
+                    selected: _currentSortOption == option,
+                    selectedColor: Colors.blue.shade700,
+                    backgroundColor: Colors.white,
+                    labelStyle: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w800,
+                      color: _currentSortOption == option
+                          ? Colors.white
+                          : Colors.grey.shade800,
+                    ),
+                    label: Text(tr(label)),
+                    onSelected: (_) =>
+                        setState(() => _currentSortOption = option),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }}

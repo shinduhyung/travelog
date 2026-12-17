@@ -53,7 +53,7 @@ class LandmarksTab extends StatelessWidget {
         trailing: VsLegend(friendName: name, showBoth: false),
         child: Column(children: [
           VsBar(label: tr('Landmarks'), emoji: '🗼', mine: cmp.me.landmarkCount, theirs: cmp.friend.landmarkCount),
-          VsBar(label: tr('Top 250'), emoji: '🌟', mine: topMine, theirs: topTheirs),
+          VsBar(label: tr('Top 350'), emoji: '🌟', mine: topMine, theirs: topTheirs),
           VsBar(label: 'UNESCO', emoji: '🏛️', mine: cmp.me.unescoCount, theirs: cmp.friend.unescoCount),
           VsBar(label: tr('Wishlist'), emoji: '💭', mine: cmp.me.landmarkWish.length, theirs: cmp.friend.landmarkWish.length),
         ]),

@@ -40,7 +40,13 @@ class CountrySelectionScreen extends StatefulWidget {
   final GroupBy groupBy;
   final bool isOnboarding;
 
+  /// 테마 지도에서 열었을 때 그 지도에 있는 나라(ISO A3). 있으면 "이 지도만" 거르기를 보여준다.
+  final Set<String>? mapCountries;
+  final String? mapName;
+
   const CountrySelectionScreen({
+    this.mapCountries,
+    this.mapName,
     super.key,
     required this.allCountries,
     required this.scrollController,
@@ -54,6 +60,7 @@ class CountrySelectionScreen extends StatefulWidget {
 
 class _CountrySelectionScreenState extends State<CountrySelectionScreen> {
   String _searchQuery = '';
+  bool _onlyOnMap = false;
   late Set<String> _tempSelectedCountries;
   late List<dynamic> _displayList;
   final Set<String> _expandedCountries = {};
@@ -96,9 +103,12 @@ class _CountrySelectionScreenState extends State<CountrySelectionScreen> {
   void _buildDisplayList() {
     final Map<String, List<Country>> groupedCountries = {};
 
+    final source = _onlyOnMap && widget.mapCountries != null
+        ? widget.allCountries.where((c) => widget.mapCountries!.contains(c.isoA3)).toList()
+        : widget.allCountries;
     final relevantCountries = _searchQuery.isEmpty
-        ? widget.allCountries
-        : widget.allCountries
+        ? source
+        : source
               .where(
                 (c) =>
                     AppLocale.instance.matchesCountry(c.name, _searchQuery),
@@ -271,6 +281,43 @@ class _CountrySelectionScreenState extends State<CountrySelectionScreen> {
               ),
             ),
           ),
+
+          // 테마 지도에서 열었으면: 전체 / 이 지도에 있는 나라만
+          if (widget.mapCountries case final onMap?)
+            Container(
+              width: double.infinity,
+              color: Colors.white,
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: [
+                  ChoiceChip(
+                    label: Text(tr('All countries'), style: GoogleFonts.poppins(fontSize: 13)),
+                    selected: !_onlyOnMap,
+                    selectedColor: _mintLight,
+                    onSelected: (_) => setState(() {
+                      _onlyOnMap = false;
+                      _buildDisplayList();
+                    }),
+                  ),
+                  ChoiceChip(
+                    avatar: const Icon(Icons.map_outlined, size: 16),
+                    label: Text(
+                      '${tr('On this map')} (${widget.allCountries.where((c) => onMap.contains(c.isoA3)).length})',
+                      style: GoogleFonts.poppins(fontSize: 13),
+                    ),
+                    tooltip: widget.mapName,
+                    selected: _onlyOnMap,
+                    selectedColor: _mintLight,
+                    onSelected: (_) => setState(() {
+                      _onlyOnMap = true;
+                      _buildDisplayList();
+                    }),
+                  ),
+                ],
+              ),
+            ),
 
           // 2. 리스트 영역
           Expanded(

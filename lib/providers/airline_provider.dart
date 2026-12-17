@@ -96,6 +96,27 @@ const Map<String, String> airlineAlliances = {
   "RJA": "OneWorld"  // Royal Jordanian
 };
 
+/// Some members share their ICAO code with other carriers (SIA is also Air
+/// Sicilia, THY also Thalys), so those count only under the member's IATA code.
+const _sharedCodeMembers = {
+  'AAL': 'AA',
+  'ARG': 'AR',
+  'CMP': 'CM',
+  'ETH': 'ET',
+  'GIA': 'GA',
+  'SAA': 'SA',
+  'SIA': 'SQ',
+  'SWR': 'LX',
+  'THY': 'TK',
+};
+
+/// The alliance this airline belongs to, or null.
+String? allianceOf(Airline airline) {
+  final member = _sharedCodeMembers[airline.code3];
+  if (member != null && airline.code != member) return null;
+  return airlineAlliances[airline.code3];
+}
+
 enum TimeType { departure, arrival, inFlight }
 
 class AirlineProvider with ChangeNotifier {

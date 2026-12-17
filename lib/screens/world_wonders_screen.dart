@@ -14,6 +14,7 @@ import 'package:jidoapp/providers/country_provider.dart';
 import 'package:jidoapp/widgets/landmark_info_card.dart';
 import 'package:jidoapp/widgets/landmark_visit_editor_card.dart';
 import 'package:jidoapp/widgets/my_match_badge.dart';
+import 'package:jidoapp/widgets/landmark_detail_sheet.dart';
 
 class WorldWondersScreen extends StatefulWidget {
   const WorldWondersScreen({super.key});
@@ -26,16 +27,15 @@ class _WorldWondersScreenState extends State<WorldWondersScreen>
     with TickerProviderStateMixin {
   late AnimationController _headerAnimController;
   late AnimationController _listAnimController;
-  late AnimationController _glowController;
 
   static const Map<String, String> _wonderIcons = {
-    'Great Wall of China': 'assets/wonder_icons/great_wall.png',
-    'Petra': 'assets/wonder_icons/petra.png',
-    'Colosseum': 'assets/wonder_icons/colosseum.png',
-    'Chichen Itza': 'assets/wonder_icons/chichen_itza.png',
-    'Machu Picchu': 'assets/wonder_icons/machu_picchu.png',
-    'Taj Mahal': 'assets/wonder_icons/taj_mahal.png',
-    'Christ the Redeemer': 'assets/wonder_icons/christ_redeemer.png',
+    'Great Wall of China': 'assets/explore_art/wonder_great_wall.webp',
+    'Petra': 'assets/explore_art/wonder_petra.webp',
+    'Colosseum': 'assets/explore_art/wonder_colosseum.webp',
+    'Chichen Itza': 'assets/explore_art/wonder_chichen_itza.webp',
+    'Machu Picchu': 'assets/explore_art/wonder_machu_picchu.webp',
+    'Taj Mahal': 'assets/explore_art/wonder_taj_mahal.webp',
+    'Christ the Redeemer': 'assets/explore_art/wonder_christ_redeemer.webp',
   };
 
   final List<Map<String, String>> _wondersList = [
@@ -101,17 +101,12 @@ class _WorldWondersScreenState extends State<WorldWondersScreen>
       vsync: this,
       duration: const Duration(milliseconds: 1200),
     )..forward();
-    _glowController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 2200),
-    )..repeat(reverse: true);
   }
 
   @override
   void dispose() {
     _headerAnimController.dispose();
     _listAnimController.dispose();
-    _glowController.dispose();
     super.dispose();
   }
 
@@ -125,8 +120,11 @@ class _WorldWondersScreenState extends State<WorldWondersScreen>
         .length;
 
     return Scaffold(
-      backgroundColor: const Color(0xFFF5F4F0),
-      body: CustomScrollView(
+      backgroundColor: const Color(0xFFF7F5EF),
+      // Keeps the list clear of the system navigation buttons.
+      body: SafeArea(
+        top: false,
+        child: CustomScrollView(
         physics: const BouncingScrollPhysics(),
         slivers: [
           SliverToBoxAdapter(
@@ -139,7 +137,7 @@ class _WorldWondersScreenState extends State<WorldWondersScreen>
             ),
           ),
           SliverPadding(
-            padding: const EdgeInsets.fromLTRB(20, 4, 20, 40),
+            padding: const EdgeInsets.fromLTRB(20, 20, 20, 40),
             sliver: SliverList(
               delegate: SliverChildBuilderDelegate(
                     (context, index) {
@@ -153,7 +151,7 @@ class _WorldWondersScreenState extends State<WorldWondersScreen>
                   final landmark =
                   allLandmarks.firstWhereOrNull((l) => l.name == name);
                   final iconPath = _wonderIcons[name] ??
-                      'assets/wonder_icons/petra.png';
+                      'assets/explore_art/wonder_petra.webp';
 
                   return _AnimatedWonderCard(
                     index: index,
@@ -175,101 +173,98 @@ class _WorldWondersScreenState extends State<WorldWondersScreen>
           ),
         ],
       ),
+      ),
     );
   }
 
+  static const _night = Color(0xFF1C1B3A);
+  static const _gold = Color(0xFFF2C14E);
+
   Widget _buildHeader(int visitedCount, LandmarksProvider provider) {
     return Container(
-      color: const Color(0xFFF5F4F0),
-      padding: EdgeInsets.only(
-        top: MediaQuery.of(context).padding.top + 20,
-        left: 20,
-        right: 20,
-        bottom: 20,
+      padding: EdgeInsets.fromLTRB(20, MediaQuery.of(context).padding.top + 18, 20, 20),
+      decoration: const BoxDecoration(
+        color: _night,
+        borderRadius: BorderRadius.vertical(bottom: Radius.circular(30)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Divider(color: Color(0xFF1A1A1A), thickness: 1, height: 1),
-          const SizedBox(height: 14),
           Row(
-            crossAxisAlignment: CrossAxisAlignment.baseline,
-            textBaseline: TextBaseline.alphabetic,
+            crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-               Expanded(
+              Expanded(
                 child: Text(
                   tr('World\nWonders'),
-                  style: TextStyle(
-                    fontFamily: 'Georgia',
-                    fontSize: 44,
-                    fontWeight: FontWeight.bold,
-                    fontStyle: FontStyle.italic,
-                    color: Color(0xFF1A1A1A),
-                    letterSpacing: -1.0,
-                    height: 1.0,
-                  ),
-                ),
-              ),
-               Text(
-                tr('7'),
-                style: TextStyle(
-                  fontFamily: 'Georgia',
-                  fontSize: 44,
-                  fontWeight: FontWeight.bold,
-                  fontStyle: FontStyle.italic,
-                  color: Color(0xFFCDCAB8),
-                  letterSpacing: -1.0,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 14),
-          const Divider(color: Color(0xFF1A1A1A), thickness: 1, height: 1),
-          const SizedBox(height: 10),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Flexible(
-                child: Text(
-                  tr("Humanity's greatest achievements"),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 11,
-                    color: Colors.grey[500],
-                    letterSpacing: 0.2,
+                  style: const TextStyle(
+                    fontSize: 38,
+                    fontWeight: FontWeight.w900,
+                    color: Colors.white,
+                    letterSpacing: -1.2,
+                    height: 1.04,
                   ),
                 ),
               ),
               Text(
-                tr('$visitedCount VISITED'),
+                tr('7'),
                 style: const TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
-                  color: Color(0xFF1A1A1A),
-                  letterSpacing: 1.0,
+                  fontSize: 88,
+                  fontWeight: FontWeight.w900,
+                  color: _gold,
+                  height: 0.92,
+                  letterSpacing: -4,
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 8),
+          Text(
+            tr("Humanity's greatest achievements"),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 13, color: Colors.white.withOpacity(0.65)),
+          ),
+          const SizedBox(height: 20),
           Row(
             children: _wondersList.map((w) {
               final name = w['name']!;
-              final iconPath =
-                  _wonderIcons[name] ?? 'assets/wonder_icons/petra.png';
-              final isVisited = provider.visitedLandmarks.contains(name);
               return Expanded(
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 3),
-                  child: _WonderIconBadge(
-                    iconPath: iconPath,
-                    isVisited: isVisited,
-                    glowController: _glowController,
+                  padding: const EdgeInsets.symmetric(horizontal: 2),
+                  child: AspectRatio(
+                    aspectRatio: 1,
+                    child: _WonderMedallion(
+                      iconPath: _wonderIcons[name]!,
+                      isVisited: provider.visitedLandmarks.contains(name),
+                    ),
                   ),
                 ),
               );
             }).toList(),
+          ),
+          const SizedBox(height: 16),
+          Row(
+            children: [
+              for (var i = 0; i < _wondersList.length; i++)
+                Expanded(
+                  child: Container(
+                    height: 6,
+                    margin: const EdgeInsets.symmetric(horizontal: 2),
+                    decoration: BoxDecoration(
+                      color: i < visitedCount ? _gold : Colors.white.withOpacity(0.16),
+                      borderRadius: BorderRadius.circular(3),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: Text(
+              tr('$visitedCount VISITED'),
+              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: _gold, letterSpacing: 1),
+            ),
           ),
         ],
       ),
@@ -285,728 +280,148 @@ class _WorldWondersScreenState extends State<WorldWondersScreen>
       bool isVisited,
       Landmark? landmark,
       ) {
-    return GestureDetector(
-      onTap: () {
-        if (landmark != null) {
-          _showLandmarkDetailsModal(
-            context,
-            landmark,
-            const Color(0xFF1A1A1A),
-          );
-        }
-      },
-      child: Container(
-        margin: const EdgeInsets.only(bottom: 16),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(24),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withOpacity(0.06),
-              blurRadius: 20,
-              offset: const Offset(0, 4),
-            ),
-          ],
-        ),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(24),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Stack(
-                children: [
-                  CachedNetworkImage(
-                    imageUrl: imageUrl,
-                    height: 210,
-                    width: double.infinity,
-                    fit: BoxFit.cover,
-                    placeholder: (context, url) => Container(
-                      height: 210,
-                      color: const Color(0xFFEEEDEA),
-                      child: const Center(
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: Color(0xFF1A1A1A),
-                        ),
-                      ),
-                    ),
-                    errorWidget: (context, url, error) => Container(
-                      height: 210,
-                      color: const Color(0xFFEEEDEA),
-                      child: const Icon(
-                        Icons.image_not_supported,
-                        color: Colors.grey,
-                      ),
-                    ),
-                  ),
-                  Positioned.fill(
-                    child: Container(
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          colors: [
-                            Colors.transparent,
-                            Colors.black.withOpacity(0.32),
-                          ],
-                          stops: const [0.5, 1.0],
-                        ),
-                      ),
-                    ),
-                  ),
-                  if (isVisited)
-                    Positioned(
-                      top: 14,
-                      right: 14,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 5,
-                        ),
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(20),
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withOpacity(0.1),
-                              blurRadius: 8,
-                            ),
-                          ],
-                        ),
-                        child:  Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              Icons.check_circle_rounded,
-                              color: Color(0xFF2ECC71),
-                              size: 12,
-                            ),
-                            SizedBox(width: 4),
-                            Text(
-                              tr('VISITED'),
-                              maxLines: 1,
-                              style: TextStyle(
-                                fontSize: 10,
-                                fontWeight: FontWeight.w800,
-                                color: Color(0xFF1A1A1A),
-                                letterSpacing: 0.5,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-              Padding(
-                padding:
-                const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
-                child: Row(
+    // The emblem stands in for the photo while it loads or when offline.
+    Widget emblem() => Image.asset(iconPath, height: 220, width: double.infinity, fit: BoxFit.cover);
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 18),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: isVisited ? _gold : Colors.transparent, width: 3),
+        boxShadow: [
+          BoxShadow(color: Colors.black.withOpacity(0.09), blurRadius: 18, offset: const Offset(0, 7)),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(21),
+        child: Stack(
+          children: [
+            Column(
+              children: [
+                Stack(
                   children: [
-                    _CardIconBadge(
-                      iconPath: iconPath,
-                      isVisited: isVisited,
-                      glowController: _glowController,
+                    CachedNetworkImage(
+                      imageUrl: imageUrl,
+                      height: 220,
+                      width: double.infinity,
+                      fit: BoxFit.cover,
+                      placeholder: (context, url) => emblem(),
+                      errorWidget: (context, url, error) => emblem(),
                     ),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            tr(name),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.w800,
-                              color: Color(0xFF1A1A1A),
-                              letterSpacing: -0.4,
-                            ),
+                    Positioned.fill(
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [Colors.transparent, _night.withOpacity(0.85)],
+                            stops: const [0.45, 1.0],
                           ),
-                          const SizedBox(height: 3),
-                          Row(
+                        ),
+                      ),
+                    ),
+                    PositionedDirectional(
+                      start: 18,
+                      end: 18,
+                      bottom: 14,
+                      child: Text(
+                        tr(name),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 25,
+                          fontWeight: FontWeight.w900,
+                          color: Colors.white,
+                          letterSpacing: -0.6,
+                          height: 1.15,
+                        ),
+                      ),
+                    ),
+                    if (isVisited)
+                      PositionedDirectional(
+                        top: 14,
+                        end: 14,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+                          decoration: BoxDecoration(color: _gold, borderRadius: BorderRadius.circular(20)),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
                             children: [
-                              ClipRRect(
-                                borderRadius: BorderRadius.circular(3),
-                                child: SizedBox(
-                                  width: 18,
-                                  height: 13,
-                                  child: CountryFlag.fromCountryCode(iso),
-                                ),
-                              ),
-                              const SizedBox(width: 5),
-                              Flexible(
-                                child: Text(
-                                  tr(location),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: Colors.grey[500],
-                                  ),
-                                ),
+                              const Icon(Icons.check_circle_rounded, color: _night, size: 14),
+                              const SizedBox(width: 4),
+                              Text(
+                                tr('VISITED'),
+                                maxLines: 1,
+                                style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w900, color: _night, letterSpacing: 0.5),
                               ),
                             ],
                           ),
-                        ],
+                        ),
                       ),
-                    ),
-                    Container(
-                      width: 32,
-                      height: 32,
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFF5F4F0),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: const Icon(
-                        Icons.arrow_forward_rounded,
-                        size: 15,
-                        color: Color(0xFF1A1A1A),
-                      ),
-                    ),
                   ],
                 ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 14, 12),
+                  child: Row(
+                    children: [
+                      SizedBox(width: 48, height: 48, child: _WonderMedallion(iconPath: iconPath, isVisited: isVisited)),
+                      const SizedBox(width: 12),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(3),
+                        child: SizedBox(width: 24, height: 17, child: CountryFlag.fromCountryCode(iso)),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          tr(location),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: _night),
+                        ),
+                      ),
+                      const Icon(Icons.chevron_right_rounded, size: 28, color: _night),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            Positioned.fill(
+              child: Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  onTap: () {
+                    if (landmark != null) {
+                      showLandmarkDetailSheet(context, landmark, const Color(0xFF1A1A1A)).then((_) { if (mounted) setState(() {}); });
+                    }
+                  },
+                ),
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
   }
 
-  void _showLandmarkDetailsModal(
-      BuildContext context, Landmark landmark, Color fallbackThemeColor) {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (BuildContext sheetContext) {
-        final provider = sheetContext.watch<LandmarksProvider>();
-        final countryProvider = sheetContext.read<CountryProvider>();
-
-        final freshLandmark =
-        provider.allLandmarks.firstWhere((l) => l.name == landmark.name);
-        final isVisited =
-        provider.visitedLandmarks.contains(freshLandmark.name);
-        final isWishlisted =
-        provider.wishlistedLandmarks.contains(freshLandmark.name);
-        final countryNames =
-        provider.getCountryNames(freshLandmark.countriesIsoA3);
-
-        String locationDisplay = countryNames;
-        if (freshLandmark.city != 'Unknown' &&
-            freshLandmark.city != 'Unknown City') {
-          locationDisplay = '${freshLandmark.city}, $countryNames';
-        }
-
-        Color? landmarkThemeColor;
-        if (freshLandmark.countriesIsoA3.length == 1) {
-          try {
-            final country = countryProvider.allCountries.firstWhere(
-                  (c) => c.isoA3 == freshLandmark.countriesIsoA3.first,
-            );
-            landmarkThemeColor = country.themeColor;
-          } catch (e) {
-            landmarkThemeColor = null;
-          }
-        }
-
-        final themeColor = landmarkThemeColor ?? fallbackThemeColor;
-        final headerTextColor =
-        ThemeData.estimateBrightnessForColor(themeColor) ==
-            Brightness.dark
-            ? Colors.white
-            : Colors.black;
-
-        return FractionallySizedBox(
-          heightFactor: 0.88,
-          child: Container(
-            decoration: const BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-            ),
-            child: Column(
-              children: [
-                Container(
-                  margin: const EdgeInsets.only(top: 12),
-                  width: 36,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: Colors.grey[300],
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-                Container(
-                  margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-                  padding: const EdgeInsets.all(20),
-                  decoration: BoxDecoration(
-                    color: themeColor,
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          TextButton(
-                            onPressed: () => Navigator.pop(sheetContext),
-                            style: TextButton.styleFrom(
-                              padding: EdgeInsets.zero,
-                              minimumSize: Size.zero,
-                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                            ),
-                            child: Text(
-                              tr('Cancel'),
-                              style: TextStyle(
-                                color: headerTextColor.withOpacity(0.7),
-                                fontWeight: FontWeight.w500,
-                                fontSize: 14,
-                              ),
-                            ),
-                          ),
-                          MyMatchBadge.landmark(landmark: freshLandmark, onDark: headerTextColor == Colors.white),
-                          ElevatedButton(
-                            onPressed: () => Navigator.pop(sheetContext),
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: headerTextColor,
-                              foregroundColor: themeColor,
-                              elevation: 0,
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 20,
-                                vertical: 8,
-                              ),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(20),
-                              ),
-                              minimumSize: Size.zero,
-                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                            ),
-                            child: Text(
-                              tr('Done'),
-                              style: TextStyle(
-                                fontWeight: FontWeight.w700,
-                                color: themeColor,
-                                fontSize: 13,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 14),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              freshLandmark.name,
-                              style: TextStyle(
-                                fontWeight: FontWeight.w900,
-                                fontSize: 26,
-                                color: headerTextColor,
-                                letterSpacing: -1.0,
-                                height: 1.1,
-                              ),
-                            ),
-                          ),
-                          if (isVisited)
-                            Icon(
-                              Icons.check_circle_rounded,
-                              color: headerTextColor,
-                              size: 22,
-                            ),
-                        ],
-                      ),
-                      
-                      const SizedBox(height: 6),
-                      Row(
-                        children: [
-                          Icon(
-                            Icons.location_on_rounded,
-                            size: 13,
-                            color: headerTextColor.withOpacity(0.7),
-                          ),
-                          const SizedBox(width: 4),
-                          Expanded(
-                            child: Text(
-                              tr(locationDisplay),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: headerTextColor.withOpacity(0.7),
-                                fontSize: 13,
-                                fontWeight: FontWeight.w400,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-                Expanded(
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.all(20),
-                    physics: const BouncingScrollPhysics(),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(16),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFF8F8F8),
-                            borderRadius: BorderRadius.circular(16),
-                          ),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Flexible(
-                                child: Row(
-                                children: [
-                                  GestureDetector(
-                                    onTap: () => provider.toggleWishlistStatus(
-                                      freshLandmark.name,
-                                    ),
-                                    child: Container(
-                                      padding: const EdgeInsets.all(8),
-                                      decoration: BoxDecoration(
-                                        color: isWishlisted
-                                            ? const Color(0xFFFFEBEB)
-                                            : Colors.white,
-                                        borderRadius: BorderRadius.circular(10),
-                                        border: Border.all(
-                                          color: isWishlisted
-                                              ? const Color(0xFFFFCDD2)
-                                              : Colors.grey[200]!,
-                                        ),
-                                      ),
-                                      child: Icon(
-                                        isWishlisted
-                                            ? Icons.favorite_rounded
-                                            : Icons.favorite_border_rounded,
-                                        color: isWishlisted
-                                            ? Colors.red[400]
-                                            : Colors.grey[400],
-                                        size: 20,
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Flexible(
-                                    child: Text(
-                                      tr(isWishlisted ? 'Wishlisted' : 'Wishlist'),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: 13,
-                                        fontWeight: FontWeight.w600,
-                                        color: isWishlisted
-                                            ? Colors.red[400]
-                                            : Colors.grey[500],
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                                ),
-                              ),
-                              RatingBar.builder(
-                                initialRating: freshLandmark.rating ?? 0.0,
-                                minRating: 0,
-                                direction: Axis.horizontal,
-                                allowHalfRating: true,
-                                itemCount: 5,
-                                itemSize: 26.0,
-                                itemBuilder: (context, _) => const Icon(
-                                  Icons.star_rounded,
-                                  color: Color(0xFFFFB800),
-                                ),
-                                onRatingUpdate: (rating) =>
-                                    provider.updateLandmarkRating(
-                                      freshLandmark.name,
-                                      rating,
-                                    ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: 16),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Flexible(
-                              child: Text(
-                                tr('Visit History'),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.w800,
-                                  color: Color(0xFF1A1A1A),
-                                  letterSpacing: -0.3,
-                                ),
-                              ),
-                            ),
-                            GestureDetector(
-                              onTap: () =>
-                                  provider.addVisitDate(freshLandmark.name),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                  vertical: 6,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFF1A1A1A),
-                                  borderRadius: BorderRadius.circular(20),
-                                ),
-                                child:  Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(
-                                      Icons.add_rounded,
-                                      color: Colors.white,
-                                      size: 14,
-                                    ),
-                                    SizedBox(width: 4),
-                                    Text(
-                                      tr('Add Visit'),
-                                      style: TextStyle(
-                                        color: Colors.white,
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w700,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 10),
-                        if (freshLandmark.visitDates.isNotEmpty)
-                          ...freshLandmark.visitDates.asMap().entries.map(
-                                (entry) => LandmarkVisitEditorCard(
-                              key: ValueKey(
-                                '${freshLandmark.name}_${entry.key}',
-                              ),
-                              landmarkName: freshLandmark.name,
-                              visitDate: entry.value,
-                              index: entry.key,
-                              onDelete: () => provider.removeVisitDate(
-                                freshLandmark.name,
-                                entry.key,
-                              ),
-                              availableLocations: freshLandmark.locations,
-                            ),
-                          )
-                        else
-                          Container(
-                            padding: const EdgeInsets.symmetric(vertical: 20),
-                            alignment: Alignment.center,
-                            child: Text(
-                              tr('No visits recorded yet'),
-                              style: TextStyle(
-                                color: Colors.grey[400],
-                                fontSize: 13,
-                              ),
-                            ),
-                          ),
-                        const SizedBox(height: 8),
-                        const Divider(height: 24),
-                        LandmarkInfoCard(
-                          overview: freshLandmark.overview,
-                          historySignificance:
-                          freshLandmark.history_significance,
-                          highlights: freshLandmark.highlights,
-                          themeColor: themeColor,
-                        ),
-                        const SizedBox(height: 40),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        );
-      },
-    ).then((_) => setState(() {}));
-  }
 }
 
-class _WonderIconBadge extends StatelessWidget {
+/// Round illustration of a wonder, ringed in gold once it has been visited.
+class _WonderMedallion extends StatelessWidget {
   final String iconPath;
   final bool isVisited;
-  final AnimationController glowController;
 
-  const _WonderIconBadge({
-    required this.iconPath,
-    required this.isVisited,
-    required this.glowController,
-  });
+  const _WonderMedallion({required this.iconPath, required this.isVisited});
 
   @override
   Widget build(BuildContext context) {
-    Localizations.maybeLocaleOf(context);
-    if (!isVisited) {
-      return Column(
-        children: [
-          AspectRatio(
-            aspectRatio: 1.0,
-            child: Container(
-              decoration: BoxDecoration(
-                color: const Color(0xFFEEECE8),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Center(
-                child: Padding(
-                  padding: const EdgeInsets.all(6),
-                  child: Image.asset(
-                    iconPath,
-                    fit: BoxFit.contain,
-                  ),
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(height: 5),
-          Container(
-            width: 5,
-            height: 5,
-            decoration: const BoxDecoration(
-              color: Color(0xFFCDCAB8),
-              shape: BoxShape.circle,
-            ),
-          ),
-        ],
-      );
-    }
-
-    return AnimatedBuilder(
-      animation: glowController,
-      builder: (context, _) {
-        final glow = glowController.value;
-        return Column(
-          children: [
-            AspectRatio(
-              aspectRatio: 1.0,
-              child: Container(
-                decoration: BoxDecoration(
-                  color: const Color(0xFFFFF8E8),
-                  borderRadius: BorderRadius.circular(12),
-                  border:
-                  Border.all(color: const Color(0xFFE8C84A), width: 1.2),
-                  boxShadow: [
-                    BoxShadow(
-                      color: const Color(0xFFE8C84A)
-                          .withOpacity(0.2 + glow * 0.25),
-                      blurRadius: 6 + glow * 10,
-                      spreadRadius: glow * 2,
-                    ),
-                  ],
-                ),
-                child: Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(6),
-                    child: Image.asset(
-                      iconPath,
-                      fit: BoxFit.contain,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(height: 5),
-            Container(
-              width: 5,
-              height: 5,
-              decoration: BoxDecoration(
-                color: Color.lerp(
-                  const Color(0xFFE8C84A),
-                  const Color(0xFFF5D76E),
-                  glow,
-                ),
-                shape: BoxShape.circle,
-                boxShadow: [
-                  BoxShadow(
-                    color: const Color(0xFFE8C84A)
-                        .withOpacity(0.5 + glow * 0.3),
-                    blurRadius: 4 + glow * 4,
-                  ),
-                ],
-              ),
-            ),
-          ],
-        );
-      },
-    );
-  }
-}
-
-class _CardIconBadge extends StatelessWidget {
-  final String iconPath;
-  final bool isVisited;
-  final AnimationController glowController;
-
-  const _CardIconBadge({
-    required this.iconPath,
-    required this.isVisited,
-    required this.glowController,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    Localizations.maybeLocaleOf(context);
-    if (!isVisited) {
-      return Container(
-        width: 44,
-        height: 44,
-        decoration: BoxDecoration(
-          color: const Color(0xFFF5F4F0),
-          borderRadius: BorderRadius.circular(13),
-        ),
-        child: Center(
-          child: Padding(
-            padding: const EdgeInsets.all(8),
-            child: Image.asset(
-              iconPath,
-              fit: BoxFit.contain,
-            ),
-          ),
-        ),
-      );
-    }
-
-    return AnimatedBuilder(
-      animation: glowController,
-      builder: (context, _) {
-        final glow = glowController.value;
-        return Container(
-          width: 44,
-          height: 44,
-          decoration: BoxDecoration(
-            color: const Color(0xFFFFF8E8),
-            borderRadius: BorderRadius.circular(13),
-            border: Border.all(color: const Color(0xFFE8C84A), width: 1.2),
-            boxShadow: [
-              BoxShadow(
-                color:
-                const Color(0xFFE8C84A).withOpacity(0.2 + glow * 0.25),
-                blurRadius: 6 + glow * 10,
-                spreadRadius: glow * 2,
-              ),
-            ],
-          ),
-          child: Center(
-            child: Padding(
-              padding: const EdgeInsets.all(8),
-              child: Image.asset(
-                iconPath,
-                fit: BoxFit.contain,
-              ),
-            ),
-          ),
-        );
-      },
+    return Container(
+      padding: const EdgeInsets.all(2.5),
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: isVisited ? const Color(0xFFF2C14E) : const Color(0x55A7A3C4),
+      ),
+      child: ClipOval(child: Image.asset(iconPath, fit: BoxFit.cover)),
     );
   }
 }

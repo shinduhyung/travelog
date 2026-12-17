@@ -137,7 +137,8 @@ def apply(city):
     sp.write_text(json.dumps(sig, ensure_ascii=False, indent=2), encoding="utf-8")
     tp = ASSETS / "city_tour_links.json"
     tl = json.loads(tp.read_text(encoding="utf-8"))
-    tl = [e for e in tl if e["city"] != city] + [{"city": city, "tours": d["tours"]}]
+    old = next((e for e in tl if e["city"] == city), {})
+    tl = [e for e in tl if e["city"] != city] + [{**old, "city": city, "tours": d["tours"]}]
     tp.write_text(json.dumps(tl, ensure_ascii=False, indent=2), encoding="utf-8")
     print(f"applied {city}: {len(d['signature'])} signature, {len(d['tours'])} tours")
 

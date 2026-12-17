@@ -1,5 +1,6 @@
 // lib/screens/flight_connection_screen.dart
 
+import 'package:jidoapp/models/airport_model.dart';
 import 'package:flutter/material.dart';
 import 'package:jidoapp/services/screen_tracking.dart';
 import 'package:jidoapp/l10n/app_localizations.dart';
@@ -666,7 +667,7 @@ class _ItineraryBuilderScreenState extends State<_ItineraryBuilderScreen> {
         foregroundColor: Colors.white,
       ),
       bottomNavigationBar: Container(
-        padding: const EdgeInsets.all(20.0),
+        padding: EdgeInsets.fromLTRB(20, 20, 20, 20 + MediaQuery.paddingOf(context).bottom),
         color: Colors.white,
         child: ElevatedButton(
           onPressed: _saveItinerary,
@@ -747,7 +748,7 @@ class _ItineraryBuilderScreenState extends State<_ItineraryBuilderScreen> {
           Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(tr(log.departureIata ?? 'DEP'), style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w900, color: Colors.black)),
+              Text(flagIata(log.departureIata, 'DEP'), style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w900, color: Colors.black)),
             ],
           ),
           Expanded(
@@ -765,7 +766,7 @@ class _ItineraryBuilderScreenState extends State<_ItineraryBuilderScreen> {
           Column(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              Text(tr(log.arrivalIata ?? 'ARR'), style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w900, color: Colors.black)),
+              Text(flagIata(log.arrivalIata, 'ARR'), style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w900, color: Colors.black)),
             ],
           ),
         ],
@@ -913,7 +914,7 @@ class _FlightPickerDialog extends StatelessWidget {
             final log = logs[index];
             return ListTile(
               contentPadding: EdgeInsets.zero,
-              title: Text(tr('${log.departureIata} ➔ ${log.arrivalIata}'), style: const TextStyle(fontWeight: FontWeight.bold)),
+              title: Text(tr('${flagIata(log.departureIata)} ➔ ${flagIata(log.arrivalIata)}'), style: const TextStyle(fontWeight: FontWeight.bold)),
               subtitle: Text(tr('${log.airlineName} ${log.flightNumber} • ${log.date}')),
               onTap: () => Navigator.of(context).pop(log),
               trailing: const Icon(Icons.add_circle_outline, color: Colors.orange),

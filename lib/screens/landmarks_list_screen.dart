@@ -2,7 +2,6 @@
 
 import 'dart:io';
 import 'package:jidoapp/utils/storage_name.dart';
-import 'dart:ui';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:jidoapp/l10n/app_localizations.dart';
@@ -20,7 +19,7 @@ import 'package:jidoapp/screens/landmark_map_screen.dart';
 import 'package:jidoapp/widgets/landmark_info_card.dart';
 import 'package:jidoapp/widgets/landmark_visit_editor_card.dart'; // 공통 위젯 import 추가
 import 'package:intl/intl.dart';
-import 'package:jidoapp/widgets/my_match_badge.dart';
+import 'package:jidoapp/widgets/landmark_detail_sheet.dart';
 
 enum LandmarkSortOption { nameAsc, country, metricDesc }
 
@@ -79,86 +78,11 @@ class _LandmarksListScreenState extends State<LandmarksListScreen> {
   // Check Item Attributes
   bool _isItemCategory(Landmark item, String category) => item.attributes.contains(category);
 
-  bool _isItemNatural(Landmark item) {
-    return item.attributes.any((a) => [
-      'Mountain', 'Waterfall', 'Falls', 'River', 'Lake', 'Sea', 'Beach', 'Island', 'Unique Landscape'
-    ].contains(a));
-  }
-
-  // ── Landmark Hero Image (Firebase Storage: new_countrydex/) ─────────────
-  // 이름 슬러그(파일명의 나머지 부분)만 뽑아내는 헬퍼.
-  String _getLandmarkNameSlug(Landmark landmark) {
-    return foldedSnake(landmark.name);
-  }
-
-  // 시도할 후보 URL 리스트를 반환.
-  // 1) {iso}_{name} (기존 방식, iso 코드가 있을 때만)
-  // 2) m_{name} (다국적/미매칭 랜드마크 대비 fallback)
-  // 두 후보를 동시에 요청해서 먼저 성공하는 걸 사용한다 (아래 _FallbackNetworkImage 참고).
-  List<String> _getLandmarkImageUrlCandidates(Landmark landmark) {
-    final snake = _getLandmarkNameSlug(landmark);
-    if (snake.isEmpty) return [];
-
-    const base = 'https://firebasestorage.googleapis.com/v0/b/proboscis-2025.firebasestorage.app/o/new_countrydex%2F';
-    const suffix = '.webp?alt=media';
-
-    final List<String> fileNames = [];
-    if (landmark.countriesIsoA3.isNotEmpty) {
-      final iso = landmark.countriesIsoA3.first.toLowerCase();
-      fileNames.add('${iso}_$snake');
-    }
-    fileNames.add('m_$snake');
-    // 예전 방식(악센트 글자를 지움)으로 올라간 파일도 찾는다
-    final legacy = legacySnake(landmark.name);
-    if (legacy != snake) {
-      if (landmark.countriesIsoA3.isNotEmpty) fileNames.add('${landmark.countriesIsoA3.first.toLowerCase()}_$legacy');
-      fileNames.add('m_$legacy');
-    }
-
-    return fileNames.map((name) => '$base$name$suffix').toList();
-  }
-
-  // 하위 호환용: 기존 첫 번째(iso) URL만 필요한 곳에서 사용.
-  String _getLandmarkFirebaseImageUrl(Landmark landmark) {
-    final candidates = _getLandmarkImageUrlCandidates(landmark);
-    return candidates.isNotEmpty ? candidates.first : '';
-  }
-
-  Widget _buildLandmarkHeroImage(Landmark landmark) {
-    final candidates = _getLandmarkImageUrlCandidates(landmark);
-    if (candidates.isEmpty) {
-      return const SizedBox.shrink();
-    }
-
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 16.0),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(16),
-        child: AspectRatio(
-          aspectRatio: 1,
-          child: _FallbackNetworkImage(
-            urls: candidates,
-            placeholderBuilder: (context) => Container(
-              color: Colors.grey.shade100,
-              child: const Center(
-                child: SizedBox(
-                  width: 24,
-                  height: 24,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                ),
-              ),
-            ),
-            emptyBuilder: (context) => const SizedBox.shrink(),
-          ),
-        ),
-      ),
-    );
-  }
   // ─────────────────────────────────────────────────────────────────────
 
   // 리스트 카드 왼쪽 리딩 영역용 작은 썸네일. 이미지 없으면 기존 점(dot)으로 fallback.
   Widget _buildSmallLandmarkThumb(Landmark item, bool isHighlighted, Color themeColor) {
-    final candidates = _getLandmarkImageUrlCandidates(item);
+    final candidates = landmarkImageUrlCandidates(item);
     if (candidates.isEmpty) {
       return Icon(Icons.circle, size: 12, color: isHighlighted ? themeColor : Colors.grey[300]);
     }
@@ -167,7 +91,7 @@ class _LandmarksListScreenState extends State<LandmarksListScreen> {
       child: SizedBox(
         width: 48,
         height: 48,
-        child: _FallbackNetworkImage(
+        child: LandmarkFallbackImage(
           urls: candidates,
           placeholderBuilder: (context) => Center(
             child: SizedBox(
@@ -186,68 +110,127 @@ class _LandmarksListScreenState extends State<LandmarksListScreen> {
 
   String? _getHeaderImagePath() {
     final map = {
-      'Seas': 'assets/explore_icons_large/seas.webp',
-      'Beaches': 'assets/explore_icons_large/beaches.webp',
-      'Rivers': 'assets/explore_icons_large/rivers.webp',
-      'Lakes': 'assets/explore_icons_large/lakes.webp',
-      'Waterfalls': 'assets/explore_icons_large/falls.webp',
-      'Islands': 'assets/explore_icons_large/islands.webp',
-      'Mountains': 'assets/explore_icons_large/mountains.webp',
-      'Deserts': 'assets/explore_icons_large/deserts.webp',
-      'Volcanic & Lava': 'assets/explore_icons_large/volcanoes.webp',
-      'Canyons & Cliffs': 'assets/explore_icons_large/canyons.webp',
-      'Caves & Underground': 'assets/explore_icons_large/caves.webp',
-      'Geothermal': 'assets/explore_icons_large/geothermal.webp',
-      'Glaciers': 'assets/explore_icons_large/glaciers.webp',
-      'Forests & Jungles': 'assets/explore_icons_large/forests.webp',
-      'Unique Landscapes': 'assets/explore_icons_large/unique_landscapes.webp',
-      'Ancient & Medieval': 'assets/explore_icons_large/ancient_ruins.webp',
-      'Modern History': 'assets/explore_icons_large/historical_sites.webp',
-      'Archaeological Sites': 'assets/explore_icons_large/archaeological_sites.webp',
-      'Traditional Villages': 'assets/explore_icons_large/traditional_villages.webp',
-      'Castles & Forts': 'assets/explore_icons_large/castles.webp',
-      'Palaces': 'assets/explore_icons_large/palaces.webp',
-      'Modern Architecture': 'assets/explore_icons_large/modern_architecture.webp',
-      'Towers': 'assets/explore_icons_large/towers_skyscrapers.webp',
-      'Bridges': 'assets/explore_icons_large/bridges.webp',
-      'Arches & Gates': 'assets/explore_icons_large/gates.webp',
-      'Christian': 'assets/explore_icons_large/christian.webp',
-      'Islamic': 'assets/explore_icons_large/islamic.webp',
-      'Buddhist': 'assets/explore_icons_large/buddhist.webp',
-      'Hindu': 'assets/explore_icons_large/hindu.webp',
-      'Other Religions': 'assets/explore_icons_large/other_religion.webp',
-      'Tombs & Cemeteries': 'assets/explore_icons_large/tombs.webp',
-      'Museums & Galleries': 'assets/explore_icons_large/museums.webp',
-      'Squares & Old Towns': 'assets/explore_icons_large/historical_squares.webp',
-      'Urban Hubs': 'assets/explore_icons_large/urban_hubs.webp',
-      'Universities': 'assets/explore_icons_large/universities.webp',
-      'Markets': 'assets/explore_icons_large/markets.webp',
-      'Statues': 'assets/explore_icons_large/statues.webp',
-      'Parks & Gardens': 'assets/explore_icons_large/parks.webp',
-      'Harbors & Waterfronts': 'assets/explore_icons_large/harbors.webp',
+      'Seas': 'assets/explore_art/seas.webp',
+      'Beaches': 'assets/explore_art/beaches.webp',
+      'Rivers': 'assets/explore_art/rivers.webp',
+      'Lakes': 'assets/explore_art/lakes.webp',
+      'Waterfalls': 'assets/explore_art/falls.webp',
+      'Islands': 'assets/explore_art/islands.webp',
+      'Mountains': 'assets/explore_art/mountains.webp',
+      'Deserts': 'assets/explore_art/deserts.webp',
+      'Volcanic & Lava': 'assets/explore_art/volcanoes.webp',
+      'Canyons & Cliffs': 'assets/explore_art/canyons.webp',
+      'Caves & Underground': 'assets/explore_art/caves.webp',
+      'Geothermal': 'assets/explore_art/geothermal.webp',
+      'Glaciers': 'assets/explore_art/glaciers.webp',
+      'Forests & Jungles': 'assets/explore_art/forests.webp',
+      'Unique Landscapes': 'assets/explore_art/unique_landscapes.webp',
+      'Ancient & Medieval': 'assets/explore_art/ancient_ruins.webp',
+      'Modern History': 'assets/explore_art/historical_sites.webp',
+      'Archaeological Sites': 'assets/explore_art/archaeological_sites.webp',
+      'Traditional Villages': 'assets/explore_art/traditional_villages.webp',
+      'Castles & Forts': 'assets/explore_art/castles.webp',
+      'Palaces': 'assets/explore_art/palaces.webp',
+      'Modern Architecture': 'assets/explore_art/modern_architecture.webp',
+      'Towers': 'assets/explore_art/towers_skyscrapers.webp',
+      'Bridges': 'assets/explore_art/bridges.webp',
+      'Arches & Gates': 'assets/explore_art/gates.webp',
+      'Christian': 'assets/explore_art/christian.webp',
+      'Islamic': 'assets/explore_art/islamic.webp',
+      'Buddhist': 'assets/explore_art/buddhist.webp',
+      'Hindu': 'assets/explore_art/hindu.webp',
+      'Other Religions': 'assets/explore_art/other_religion.webp',
+      'Tombs & Cemeteries': 'assets/explore_art/tombs.webp',
+      'Museums & Galleries': 'assets/explore_art/museums.webp',
+      'Squares & Old Towns': 'assets/explore_art/historical_squares.webp',
+      'Urban Hubs': 'assets/explore_art/urban_hubs.webp',
+      'Universities': 'assets/explore_art/universities.webp',
+      'Markets': 'assets/explore_art/markets.webp',
+      'Statues': 'assets/explore_art/statues.webp',
+      'Parks & Gardens': 'assets/explore_art/parks.webp',
+      'Harbors & Waterfronts': 'assets/explore_art/harbors.webp',
 
       // Activities Menu에서 넘어오는 타이틀 추가
-      'Painting & Artworks': 'assets/explore_icons_large/paintings.webp',
-      'Libraries & Bookstores': 'assets/explore_icons_large/library.webp',
-      'Filming Locations': 'assets/explore_icons_large/filming_locations.webp',
-      'Theaters': 'assets/explore_icons_large/theaters.webp',
-      'Theaters & Performing Arts': 'assets/explore_icons_large/theaters.webp',
-      'National Dishes': 'assets/explore_icons_large/food.webp',
-      'Restaurants': 'assets/explore_icons_large/restaurants.webp',
-      'Breweries': 'assets/explore_icons_large/brewery.webp',
-      'Breweries & Wineries': 'assets/explore_icons_large/brewery.webp',
-      'Starbucks Reserve': 'assets/explore_icons_large/starbucks.webp',
-      'Fast Food': 'assets/explore_icons_large/fast_food.webp',
-      'Festivals & Events': 'assets/explore_icons_large/festival.webp',
-      'Amusement Parks': 'assets/explore_icons_large/amusement_parks.webp',
-      'Football Stadiums': 'assets/explore_icons_large/football_stadiums.webp',
-      'Zoos': 'assets/explore_icons_large/zoo.webp',
-      'Aquariums': 'assets/explore_icons_large/aquarium.webp',
-      'Cruise Tours': 'assets/explore_icons_large/cruise_tours.webp',
-      'Cable Cars': 'assets/explore_icons_large/cable_car.webp',
+      'Painting & Artworks': 'assets/explore_art/paintings.webp',
+      'Libraries & Bookstores': 'assets/explore_art/library.webp',
+      'Filming Locations': 'assets/explore_art/filming_locations.webp',
+      'Theaters': 'assets/explore_art/theaters.webp',
+      'Theaters & Performing Arts': 'assets/explore_art/theaters.webp',
+      'National Dishes': 'assets/explore_art/food.webp',
+      'Restaurants': 'assets/explore_art/restaurants.webp',
+      'Breweries': 'assets/explore_art/brewery.webp',
+      'Breweries & Wineries': 'assets/explore_art/brewery.webp',
+      'Starbucks Reserve': 'assets/explore_art/starbucks.webp',
+      'Fast Food': 'assets/explore_art/fast_food.webp',
+      'Festivals & Events': 'assets/explore_art/festival.webp',
+      'Amusement Parks': 'assets/explore_art/amusement_parks.webp',
+      'Football Stadiums': 'assets/explore_art/football_stadiums.webp',
+      'Zoos': 'assets/explore_art/zoo.webp',
+      'Aquariums': 'assets/explore_art/aquarium.webp',
+      'Cruise Tours': 'assets/explore_art/cruise_tours.webp',
+      'Cable Cars': 'assets/explore_art/cable_car.webp',
     };
     return map[widget.title];
   }
+
+  /// The dark ground colour of each illustration, used behind its header.
+  static const _headerColors = <String, Color>{
+    'assets/explore_art/amusement_parks.webp': Color(0xFF1C4B34),
+    'assets/explore_art/ancient_ruins.webp': Color(0xFF303A22),
+    'assets/explore_art/aquarium.webp': Color(0xFF05131E),
+    'assets/explore_art/archaeological_sites.webp': Color(0xFF6E4A1B),
+    'assets/explore_art/beaches.webp': Color(0xFF9C7442),
+    'assets/explore_art/brewery.webp': Color(0xFF190B09),
+    'assets/explore_art/bridges.webp': Color(0xFF1F4B5E),
+    'assets/explore_art/buddhist.webp': Color(0xFF4B3425),
+    'assets/explore_art/cable_car.webp': Color(0xFF285B65),
+    'assets/explore_art/canyons.webp': Color(0xFF4A1D0F),
+    'assets/explore_art/castles.webp': Color(0xFF44200F),
+    'assets/explore_art/caves.webp': Color(0xFF0F3B45),
+    'assets/explore_art/christian.webp': Color(0xFF4D4337),
+    'assets/explore_art/cruise_tours.webp': Color(0xFF10183A),
+    'assets/explore_art/deserts.webp': Color(0xFF311309),
+    'assets/explore_art/falls.webp': Color(0xFF24382D),
+    'assets/explore_art/fast_food.webp': Color(0xFF3E120A),
+    'assets/explore_art/festival.webp': Color(0xFF131033),
+    'assets/explore_art/filming_locations.webp': Color(0xFF24122D),
+    'assets/explore_art/food.webp': Color(0xFF11291F),
+    'assets/explore_art/football_stadiums.webp': Color(0xFF0F401D),
+    'assets/explore_art/forests.webp': Color(0xFF0B1E15),
+    'assets/explore_art/gates.webp': Color(0xFF4B3418),
+    'assets/explore_art/geothermal.webp': Color(0xFF245240),
+    'assets/explore_art/glaciers.webp': Color(0xFF2A4265),
+    'assets/explore_art/harbors.webp': Color(0xFF63395C),
+    'assets/explore_art/hindu.webp': Color(0xFF2E5561),
+    'assets/explore_art/historical_sites.webp': Color(0xFF3E3E3E),
+    'assets/explore_art/historical_squares.webp': Color(0xFF4E4A46),
+    'assets/explore_art/islamic.webp': Color(0xFF2B1C13),
+    'assets/explore_art/islands.webp': Color(0xFF132E1E),
+    'assets/explore_art/lakes.webp': Color(0xFF24461A),
+    'assets/explore_art/library.webp': Color(0xFF160C04),
+    'assets/explore_art/markets.webp': Color(0xFF2B1E1C),
+    'assets/explore_art/modern_architecture.webp': Color(0xFF154C69),
+    'assets/explore_art/mountains.webp': Color(0xFF3B404C),
+    'assets/explore_art/museums.webp': Color(0xFF14444F),
+    'assets/explore_art/other_religion.webp': Color(0xFF4F4438),
+    'assets/explore_art/paintings.webp': Color(0xFF1C070E),
+    'assets/explore_art/palaces.webp': Color(0xFF565149),
+    'assets/explore_art/parks.webp': Color(0xFFC9B79B),
+    'assets/explore_art/restaurants.webp': Color(0xFF1A1327),
+    'assets/explore_art/rivers.webp': Color(0xFF3F6F78),
+    'assets/explore_art/seas.webp': Color(0xFF3B2858),
+    'assets/explore_art/starbucks.webp': Color(0xFF5A351F),
+    'assets/explore_art/statues.webp': Color(0xFF34566A),
+    'assets/explore_art/theaters.webp': Color(0xFF2A0508),
+    'assets/explore_art/tombs.webp': Color(0xFF5A3A0E),
+    'assets/explore_art/towers_skyscrapers.webp': Color(0xFF1C1425),
+    'assets/explore_art/traditional_villages.webp': Color(0xFF23372C),
+    'assets/explore_art/unique_landscapes.webp': Color(0xFF102F5E),
+    'assets/explore_art/universities.webp': Color(0xFF2E3A2A),
+    'assets/explore_art/urban_hubs.webp': Color(0xFF17181F),
+    'assets/explore_art/volcanoes.webp': Color(0xFF0D0A10),
+    'assets/explore_art/zoo.webp': Color(0xFF1F4B2C),
+  };
 
   double _getMetricValue(Landmark item) {
     if (_isItemCategory(item, 'Mountain') || item.attributes.contains('Falls') || item.attributes.contains('Waterfall')) {
@@ -262,18 +245,6 @@ class _LandmarksListScreenState extends State<LandmarksListScreen> {
       return (item.numberOfLocations ?? 0).toDouble();
     }
     return 0.0;
-  }
-
-  String _getMetricText(Landmark item) {
-    final fmt = NumberFormat('#,###');
-    if (_isItemCategory(item, 'Mountain') || item.attributes.contains('Falls') || item.attributes.contains('Waterfall')) {
-      if (item.height != null) return '${fmt.format(item.height)} m';
-    } else if (_isItemCategory(item, 'River')) {
-      if (item.length != null) return '${item.length} km';
-    } else if (_isItemCategory(item, 'Lake')) {
-      if (item.area != null) return '${fmt.format(item.area)} km²';
-    }
-    return '';
   }
 
   String _getContinent(Landmark landmark, CountryProvider cp) {
@@ -363,27 +334,6 @@ class _LandmarksListScreenState extends State<LandmarksListScreen> {
     return groupedMap;
   }
 
-  String? _getDisplayIsoA2(Landmark site, CountryProvider countryProvider) {
-    if (site.city.contains('Macao') || site.countriesIsoA3.contains('MAC')) return 'MO';
-    if (site.city.contains('Hong Kong') || site.countriesIsoA3.contains('HKG')) return 'HK';
-    if (site.countriesIsoA3.contains('GRL')) return 'GL';
-    if (site.countriesIsoA3.contains('PYF')) return 'PF';
-    if (site.countriesIsoA3.contains('PRI')) return 'BM';
-    if (site.countriesIsoA3.contains('BMU')) return 'BM';
-    if (site.countriesIsoA3.contains('GIB')) return 'GI';
-    if (site.countriesIsoA3.contains('PCN')) return 'PN';
-
-    if (site.countriesIsoA3.length == 1) {
-      try {
-        final c = countryProvider.allCountries.firstWhereOrNull((c) => c.isoA3 == site.countriesIsoA3.first);
-        return c?.isoA2;
-      } catch (e) {
-        return null;
-      }
-    }
-    return null;
-  }
-
   void _navigateToMap(BuildContext context, List<Landmark> items) {
     Navigator.push(
       context,
@@ -398,610 +348,124 @@ class _LandmarksListScreenState extends State<LandmarksListScreen> {
     );
   }
 
-  void _showLandmarkDetailsModal(BuildContext context, Landmark landmark, Color fallbackThemeColor) {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (BuildContext sheetContext) {
-        final provider = sheetContext.watch<LandmarksProvider>();
-        final countryProvider = sheetContext.read<CountryProvider>();
-
-        final freshLandmark = provider.allLandmarks.firstWhere((l) => l.name == landmark.name);
-        final isVisited = provider.visitedLandmarks.contains(freshLandmark.name);
-        final isWishlisted = provider.wishlistedLandmarks.contains(freshLandmark.name);
-        final countryNames = provider.getCountryNames(freshLandmark.countriesIsoA3);
-
-        final visitedSubCount = provider.getVisitedSubLocationCount(freshLandmark.name);
-        final totalSubCount = freshLandmark.locations?.length ?? 0;
-
-        String locationDisplay = countryNames;
-        if (_isItemNatural(freshLandmark)) {
-          locationDisplay = countryNames;
-        }
-        else if (freshLandmark.city != 'Unknown' && freshLandmark.city != 'Unknown City') {
-          locationDisplay = '$countryNames, ${freshLandmark.city}';
-        }
-
-        if (_isItemCategory(freshLandmark, 'Filming Location') && freshLandmark.location != null) {
-          locationDisplay += ' (${freshLandmark.location})';
-        }
-
-        Color? landmarkThemeColor;
-        if (freshLandmark.countriesIsoA3.length == 1) {
-          try {
-            final country = countryProvider.allCountries.firstWhere(
-                  (c) => c.isoA3 == freshLandmark.countriesIsoA3.first,
-            );
-            landmarkThemeColor = country.themeColor;
-          } catch (e) {
-            landmarkThemeColor = null;
-          }
-        }
-
-        final themeColor = landmarkThemeColor ?? fallbackThemeColor;
-        const headerTextColor = Colors.white;
-
-        Widget? customHeaderWidget;
-
-        if ((_isItemCategory(freshLandmark, 'Brewery') && freshLandmark.brand != null) ||
-            (_isItemCategory(freshLandmark, 'Football Stadium') && freshLandmark.team != null)) {
-
-          final text = _isItemCategory(freshLandmark, 'Football Stadium')
-              ? freshLandmark.team!
-              : freshLandmark.brand!;
-
-          final openedText = (_isItemCategory(freshLandmark, 'Football Stadium') && freshLandmark.opened != null)
-              ? "Opened ${freshLandmark.opened}"
-              : null;
-
-          customHeaderWidget = Padding(
-            padding: const EdgeInsets.only(top: 10, bottom: 2),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Flexible(
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                    decoration: BoxDecoration(
-                      color: Colors.white.withOpacity(0.18),
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(color: headerTextColor.withOpacity(0.4), width: 1),
-                    ),
-                    child: Text(
-                      tr(text),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w700,
-                        color: headerTextColor,
-                      ),
+  Widget _buildHeader(BuildContext context, String? imagePath, Color color, double percentage,
+      int visitedCount, int totalCount, List<Landmark> items) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(20, 24, 20, 20),
+      decoration: BoxDecoration(
+        color: color,
+        borderRadius: const BorderRadius.vertical(bottom: Radius.circular(28)),
+      ),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              if (imagePath != null) ...[
+                Container(
+                  width: 112,
+                  height: 112,
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(22),
+                  ),
+                  padding: const EdgeInsets.all(3),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(19),
+                    child: Image.asset(
+                      imagePath,
+                      fit: BoxFit.cover,
+                      errorBuilder: (context, error, stackTrace) => const SizedBox.shrink(),
                     ),
                   ),
                 ),
-                if (openedText != null)
-                  Padding(
-                    padding: const EdgeInsets.only(left: 8),
-                    child: Text(
-                      tr(openedText),
-                      maxLines: 1,
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: headerTextColor.withOpacity(0.9),
-                      ),
-                    ),
-                  ),
+                const SizedBox(width: 16),
               ],
-            ),
-          );
-        }
-        else if (_isItemCategory(freshLandmark, 'Filming Location')) {
-          List<String> subInfos = [];
-          if (freshLandmark.director != null) subInfos.add('Directed by ${freshLandmark.director}');
-          if (freshLandmark.releaseDate != null) subInfos.add(freshLandmark.releaseDate!);
-
-          if (subInfos.isNotEmpty) {
-            customHeaderWidget = Padding(
-              padding: const EdgeInsets.only(top: 10, bottom: 2),
-              child: Text(
-                tr(subInfos.join(' • ')),
-                style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: headerTextColor.withOpacity(0.9),
-                    fontStyle: FontStyle.italic
+              Expanded(
+                child: Text(
+                  tr(widget.title),
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 27,
+                    fontWeight: FontWeight.w900,
+                    color: Colors.white,
+                    letterSpacing: -0.6,
+                    height: 1.15,
+                  ),
                 ),
               ),
-            );
-          }
-        }
-        else if (_isItemCategory(freshLandmark, 'Festival') && freshLandmark.month != null) {
-          customHeaderWidget = Padding(
-            padding: const EdgeInsets.only(top: 10, bottom: 2),
-            child: Text(
-              tr(freshLandmark.month!),
-              style: TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.w700,
-                color: headerTextColor.withOpacity(0.95),
-              ),
-            ),
-          );
-        }
-        else if (_isItemCategory(freshLandmark, 'Fast Food')) {
-          String text = "";
-          if (freshLandmark.type != null) text += tr(freshLandmark.type!);
-          if (freshLandmark.numberOfLocations != null) {
-            String locText = tr("${NumberFormat('#,###').format(freshLandmark.numberOfLocations)} locations");
-            if (text.isNotEmpty) {
-              text += " • $locText";
-            } else {
-              text = locText;
-            }
-          }
-          if (text.isNotEmpty) {
-            customHeaderWidget = Padding(
-              padding: const EdgeInsets.only(top: 10, bottom: 2),
-              child: Text(
-                tr(text),
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: headerTextColor.withOpacity(0.95),
-                ),
-              ),
-            );
-          }
-        }
-        else if (freshLandmark.type != null && freshLandmark.type!.isNotEmpty) {
-          customHeaderWidget = Padding(
-            padding: const EdgeInsets.only(top: 10, bottom: 2),
-            child: Text(
-              tr(freshLandmark.type!),
-              style: TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w600,
-                color: headerTextColor.withOpacity(0.95),
-              ),
-            ),
-          );
-        }
-
-        String metricLabel = _getMetricText(freshLandmark);
-
-        String? modalFlagIso = _getDisplayIsoA2(freshLandmark, countryProvider);
-        List<String> displayIsos = [];
-
-        // Sort countries to ensure China (CHN) comes first visually
-        final List<String> sortedIsoA3 = List.from(freshLandmark.countriesIsoA3)
-          ..sort((a, b) => a == 'CHN' ? -1 : (b == 'CHN' ? 1 : 0));
-
-        if (modalFlagIso == null || sortedIsoA3.length > 1) {
-          for (var isoA3 in sortedIsoA3) {
-            final c = countryProvider.allCountries.firstWhereOrNull((c) => c.isoA3 == isoA3);
-            if (c != null) displayIsos.add(c.isoA2);
-          }
-        } else {
-          displayIsos = [modalFlagIso];
-        }
-
-        String displayTitle = freshLandmark.name;
-        if (_isItemCategory(freshLandmark, 'Cafe') && freshLandmark.opened != null) {
-          displayTitle += ' (${freshLandmark.opened})';
-        }
-
-        return Container(
-          decoration: const BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+            ],
           ),
-          child: FractionallySizedBox(
-            heightFactor: 0.85,
-            child: Column(
-              children: [
-                ClipRRect(
-                  borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-                  child: Stack(
+          const SizedBox(height: 16),
+          _buildProgressCard(context, color, percentage, visitedCount, totalCount, items),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildProgressCard(BuildContext context, Color color, double percentage, int visitedCount,
+      int totalCount, List<Landmark> items) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18)),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  tr('$visitedCount / $totalCount visited'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: Color(0xFF111827)),
+                ),
+              ),
+              Text(
+                '${(percentage * 100).toStringAsFixed(0)}%',
+                style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: color),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(6),
+            child: LinearProgressIndicator(
+              value: percentage,
+              minHeight: 8,
+              backgroundColor: color.withOpacity(0.14),
+              valueColor: AlwaysStoppedAnimation<Color>(color),
+            ),
+          ),
+          if (!_isFoodCategory) ...[
+            const SizedBox(height: 12),
+            Material(
+              color: color.withOpacity(0.09),
+              borderRadius: BorderRadius.circular(12),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: () => _navigateToMap(context, items),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      // Base theme color gradient
-                      Positioned.fill(
-                        child: Container(
-                          decoration: BoxDecoration(
-                            gradient: LinearGradient(
-                              begin: Alignment.topLeft,
-                              end: Alignment.bottomRight,
-                              colors: [
-                                themeColor,
-                                themeColor.withOpacity(0.9),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                      // Dark gradient overlay
-                      Positioned.fill(
-                        child: Container(
-                          decoration: BoxDecoration(
-                            gradient: LinearGradient(
-                              begin: Alignment.topCenter,
-                              end: Alignment.bottomCenter,
-                              colors: [
-                                Colors.black.withOpacity(0.3),
-                                Colors.black.withOpacity(0.8),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                      // Content
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 14, 16, 18),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                TextButton(
-                                  onPressed: () => Navigator.pop(sheetContext),
-                                  style: TextButton.styleFrom(
-                                    backgroundColor: Colors.white.withOpacity(0.18),
-                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-                                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                                  ),
-                                  child:  Text(tr('Cancel'),
-                                      style: TextStyle(color: headerTextColor, fontWeight: FontWeight.w600, fontSize: 13)),
-                                ),
-                                MyMatchBadge.landmark(landmark: freshLandmark, onDark: true),
-                                ElevatedButton(
-                                  onPressed: () => Navigator.pop(sheetContext),
-                                  style: ElevatedButton.styleFrom(
-                                    backgroundColor: headerTextColor,
-                                    foregroundColor: themeColor,
-                                    elevation: 0,
-                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-                                    padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
-                                  ),
-                                  child:  Text(tr('Done'), style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 16),
-                            Text(
-                              tr(displayTitle),
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w800,
-                                fontSize: 26,
-                                color: headerTextColor,
-                                letterSpacing: -0.5,
-                                height: 1.15,
-                                shadows: [Shadow(color: Colors.black26, blurRadius: 6, offset: Offset(0, 1))],
-                              ),
-                            ),
-                            
-                            if (metricLabel.isNotEmpty)
-                              Padding(
-                                padding: const EdgeInsets.only(top: 6.0),
-                                child: Text(
-                                  tr(metricLabel),
-                                  style: TextStyle(
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.w700,
-                                    color: headerTextColor.withOpacity(0.95),
-                                  ),
-                                ),
-                              ),
-
-                            if (customHeaderWidget != null) customHeaderWidget,
-
-                            const SizedBox(height: 10),
-                            Row(
-                              children: [
-                                Flexible(
-                                  child: Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                                  decoration: BoxDecoration(
-                                    color: Colors.white.withOpacity(0.18),
-                                    borderRadius: BorderRadius.circular(20),
-                                  ),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Icon(Icons.location_on, size: 13, color: headerTextColor.withOpacity(0.9)),
-                                      const SizedBox(width: 4),
-                                      Flexible(
-                                        child: Text(
-                                          tr(locationDisplay),
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: TextStyle(
-                                            fontSize: 12.5,
-                                            fontWeight: FontWeight.w600,
-                                            color: headerTextColor.withOpacity(0.95),
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                ),
-                                if (isVisited || visitedSubCount > 0) ...[
-                                  const SizedBox(width: 8),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                                    decoration: BoxDecoration(
-                                      color: Colors.white,
-                                      borderRadius: BorderRadius.circular(20),
-                                    ),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Icon(Icons.check_circle, size: 13, color: themeColor),
-                                        const SizedBox(width: 4),
-                                        Text(tr('Visited'),
-                                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: themeColor)),
-                                      ],
-                                    ),
-                                  ),
-                                ],
-                              ],
-                            ),
-                            const SizedBox(height: 12),
-
-                            SingleChildScrollView(
-                              scrollDirection: Axis.horizontal,
-                              child: Row(
-                                children: displayIsos.map((isoA2) => Padding(
-                                  padding: const EdgeInsets.only(right: 10.0),
-                                  child: Container(
-                                    height: 22,
-                                    width: 30,
-                                    decoration: BoxDecoration(
-                                      border: Border.all(color: headerTextColor.withOpacity(0.4), width: 1),
-                                      borderRadius: BorderRadius.circular(5),
-                                    ),
-                                    child: ClipRRect(
-                                      borderRadius: BorderRadius.circular(5),
-                                      child: CountryFlag.fromCountryCode(isoA2),
-                                    ),
-                                  ),
-                                )).toList(),
-                              ),
-                            ),
-
-                            if (totalSubCount > 1)
-                              Padding(
-                                padding: const EdgeInsets.only(top: 10.0),
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                                  decoration: BoxDecoration(
-                                    color: Colors.white.withOpacity(0.18),
-                                    borderRadius: BorderRadius.circular(20),
-                                  ),
-                                  child: Text(
-                                    tr("$visitedSubCount / $totalSubCount visited"),
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w700,
-                                      color: headerTextColor.withOpacity(0.95),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                          ],
+                      Icon(Icons.map_rounded, color: color, size: 18),
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: Text(
+                          tr('View Map'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(color: color, fontSize: 14, fontWeight: FontWeight.w700),
                         ),
                       ),
                     ],
                   ),
                 ),
-                Expanded(
-                  child: SingleChildScrollView(
-                    child: Padding(
-                      padding: const EdgeInsets.all(16.0),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          _buildLandmarkHeroImage(freshLandmark),
-                          if (_isItemCategory(freshLandmark, 'Painting') || _isItemCategory(freshLandmark, 'Artwork')) ...[
-                            if (freshLandmark.artist != null) Text(tr(freshLandmark.artist!), style: Theme.of(sheetContext).textTheme.displaySmall?.copyWith(fontWeight: FontWeight.bold, fontSize: 32)),
-                            if (freshLandmark.created != null) Padding(padding: const EdgeInsets.only(top: 4), child: Text(tr(freshLandmark.created!), style: Theme.of(sheetContext).textTheme.headlineSmall?.copyWith(color: Colors.black54, fontStyle: FontStyle.italic))),
-                            if (freshLandmark.museum != null) Padding(padding: const EdgeInsets.only(top: 8), child: Row(children: [Icon(Icons.museum_outlined, color: themeColor, size: 20), const SizedBox(width: 8), Flexible(child: Text(tr(freshLandmark.museum!), style: Theme.of(sheetContext).textTheme.titleMedium))])),
-                            const Padding(padding: EdgeInsets.symmetric(vertical: 16), child: Divider(thickness: 1)),
-                          ],
-
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Row(mainAxisSize: MainAxisSize.min, children: [ Text(tr('Wishlist:')), IconButton(visualDensity: VisualDensity.compact, icon: Icon(isWishlisted ? Icons.favorite : Icons.favorite_border, color: isWishlisted ? Colors.red : Colors.grey), onPressed: () => provider.toggleWishlistStatus(freshLandmark.name))]),
-                              Flexible(child: Row(mainAxisSize: MainAxisSize.min, children: [ Flexible(child: Text(tr('My Rating:'), maxLines: 1, overflow: TextOverflow.ellipsis)), const SizedBox(width: 8), RatingBar.builder(initialRating: freshLandmark.rating ?? 0.0, minRating: 0, direction: Axis.horizontal, allowHalfRating: true, itemCount: 5, itemSize: 28.0, itemBuilder: (context, _) => const Icon(Icons.star, color: Colors.amber), onRatingUpdate: (rating) => provider.updateLandmarkRating(freshLandmark.name, rating))])),
-                            ],
-                          ),
-                          const Divider(height: 20),
-
-                          if (totalSubCount > 1) ...[
-                            Text(tr("Components / Locations"),
-                                style: Theme.of(sheetContext)
-                                    .textTheme
-                                    .titleMedium
-                                    ?.copyWith(fontWeight: FontWeight.bold)),
-                            const SizedBox(height: 4),
-                            Container(
-                              decoration: BoxDecoration(
-                                border: Border.all(color: Colors.grey.shade300),
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: Column(
-                                children: freshLandmark.locations!.map((loc) {
-                                  final isLocVisited = provider.isSubLocationVisited(freshLandmark.name, loc.name);
-                                  return CheckboxListTile(
-                                    title: Text(loc.name, style: const TextStyle(fontSize: 14)),
-                                    value: isLocVisited,
-                                    activeColor: themeColor,
-                                    dense: true,
-                                    controlAffinity: ListTileControlAffinity.leading,
-                                    onChanged: (val) {
-                                      provider.toggleSubLocation(freshLandmark.name, loc.name);
-                                    },
-                                  );
-                                }).toList(),
-                              ),
-                            ),
-                            const Divider(height: 24),
-                          ],
-
-                          Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [Flexible(child: Text(tr('History (${freshLandmark.visitDates.length} entries)'), maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(sheetContext).textTheme.titleSmall)), OutlinedButton.icon(icon: const Icon(Icons.add), label:  Text(tr('Add Visit')), onPressed: () => provider.addVisitDate(freshLandmark.name))]),
-                          const SizedBox(height: 8),
-                          if (freshLandmark.visitDates.isNotEmpty) ...freshLandmark.visitDates.asMap().entries.map((entry) => LandmarkVisitEditorCard(
-                            key: ValueKey('${freshLandmark.name}_${entry.key}'),
-                            landmarkName: freshLandmark.name,
-                            visitDate: entry.value,
-                            index: entry.key,
-                            onDelete: () => provider.removeVisitDate(freshLandmark.name, entry.key),
-                            availableLocations: freshLandmark.locations,
-                          )) else  Center(child: Text(tr('No visits recorded.'))),
-                          const Divider(height: 24),
-
-                          if (_isItemCategory(freshLandmark, 'Food')) ...[
-                            if (freshLandmark.overview != null) _buildInfoText('Overview', freshLandmark.overview!, themeColor),
-                            if (freshLandmark.history != null) _buildInfoText('History', freshLandmark.history!, themeColor),
-                            if (freshLandmark.highlights != null) _buildInfoText('Highlights', freshLandmark.highlights!, themeColor),
-                          ]
-                          else if (_isItemCategory(freshLandmark, 'Restaurant')) ...[
-                            if (freshLandmark.history != null) _buildInfoText('History', freshLandmark.history!, themeColor),
-                            if (freshLandmark.bestDishes != null) _buildInfoText('Best Dishes', freshLandmark.bestDishes!, themeColor),
-                            if (freshLandmark.highlights != null) _buildInfoText('Highlights', freshLandmark.highlights!, themeColor),
-                          ]
-                          else if (_isItemCategory(freshLandmark, 'Festival')) ...[
-                              if (freshLandmark.history != null) _buildInfoText('History', freshLandmark.history!, themeColor),
-                              if (freshLandmark.highlights != null) _buildInfoText('Highlights', freshLandmark.highlights!, themeColor),
-                            ]
-                            else if (_isItemCategory(freshLandmark, 'Football Stadium')) ...[
-                                if (freshLandmark.highlights != null) _buildInfoText('Highlights', freshLandmark.highlights!, themeColor),
-                                if (freshLandmark.overview != null) _buildInfoText('Overview', freshLandmark.overview!, themeColor),
-                              ]
-                              else if (_isItemCategory(freshLandmark, 'Brewery')) ...[
-                                  if (freshLandmark.history != null) _buildInfoText('History', freshLandmark.history!, themeColor),
-                                  if (freshLandmark.highlights != null) _buildInfoText('Highlights', freshLandmark.highlights!, themeColor),
-                                ]
-                                else if (_isItemCategory(freshLandmark, 'Fast Food')) ...[
-                                    if (freshLandmark.highlights != null) _buildInfoText('Highlights', freshLandmark.highlights!, themeColor),
-                                  ]
-                                  else if (_isItemCategory(freshLandmark, 'Cafe')) ...[
-                                      if (freshLandmark.highlights != null) _buildInfoText('Highlights', freshLandmark.highlights!, themeColor),
-                                      if (freshLandmark.overview != null) _buildInfoText('Overview', freshLandmark.overview!, themeColor),
-                                    ]
-                                    else if (_isItemNatural(freshLandmark)) ...[
-                                        if (freshLandmark.overview != null) _buildInfoText('Overview', freshLandmark.overview!, themeColor),
-                                        if (freshLandmark.highlights != null) _buildInfoText('Highlights', freshLandmark.highlights!, themeColor),
-                                      ]
-                                      else if (_isItemCategory(freshLandmark, 'Filming Location')) ...[
-                                          if (freshLandmark.overview != null) _buildInfoText('Overview', freshLandmark.overview!, themeColor),
-                                          if (freshLandmark.highlights != null) _buildInfoText('Highlights', freshLandmark.highlights!, themeColor),
-                                        ]
-                                        else ...[
-                                            LandmarkInfoCard(overview: freshLandmark.overview, historySignificance: freshLandmark.history_significance, highlights: freshLandmark.highlights, themeColor: themeColor),
-                                          ],
-                          const SizedBox(height: 40),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ],
+              ),
             ),
-          ),
-        );
-      },
-    ).then((_) => setState(() {}));
-  }
-
-  Widget _buildInfoText(String title, String content, Color themeColor) {
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(tr(title), style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: themeColor)), const SizedBox(height: 4), Text(tr(content), style: TextStyle(color: Colors.grey[800], height: 1.4)), const SizedBox(height: 16)]);
-  }
-
-  Widget _buildHeroDashboard(BuildContext context, double percentage, int visitedCount, int totalCount, List<Landmark> items) {
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.white.withOpacity(0.15),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: Colors.white.withOpacity(0.2)),
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(20),
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
-          child: Padding(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Flexible(
-                      child: Row(
-                        children: [
-                          const Icon(Icons.emoji_events_rounded, size: 20, color: Colors.white),
-                          const SizedBox(width: 8),
-                          Flexible(child: Text(tr('Progress'), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.white))),
-                        ],
-                      ),
-                    ),
-                    Text(tr('${(percentage * 100).toStringAsFixed(0)}%'), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Colors.white)),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                Stack(
-                  children: [
-                    Container(height: 8, decoration: BoxDecoration(color: Colors.white.withOpacity(0.2), borderRadius: BorderRadius.circular(4))),
-                    FractionallySizedBox(
-                        widthFactor: percentage,
-                        child: Container(height: 8, decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(4)))
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    if (!_isFoodCategory)
-                      GestureDetector(
-                        onTap: () => _navigateToMap(context, items),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                          decoration: BoxDecoration(
-                            color: Colors.white.withOpacity(0.2),
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              const Icon(Icons.map_outlined, color: Colors.white, size: 16),
-                              const SizedBox(width: 6),
-                               Text(tr('View Map'), maxLines: 1, style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600)),
-                            ],
-                          ),
-                        ),
-                      )
-                    else
-                      const SizedBox.shrink(),
-
-                    Flexible(
-                      child: Text(
-                          tr('$visitedCount / $totalCount visited'),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(fontSize: 13, color: Colors.white.withOpacity(0.9), fontWeight: FontWeight.w500)
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ),
+          ],
+        ],
       ),
     );
   }
@@ -1034,51 +498,8 @@ class _LandmarksListScreenState extends State<LandmarksListScreen> {
             child: CustomScrollView(
               slivers: [
                 SliverToBoxAdapter(
-                  child: Stack(
-                    children: [
-                      if (imagePath != null)
-                        Positioned.fill(
-                          child: Image.asset(
-                            imagePath,
-                            fit: BoxFit.cover,
-                            errorBuilder: (context, error, stackTrace) => const SizedBox.shrink(),
-                          ),
-                        ),
-                      if (imagePath != null)
-                        Positioned.fill(
-                          child: Container(
-                            color: Colors.black.withOpacity(0.55),
-                          ),
-                        ),
-                      if (imagePath == null)
-                        Positioned.fill(
-                          child: Container(
-                            color: themeColor,
-                          ),
-                        ),
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(20, 32, 20, 32),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              tr(widget.title),
-                              style: const TextStyle(
-                                fontSize: 28,
-                                fontWeight: FontWeight.bold,
-                                color: Colors.white,
-                                letterSpacing: -0.5,
-                              ),
-                            ),
-
-                            const SizedBox(height: 24),
-
-                            _buildHeroDashboard(context, percentage, visitedCount, totalCount, allRelatedItems),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
+                  child: _buildHeader(context, imagePath, _headerColors[imagePath] ?? themeColor,
+                      percentage, visitedCount, totalCount, allRelatedItems),
                 ),
 
                 SliverToBoxAdapter(
@@ -1320,7 +741,7 @@ class _LandmarksListScreenState extends State<LandmarksListScreen> {
     final countryProvider = context.read<CountryProvider>();
     Widget leadingWidget;
 
-    String? displayIsoA2 = _getDisplayIsoA2(item, countryProvider);
+    String? displayIsoA2 = landmarkDisplayIsoA2(item, countryProvider);
 
     final List<String> sortedIsoA3 = List.from(item.countriesIsoA3)
       ..sort((a, b) => a == 'CHN' ? -1 : (b == 'CHN' ? 1 : 0));
@@ -1396,7 +817,7 @@ class _LandmarksListScreenState extends State<LandmarksListScreen> {
       leadingWidget = _buildSmallLandmarkThumb(item, isVisited || visitedSubCount > 0, themeColor);
     }
 
-    String metricText = _getMetricText(item);
+    String metricText = landmarkMetricText(item);
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
@@ -1410,7 +831,9 @@ class _LandmarksListScreenState extends State<LandmarksListScreen> {
         child: Material(
           color: Colors.transparent,
           child: InkWell(
-            onTap: () => _showLandmarkDetailsModal(context, item, themeColor),
+            onTap: () => showLandmarkDetailSheet(context, item, themeColor).then((_) {
+              if (mounted) setState(() {});
+            }),
             borderRadius: BorderRadius.circular(16),
             child: Padding(
               padding: const EdgeInsets.all(16),
@@ -1483,73 +906,3 @@ class DiagonalClipper extends CustomClipper<Path> {
   bool shouldReclip(CustomClipper<Path> oldClipper) => false;
 }
 
-/// 여러 후보 URL을 동시에 요청해서, 먼저 성공하는 것을 보여주는 위젯.
-/// 후보 파일들은 서로 배타적으로만 존재한다는 전제(iso와 m이 동시에 있지 않음).
-class _FallbackNetworkImage extends StatefulWidget {
-  final List<String> urls;
-  final WidgetBuilder placeholderBuilder;
-  final WidgetBuilder emptyBuilder;
-
-  const _FallbackNetworkImage({
-    required this.urls,
-    required this.placeholderBuilder,
-    required this.emptyBuilder,
-  });
-
-  @override
-  State<_FallbackNetworkImage> createState() => _FallbackNetworkImageState();
-}
-
-class _FallbackNetworkImageState extends State<_FallbackNetworkImage> {
-  Set<String> _failed = {};
-
-  @override
-  void didUpdateWidget(covariant _FallbackNetworkImage oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    // 랜드마크(후보 리스트)가 바뀌면 실패 기록 초기화
-    if (!listEquals(oldWidget.urls, widget.urls)) {
-      _failed = {};
-    }
-  }
-
-  void _markFailed(String url) {
-    if (!_failed.contains(url)) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) setState(() => _failed = {..._failed, url});
-      });
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    Localizations.maybeLocaleOf(context);
-    if (widget.urls.isEmpty) return widget.emptyBuilder(context);
-
-    final allFailed = widget.urls.every(_failed.contains);
-    if (allFailed) {
-      return widget.emptyBuilder(context);
-    }
-
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        // 모두 로딩/실패 상태일 때 보일 기본 배경 (스피너)
-        widget.placeholderBuilder(context),
-        // 후보들을 동시에 겹쳐서 요청 — 성공한 것만 위에 그려짐
-        for (final url in widget.urls)
-          if (!_failed.contains(url))
-            CachedNetworkImage(
-              key: ValueKey(url),
-              imageUrl: url,
-              fit: BoxFit.cover,
-              fadeInDuration: Duration.zero,
-              placeholder: (context, _) => const SizedBox.shrink(),
-              errorWidget: (context, _, __) {
-                _markFailed(url);
-                return const SizedBox.shrink();
-              },
-            ),
-      ],
-    );
-  }
-}

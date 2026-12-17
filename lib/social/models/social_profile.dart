@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:jidoapp/models/unesco_renames.dart';
 
 /// profiles/{uid} 문서 (v2). 친구에게 공개되는 요약만 담는다.
 /// 원본(users/{uid} 등)은 본인만 읽을 수 있으므로, 이 앱이 본인 데이터를 읽어서
@@ -128,8 +129,9 @@ class SocialProfile {
       landmarks: strings('landmarks'),
       landmarkWish: strings('landmarkWish'),
       landmarkInfo: places('landmarkInfo'),
-      unesco: strings('unesco'),
-      unescoInfo: places('unescoInfo'),
+      // 구버전 앱을 쓰는 친구는 옛 유산 이름을 올린다.
+      unesco: strings('unesco').map(canonicalUnescoName).toSet().toList(),
+      unescoInfo: canonicalUnescoKeys(places('unescoInfo')),
       subregionCount: (d['subregionCount'] as num?)?.toInt() ?? 0,
       airports: ((d['airports'] as Map?) ?? const {}).map(
         (k, v) => MapEntry(k.toString(), (v as num?)?.toInt() ?? 1),
@@ -555,8 +557,14 @@ class ProfileSummaryBuilder {
         u['landmark_visit_history'],
         u['landmark_ratings'],
       ),
-      unesco: _strings(u['unesco_visited_sites'])..sort(),
-      unescoInfo: _history(u['unesco_history'], u['unesco_ratings']),
+      unesco: _strings(u['unesco_visited_sites'])
+          .map(canonicalUnescoName)
+          .toSet()
+          .toList()
+        ..sort(),
+      unescoInfo: canonicalUnescoKeys(
+        _history(u['unesco_history'], u['unesco_ratings']),
+      ),
       subregionCount: _subregionCount(u['visited_subregions']),
       airports: _airports(u['airport_visit_history']),
       airportInfo: _history(u['airport_visit_history'], u['airport_ratings']),

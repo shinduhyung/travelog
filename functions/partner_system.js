@@ -8,7 +8,7 @@
 //   partnerStats 페이지가 토큰 링크로 업체 본인의 퍼널과 정산 예상액만 보여준다.
 //
 // Firestore 컬렉션 (클라이언트 접근은 firestore.rules 기본 거부, Functions의 Admin SDK만 읽고 쓴다)
-//   partners/{partnerId}   { name, token, codes: [..], appleOffers: [..], rewardPerTrial: 1, rewardPerConversion: 4,
+//   partners/{partnerId}   { name, token, codes: [..], appleOffers: [..], rewardPerTrial: 1, rewardPerConversion: 3,
 //                            minPayout: 10, currency: 'USD', countTestPurchases?: bool }
 //   play_subscription_starts/{orderId}   Play가 알려준 신규 구독 전체 (중복 방지용)
 //   partner_events/{key}   구독 1건의 현재 상태 (partner_lifecycle.js 참고)
@@ -278,5 +278,11 @@ exports.partnerStats = onRequest({ cors: false }, async (req, res) => {
     trialCanceled: !!e.trialCanceledAt,
     convertedAt: e.convertedAt?.toDate?.() ?? null,
   }));
-  res.status(200).type("html").send(renderPartnerPage({ partner, events: normalized }));
+  // 주인이 이 업체에 이미 보낸 지급 기록 (취소 표시된 것 제외). 관리자 페이지의 "Record payment"가 남긴다.
+  const payouts = (await db.collection("partner_payouts").where("partnerId", "==", partnerDoc.id).get())
+    .docs.map((d) => d.data())
+    .filter((p) => !p.voidedAt)
+    .sort((a, b) => b.paidAt.toMillis() - a.paidAt.toMillis())
+    .map((p) => ({ amount: Number(p.amount), paidAt: p.paidAt.toDate() }));
+  res.status(200).type("html").send(renderPartnerPage({ partner, events: normalized, payouts }));
 });

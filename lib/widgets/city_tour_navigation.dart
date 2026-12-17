@@ -37,7 +37,7 @@ Future<void> openCityTour(BuildContext context, String city,
   }
 }
 
-/// Prominent, top-of-sheet CTA; takes zero space when the exact city has no Tour.
+/// Compact Tour button; takes zero space when the exact city has no Tour.
 class CityTourButton extends StatelessWidget {
   final String city;
   final String? countryCode;
@@ -52,57 +52,43 @@ class CityTourButton extends StatelessWidget {
     builder: (context, snapshot) {
       final target = snapshot.data;
       if (target == null) return const SizedBox.shrink();
-      return CityViewSwitch(tourSelected: false,
-          onTour: () => openCityReport(context, target.name, fromInfo: true));
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(20, 12, 20, 4),
+        child: SizedBox(
+          width: double.infinity,
+          child: OutlinedButton.icon(
+            icon: const Icon(Icons.travel_explore_rounded, size: 18),
+            label: Text(tr('Tour')),
+            onPressed: () => openCityReport(context, target.name),
+          ),
+        ),
+      );
     },
   );
 }
 
-/// Info | Tour segmented switch shared by the city Info sheet and the Tour page.
-class CityViewSwitch extends StatelessWidget {
-  final bool tourSelected;
-  final VoidCallback? onInfo, onTour;
-  const CityViewSwitch({super.key, required this.tourSelected, this.onInfo, this.onTour});
+/// Small icon-only Tour shortcut for list rows; takes no space when there is no Tour.
+class CityTourIconButton extends StatelessWidget {
+  final String city;
+  final String? countryCode;
+  final Color color;
+  const CityTourIconButton({super.key, required this.city, this.countryCode, required this.color});
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(20, 12, 20, 4),
-    child: Container(
-      height: 40,
-      padding: const EdgeInsets.all(3),
-      decoration: BoxDecoration(color: const Color(0xFFF1F3F5),
-          borderRadius: BorderRadius.circular(20)),
-      child: Row(children: [
-        Expanded(child: _seg(Icons.info_outline_rounded, tr('Info'), !tourSelected,
-            tourSelected ? onInfo : null)),
-        Expanded(child: _seg(Icons.travel_explore_rounded, tr('Tour'), tourSelected,
-            tourSelected ? null : onTour)),
-      ]),
-    ),
+  Widget build(BuildContext context) => FutureBuilder<DiscoverPlace?>(
+    future: resolveCityTour(city, countryCode: countryCode),
+    builder: (context, snapshot) {
+      final target = snapshot.data;
+      if (target == null) return const SizedBox.shrink();
+      return IconButton(
+        icon: const Icon(Icons.travel_explore_rounded),
+        color: color,
+        padding: const EdgeInsets.all(8),
+        constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
+        iconSize: 24,
+        tooltip: tr('Tour'),
+        onPressed: () => openCityReport(context, target.name),
+      );
+    },
   );
-
-  Widget _seg(IconData icon, String label, bool selected, VoidCallback? onTap) {
-    final fg = selected ? Colors.black87 : Colors.grey.shade600;
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 180),
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: selected ? Colors.white : Colors.transparent,
-          borderRadius: BorderRadius.circular(17),
-          boxShadow: selected
-              ? [BoxShadow(color: Colors.black.withOpacity(0.08), blurRadius: 4, offset: const Offset(0, 1))]
-              : null,
-        ),
-        child: Row(mainAxisSize: MainAxisSize.min, children: [
-          Icon(icon, size: 16, color: fg),
-          const SizedBox(width: 6),
-          Flexible(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: fg))),
-        ]),
-      ),
-    );
-  }
 }

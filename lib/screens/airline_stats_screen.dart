@@ -1,271 +1,585 @@
 // lib/screens/airline_stats_screen.dart
 
-import 'dart:math' as math;
 import 'dart:convert';
-import 'package:flutter/foundation.dart';
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:jidoapp/l10n/app_localizations.dart';
-import 'package:intl/intl.dart';
-import 'package:provider/provider.dart';
-import 'package:fl_chart/fl_chart.dart';
-import 'package:jidoapp/services/statistics_repository.dart';
 import 'package:jidoapp/models/airline_model.dart';
-import 'package:jidoapp/models/country_model.dart';
 import 'package:jidoapp/providers/airline_provider.dart';
-import 'package:jidoapp/providers/country_provider.dart';
 import 'package:jidoapp/screens/airline_detail_screen.dart';
+import 'package:jidoapp/services/statistics_repository.dart';
+import 'package:jidoapp/widgets/flight_design/airport_stats_parts.dart';
+import 'package:jidoapp/widgets/flight_design/alliance_icon.dart';
+import 'package:provider/provider.dart';
+
+const _green = Color(0xFF2E7D32);
+const _darkGreen = Color(0xFF1B5E20);
+const _lowCost = Color(0xFFA5D6A7);
+const _flownTint = Color(0xFFF3FAF3);
 
 class AirlineStatsScreen extends StatelessWidget {
   const AirlineStatsScreen({super.key});
-
-  final MaterialColor themeColor = Colors.green;
 
   @override
   Widget build(BuildContext context) {
     Localizations.maybeLocaleOf(context);
     return Scaffold(
-      body: SafeArea(
-        child: Column(
-          children: [
-            Expanded(
-              child: Consumer2<AirlineProvider, CountryProvider>(
-                builder: (context, airlineProvider, countryProvider, child) {
-                  if (airlineProvider.isLoading || countryProvider.isLoading) {
-                    return Center(child: CircularProgressIndicator(color: themeColor[800]));
-                  }
+      backgroundColor: statsBackground,
+      appBar: AppBar(
+        backgroundColor: statsBackground,
+        surfaceTintColor: Colors.transparent,
+        foregroundColor: statsInk,
+        title: Text(
+          tr('Airline Statistics'),
+          style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 20),
+        ),
+      ),
+      body: Consumer<AirlineProvider>(
+        builder: (context, provider, _) {
+          if (provider.isLoading) {
+            return const Center(
+              child: CircularProgressIndicator(color: _green),
+            );
+          }
+          final airlines = provider.airlines;
+          return SingleChildScrollView(
+            key: const ValueKey('airline-stats-list'),
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 60),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _TopAirlines(airlines: airlines),
+                _MostFlown(
+                  allAirlines: airlines,
+                  allFlightLogs: provider.allFlightLogs,
+                ),
+                _Alliances(airlines: airlines),
+                const _AirlineTypeStatsCard(),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
 
-                  final allLogs = airlineProvider.allFlightLogs;
-                  final allAirlines = airlineProvider.airlines;
+/// A logo in a white box of one size, so wide and square logos line up.
+class _Logo extends StatelessWidget {
+  const _Logo(this.airline, this.code, {this.width = 76, this.height = 30});
 
-                  return SingleChildScrollView(
-                    padding: const EdgeInsets.all(16.0),
-                    child: Column(
-                      children: [
-                        FutureBuilder(
-                          future: StatisticsRepository.instance.loadLegacyString('assets/top_airlines.json'),
-                          builder: (context, snapshot) {
-                            if (snapshot.connectionState == ConnectionState.waiting) {
-                              return const SizedBox(
-                                height: 300,
-                                child: Center(child: CircularProgressIndicator()),
-                              );
-                            }
-                            if (snapshot.hasError) {
-                              return  SizedBox(
-                                height: 300,
-                                child: Center(child: Text(tr('Failed to load top airline data.'))),
-                              );
-                            }
-                            final List<dynamic> rankingData = json.decode(snapshot.data!);
-                            return _TopAirlinesRankingCard(
-                              rankingData: rankingData,
-                              allAirlines: allAirlines,
-                              themeColor: themeColor,
-                            );
-                          },
-                        ),
-                        const SizedBox(height: 24),
-                        SizedBox(
-                          height: 600,
-                          child: _AirlineRankingCard(
-                            allAirlines: allAirlines,
-                            allFlightLogs: allLogs,
-                            themeColor: themeColor,
-                          ),
-                        ),
-                        const SizedBox(height: 24),
-                        const _AirlineTypeStatsCard(),
-                        const SizedBox(height: 80),
-                      ],
+  final Airline? airline;
+  final String code;
+  final double width;
+  final double height;
+
+  @override
+  Widget build(BuildContext context) {
+    final name = Center(
+      child: Text(
+        code,
+        style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 13),
+      ),
+    );
+    return Container(
+      width: width,
+      height: height,
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(7),
+        border: Border.all(color: const Color(0xFFE6E9F0)),
+      ),
+      child: airline?.code3 == null
+          ? name
+          : Image.asset(
+              'assets/avcodes_banners/${airline!.code3}.png',
+              fit: BoxFit.contain,
+              errorBuilder: (context, error, stack) => name,
+            ),
+    );
+  }
+}
+
+Widget _check(bool flown, {double size = 22}) => Icon(
+  flown ? Icons.check_circle : Icons.radio_button_unchecked,
+  size: size,
+  color: flown ? _green : const Color(0xFFCBD3E1),
+);
+
+class _Ranked {
+  _Ranked(Map<String, dynamic> json, this.airline)
+    : rank = json['rank'] as int,
+      name = json['name'] as String,
+      code = json['code'] as String,
+      country = json['country_code'] as String;
+
+  final int rank;
+  final String name;
+  final String code;
+  final String country;
+  final Airline? airline;
+
+  bool get flown => (airline?.totalTimes ?? 0) > 0;
+}
+
+class _TopAirlines extends StatefulWidget {
+  const _TopAirlines({required this.airlines});
+
+  final List<Airline> airlines;
+
+  @override
+  State<_TopAirlines> createState() => _TopAirlinesState();
+}
+
+class _TopAirlinesState extends State<_TopAirlines> {
+  late final Future<String> _ranking = StatisticsRepository.instance
+      .loadLegacyString('assets/top_airlines.json');
+  int _filter = 0; // 0: all, 1: flown, 2: not yet
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<String>(
+    future: _ranking,
+    builder: (context, snapshot) {
+      if (snapshot.hasError) {
+        return Padding(
+          padding: const EdgeInsets.all(40),
+          child: Center(child: Text(tr('Failed to load top airline data.'))),
+        );
+      }
+      if (!snapshot.hasData) {
+        return const SizedBox(
+          height: 300,
+          child: Center(child: CircularProgressIndicator(color: _green)),
+        );
+      }
+      final byName = {for (final a in widget.airlines) a.name: a};
+      final byCode = {for (final a in widget.airlines) a.code: a};
+      final all = [
+        for (final item in json.decode(snapshot.data!) as List<dynamic>)
+          _Ranked(
+            item as Map<String, dynamic>,
+            byName[item['name']] ?? byCode[item['code']],
+          ),
+      ];
+      final flown = all.where((a) => a.flown).length;
+      final shown = switch (_filter) {
+        1 => all.where((a) => a.flown).toList(),
+        2 => all.where((a) => !a.flown).toList(),
+        _ => all,
+      };
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          StatsHeading(tr('🏆 Top 100 Airlines')),
+          WhiteCard(
+            padding: 14,
+            child: Row(
+              children: [
+                Text.rich(
+                  TextSpan(
+                    text: '$flown',
+                    style: const TextStyle(
+                      fontSize: 30,
+                      fontWeight: FontWeight.w900,
+                      color: _green,
                     ),
-                  );
-                },
+                    children: [
+                      TextSpan(
+                        text: ' / ${all.length}',
+                        style: const TextStyle(
+                          fontSize: 14,
+                          color: statsGrey,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: LinearProgressIndicator(
+                    value: all.isEmpty ? 0 : flown / all.length,
+                    minHeight: 9,
+                    borderRadius: BorderRadius.circular(5),
+                    color: _green,
+                    backgroundColor: const Color(0xFFEEF0F5),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 8),
+          StatsChoices<int>(
+            color: _green,
+            options: [(0, tr('All')), (1, tr('Flown')), (2, tr('Not yet'))],
+            selected: _filter,
+            onSelected: (value) => setState(() => _filter = value),
+          ),
+          const SizedBox(height: 8),
+          if (_filter == 0) ...[
+            for (var i = 0; i < math.min(10, shown.length); i += 2)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: IntrinsicHeight(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Expanded(child: _card(shown[i])),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: i + 1 < shown.length
+                            ? _card(shown[i + 1])
+                            : const SizedBox(),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            StatsHeading('11 – ${all.length}'),
+            _list(shown.skip(10).toList()),
+          ] else
+            _list(shown),
+        ],
+      );
+    },
+  );
+
+  Widget _card(_Ranked item) => Container(
+    key: ValueKey('rank-${item.rank}'),
+    padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
+    decoration: BoxDecoration(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(18),
+      border: Border.all(
+        color: item.flown ? _green : const Color(0xFFE6E9F0),
+        width: item.flown ? 1.8 : 1,
+      ),
+    ),
+    child: Column(
+      children: [
+        Row(
+          children: [
+            Text(
+              '${item.rank}',
+              style: const TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.w900,
+                color: statsInk,
               ),
             ),
+            const Spacer(),
+            _check(item.flown, size: 20),
           ],
+        ),
+        const SizedBox(height: 4),
+        SizedBox(
+          height: 44,
+          width: double.infinity,
+          child: Image.asset(
+            'assets/avcodes_banners/${item.airline?.code3}.png',
+            fit: BoxFit.contain,
+            errorBuilder: (context, error, stack) => Center(
+              child: Text(
+                item.code,
+                style: const TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.w900,
+                ),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          '${flagOf(item.country)} ${item.name}',
+          textAlign: TextAlign.center,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w800,
+            color: statsInk,
+          ),
+        ),
+      ],
+    ),
+  );
+
+  Widget _list(List<_Ranked> items) {
+    if (items.isEmpty) {
+      return WhiteCard(
+        padding: 24,
+        child: Center(child: Text(tr('No data to display.'))),
+      );
+    }
+    return WhiteCard(
+      padding: 0,
+      child: SizedBox(
+        height: math.min(items.length * 48.0, 336),
+        child: ListView.builder(
+          key: const ValueKey('rank-list'),
+          padding: EdgeInsets.zero,
+          itemExtent: 48,
+          itemCount: items.length,
+          itemBuilder: (context, index) {
+            final item = items[index];
+            return Container(
+              key: ValueKey('rank-${item.rank}'),
+              color: item.flown ? _flownTint : null,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: Row(
+                children: [
+                  SizedBox(
+                    width: 28,
+                    child: Text(
+                      '${item.rank}',
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w900,
+                        color: statsGrey,
+                      ),
+                    ),
+                  ),
+                  _Logo(item.airline, item.code, width: 68, height: 28),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      '${flagOf(item.country)} ${item.name}',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: statsInk,
+                      ),
+                    ),
+                  ),
+                  _check(item.flown, size: 19),
+                ],
+              ),
+            );
+          },
         ),
       ),
     );
   }
 }
 
-class _TopAirlinesRankingCard extends StatefulWidget {
-  final List<dynamic> rankingData;
-  final List<Airline> allAirlines;
-  final MaterialColor themeColor;
+class _MostFlown extends StatefulWidget {
+  const _MostFlown({required this.allAirlines, required this.allFlightLogs});
 
-  const _TopAirlinesRankingCard({
-    required this.rankingData,
-    required this.allAirlines,
-    required this.themeColor,
-  });
+  final List<Airline> allAirlines;
+  final List<FlightLog> allFlightLogs;
 
   @override
-  State<_TopAirlinesRankingCard> createState() => _TopAirlinesRankingCardState();
+  State<_MostFlown> createState() => _MostFlownState();
 }
 
-class _TopAirlinesRankingCardState extends State<_TopAirlinesRankingCard> {
-  int _displaySegment = 0;
+class _MostFlownState extends State<_MostFlown> {
+  static const _periods = ['30 Days', '365 Days', 'Year', 'All Time', 'Custom'];
+  String _period = 'All Time';
+  DateTimeRange? _range;
+  int _year = DateTime.now().year;
+  bool _low = false;
+
+  Future<void> _pickRange() async {
+    final now = DateTime.now();
+    final picked = await showDateRangePicker(
+      context: context,
+      firstDate: DateTime(2000),
+      lastDate: now,
+      initialDateRange:
+          _range ??
+          DateTimeRange(
+            start: now.subtract(const Duration(days: 365)),
+            end: now,
+          ),
+    );
+    if (picked != null) {
+      setState(() {
+        _period = 'Custom';
+        _range = picked;
+      });
+    }
+  }
+
+  bool _inPeriod(String date) {
+    if (date == 'Unknown' || date.isEmpty) return false;
+    if (_period == 'All Time') return true;
+    final parts = date.split('-');
+    final year = int.tryParse(parts[0]);
+    if (year == null) return false;
+    final day = DateTime(
+      year,
+      parts.length > 1 ? int.tryParse(parts[1]) ?? 1 : 1,
+      parts.length > 2 ? int.tryParse(parts[2]) ?? 1 : 1,
+    );
+    final now = DateTime.now();
+    return switch (_period) {
+      'Year' => year == _year,
+      '30 Days' || '365 Days' =>
+        !day.isBefore(
+              now.subtract(Duration(days: _period == '30 Days' ? 30 : 365)),
+            ) &&
+            !day.isAfter(now),
+      _ =>
+        _range == null ||
+            (!day.isBefore(_range!.start) && !day.isAfter(_range!.end)),
+    };
+  }
 
   @override
   Widget build(BuildContext context) {
-    Localizations.maybeLocaleOf(context);
-    final textTheme = Theme.of(context).textTheme;
-    final Color visitedColor = Colors.green.shade700;
-    final countryProvider = context.read<CountryProvider>();
-
-    final Set<String> flownAirlineNames = widget.allAirlines
-        .where((a) => a.totalTimes > 0)
-        .map((a) => a.name)
-        .toSet();
-
-    final List<dynamic> filteredRankingData = _displaySegment == 0
-        ? widget.rankingData
-        : widget.rankingData.where((item) => flownAirlineNames.contains(item['name'])).toList();
-
-    return Card(
-      elevation: 2,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      clipBehavior: Clip.antiAlias,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Flexible(
-                  child: Row(
-                    children: [
-                      Icon(Icons.emoji_events, color: widget.themeColor[800]),
-                      const SizedBox(width: 8),
-                      Flexible(child: Text(tr('🏆 Top 100 Airlines'), maxLines: 1, overflow: TextOverflow.ellipsis, style: textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold))),
-                    ],
+    final counts = <String, int>{};
+    for (final log in widget.allFlightLogs) {
+      final name = log.airlineName;
+      if (name == null || name == 'Unknown' || !_inPeriod(log.date)) continue;
+      counts[name] = (counts[name] ?? 0) + log.times;
+    }
+    final ranked = counts.entries.toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
+    final shown = _low ? ranked.reversed.toList() : ranked;
+    final most = ranked.isEmpty ? 1 : ranked.first.value;
+    final average = ranked.isEmpty
+        ? 0
+        : (counts.values.fold(0, (a, b) => a + b) / ranked.length).round();
+    final byName = {for (final a in widget.allAirlines) a.name: a};
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        StatsHeading(tr('Most Flown Airlines')),
+        StatsChoices<String>(
+          color: _green,
+          options: [for (final p in _periods) (p, tr(p))],
+          selected: _period,
+          onSelected: (value) => value == 'Custom'
+              ? _pickRange()
+              : setState(() => _period = value),
+        ),
+        if (_period == 'Year')
+          YearStepper(
+            year: _year,
+            onChanged: (year) => setState(() => _year = year),
+          ),
+        const SizedBox(height: 8),
+        WhiteCard(
+          child: Column(
+            children: [
+              Align(
+                alignment: Alignment.centerRight,
+                child: StatsChoices<bool>(
+                  color: _green,
+                  options: [(false, tr('High')), (true, tr('Low'))],
+                  selected: _low,
+                  onSelected: (value) => setState(() => _low = value),
+                ),
+              ),
+              if (shown.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Text(
+                    tr('No flight records available for this period.'),
+                    textAlign: TextAlign.center,
+                  ),
+                )
+              else
+                SizedBox(
+                  height: math.min(shown.length * 46.0, 322),
+                  child: ListView.builder(
+                    padding: EdgeInsets.zero,
+                    itemExtent: 46,
+                    itemCount: shown.length,
+                    itemBuilder: (context, index) => _row(
+                      context,
+                      shown[index],
+                      byName[shown[index].key],
+                      _low ? shown.length - index : index + 1,
+                      most,
+                    ),
                   ),
                 ),
-                SizedBox(
-                  height: 40,
-                  child: SegmentedButton<int>(
-                    showSelectedIcon: false,
-                    style: ButtonStyle(
-                      backgroundColor: WidgetStateProperty.resolveWith<Color>((states) {
-                        if (states.contains(WidgetState.selected)) {
-                          return widget.themeColor.shade700;
-                        }
-                        return Colors.transparent;
-                      }),
-                      foregroundColor: WidgetStateProperty.resolveWith<Color>((states) {
-                        if (states.contains(WidgetState.selected)) {
-                          return Colors.white;
-                        }
-                        return widget.themeColor.shade700;
-                      }),
-                      shape: WidgetStateProperty.all(RoundedRectangleBorder(borderRadius: BorderRadius.circular(20))),
-                      side: WidgetStateProperty.all(BorderSide(color: widget.themeColor.shade700)),
-                      padding: WidgetStateProperty.all(const EdgeInsets.symmetric(horizontal: 10)),
-                      textStyle: WidgetStateProperty.all(const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
-                    ),
-                    segments:  [
-                      ButtonSegment<int>(
-                        value: 0,
-                        label: Center(child: Text(tr('All'), maxLines: 1, overflow: TextOverflow.ellipsis)),
-                      ),
-                      ButtonSegment<int>(
-                        value: 1,
-                        label: Center(child: Text(tr('Flown'), maxLines: 1, overflow: TextOverflow.ellipsis)),
-                      ),
-                    ],
-                    selected: {_displaySegment},
-                    onSelectionChanged: (Set<int> newSelection) {
-                      setState(() {
-                        _displaySegment = newSelection.first;
-                      });
-                    },
+              Align(
+                alignment: Alignment.centerRight,
+                child: Text(
+                  tr('Average Flights: $average'),
+                  style: const TextStyle(fontSize: 11, color: statsGrey),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _row(
+    BuildContext context,
+    MapEntry<String, int> entry,
+    Airline? airline,
+    int rank,
+    int most,
+  ) {
+    final colour = int.tryParse(
+      (airline?.themeColorHex ?? '').replaceFirst('#', ''),
+      radix: 16,
+    );
+    return InkWell(
+      onTap: () => Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (context) => AirlineDetailScreen(airlineName: entry.key),
+        ),
+      ),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 26,
+            child: Text(
+              '$rank',
+              style: const TextStyle(
+                fontWeight: FontWeight.w900,
+                color: statsGrey,
+              ),
+            ),
+          ),
+          _Logo(airline, airline?.code ?? '?', width: 68, height: 28),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  entry.key,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: statsInk,
                   ),
+                ),
+                const SizedBox(height: 4),
+                LinearProgressIndicator(
+                  value: entry.value / most,
+                  minHeight: 6,
+                  borderRadius: BorderRadius.circular(4),
+                  color: colour == null ? _green : Color(0xFF000000 | colour),
+                  backgroundColor: const Color(0xFFEEF0F5),
                 ),
               ],
             ),
           ),
-          const Divider(height: 1),
           SizedBox(
-            height: 350,
-            child: filteredRankingData.isEmpty
-                ?  Center(child: Text(tr('No data to display.')))
-                : ListView.builder(
-              padding: const EdgeInsets.symmetric(horizontal: 8.0, vertical: 4.0),
-              itemCount: filteredRankingData.length,
-              itemBuilder: (context, index) {
-                final airlineItem = filteredRankingData[index];
-                final String airlineName = airlineItem['name'] as String;
-                final String airlineCode = airlineItem['code'] as String;
-                final String countryCode = (airlineItem['country_code'] as String).toUpperCase();
-                final rank = airlineItem['rank'] as int;
-
-                final isVisited = flownAirlineNames.contains(airlineName);
-
-                final country = countryProvider.allCountries.cast<Country?>().firstWhere(
-                      (c) => c?.isoA2 == countryCode,
-                  orElse: () => null,
-                );
-
-                final String displayName = country?.name ?? countryCode;
-                final String continent = country?.continent ?? 'Unknown';
-                final Color continentColor = countryProvider.continentColors[continent] ?? Colors.grey;
-
-                return Card(
-                  elevation: 0,
-                  margin: const EdgeInsets.symmetric(vertical: 4.0),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                  clipBehavior: Clip.antiAlias,
-                  child: Container(
-                    decoration: BoxDecoration(
-                      gradient: isVisited
-                          ? LinearGradient(
-                        stops: const [0.02, 0.5],
-                        colors: [visitedColor.withOpacity(0.4), Colors.transparent],
-                      )
-                          : null,
-                      color: isVisited ? null : Colors.grey.shade50,
-                    ),
-                    child: ListTile(
-                      leading: CircleAvatar(
-                        radius: 16,
-                        backgroundColor: isVisited ? visitedColor : Colors.grey.shade400,
-                        child: Text(
-                          tr(rank.toString()),
-                          style: textTheme.bodyMedium?.copyWith(
-                              fontWeight: FontWeight.bold,
-                              color: Colors.white,
-                              fontSize: rank > 99 ? 11 : 14),
-                        ),
-                      ),
-                      title: Text(airlineName,
-                          style: textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.bold),
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis),
-                      subtitle: Row(
-                        crossAxisAlignment: CrossAxisAlignment.center,
-                        children: [
-                          Text(airlineCode,
-                              style: textTheme.bodyMedium
-                                  ?.copyWith(color: Colors.grey.shade700, fontWeight: FontWeight.bold)),
-                          const SizedBox(width: 8),
-                          Icon(Icons.circle, size: 8, color: continentColor),
-                          const SizedBox(width: 4),
-                          Expanded(
-                              child: Text(
-                                tr(displayName),
-                                style: textTheme.bodyMedium
-                                    ?.copyWith(color: continentColor, fontWeight: FontWeight.bold),
-                                overflow: TextOverflow.ellipsis,
-                              )),
-                        ],
-                      ),
-                    ),
-                  ),
-                );
-              },
+            width: 38,
+            child: Text(
+              '${entry.value}',
+              textAlign: TextAlign.right,
+              style: const TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w900,
+                color: statsInk,
+              ),
             ),
           ),
         ],
@@ -274,418 +588,176 @@ class _TopAirlinesRankingCardState extends State<_TopAirlinesRankingCard> {
   }
 }
 
-class _AirlineRankingCard extends StatefulWidget {
-  final List<Airline> allAirlines;
-  final List<FlightLog> allFlightLogs;
-  final MaterialColor themeColor;
+/// The three alliances, with how many of their members have been flown.
+class _Alliances extends StatelessWidget {
+  const _Alliances({required this.airlines});
 
-  const _AirlineRankingCard({
-    required this.allAirlines,
-    required this.allFlightLogs,
-    required this.themeColor,
-  });
+  final List<Airline> airlines;
 
-  @override
-  State<_AirlineRankingCard> createState() => _AirlineRankingCardState();
-}
+  static const _all = [
+    ('SkyTeam', 'SkyTeam', 'skyteam', AllianceMark.skyTeam),
+    ('Star Alliance', 'Star Alliance', 'staralliance', AllianceMark.star),
+    ('OneWorld', 'Oneworld', 'oneworld', AllianceMark.oneworld),
+  ];
 
-class _AirlineRankingCardState extends State<_AirlineRankingCard> {
-  String _selectedPeriod = 'All Time';
-  DateTime? _customStartDate;
-  DateTime? _customEndDate;
-  int _sortOrderSegment = 0; // 0: High, 1: Low
-  final List<String> _periods = ['30 Days', '365 Days', 'Year', 'All Time', 'Custom'];
-  List<Airline> _rankedAirlines = [];
-  int _averageFlights = 0;
-  int _maxFlightsInPeriod = 1;
-  int _selectedYear = DateTime.now().year;
-
-  @override
-  void initState() {
-    super.initState();
-    _prepareList();
-  }
-
-  @override
-  void didUpdateWidget(covariant _AirlineRankingCard oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (!listEquals(widget.allAirlines, oldWidget.allAirlines) ||
-        !listEquals(widget.allFlightLogs, oldWidget.allFlightLogs)) {
-      _prepareList();
-    }
-  }
-
-  void _showCustomDateRangePicker() async {
-    final DateTime now = DateTime.now();
-    final DateTime oneYearAgo = now.subtract(const Duration(days: 365));
-    final DateTimeRange? picked = await showDateRangePicker(
-      context: context,
-      firstDate: DateTime(2000),
-      lastDate: now,
-      initialDateRange: DateTimeRange(
-        start: _customStartDate ?? oneYearAgo,
-        end: _customEndDate ?? now,
-      ),
-    );
-
-    if (picked != null) {
-      setState(() {
-        _selectedPeriod = 'Custom';
-        _customStartDate = picked.start;
-        _customEndDate = picked.end;
-        _prepareList();
-      });
-    }
-  }
-
-  void _prepareList() {
-    DateTime? startDate;
-    DateTime? endDate;
-
-    final now = DateTime.now();
-    switch (_selectedPeriod) {
-      case 'All Time':
-        break;
-      case 'Year':
-        startDate = DateTime(_selectedYear, 1, 1);
-        endDate = DateTime(_selectedYear, 12, 31, 23, 59, 59);
-        break;
-      case '365 Days':
-        startDate = now.subtract(const Duration(days: 365));
-        endDate = now;
-        break;
-      case '30 Days':
-        startDate = now.subtract(const Duration(days: 30));
-        endDate = now;
-        break;
-      case 'Custom':
-        startDate = _customStartDate;
-        endDate = _customEndDate;
-        break;
-    }
-
-    final Map<String, int> airlineFlightCounts = {};
-    int totalFlightsInPeriod = 0;
-
-    for (var log in widget.allFlightLogs) {
-      if (log.airlineName == null || log.airlineName == 'Unknown') {
-        continue;
-      }
-
-      bool isWithinRange = false;
-
-      if (_selectedPeriod == 'All Time') {
-        if (log.date != 'Unknown' && log.date.isNotEmpty) {
-          isWithinRange = true;
-        }
-      } else {
-        if (log.date != 'Unknown' && log.date.isNotEmpty) {
-          final parts = log.date.split('-');
-          if (parts.isNotEmpty && int.tryParse(parts[0]) != null) {
-            DateTime? logDate;
-            try {
-              final year = int.parse(parts[0]);
-              final month = parts.length > 1 ? int.parse(parts[1]) : 1;
-              final day = parts.length > 2 ? int.parse(parts[2]) : 1;
-              logDate = DateTime(year, month, day);
-            } catch (e) {
-              logDate = null;
-            }
-
-            if (logDate != null) {
-              isWithinRange = true;
-              if (startDate != null && logDate.isBefore(startDate)) {
-                isWithinRange = false;
-              }
-              if (endDate != null && logDate.isAfter(endDate)) {
-                isWithinRange = false;
-              }
-            }
-          }
-        }
-      }
-
-      if (isWithinRange) {
-        final airlineName = log.airlineName!;
-        airlineFlightCounts[airlineName] = (airlineFlightCounts[airlineName] ?? 0) + log.times;
-        totalFlightsInPeriod += log.times;
-      }
-    }
-
-    List<Airline> rankedAirlines = [];
-    if (airlineFlightCounts.isNotEmpty) {
-      _maxFlightsInPeriod = airlineFlightCounts.values.reduce(math.max);
-      _averageFlights = (totalFlightsInPeriod / airlineFlightCounts.length).round();
-    } else {
-      _maxFlightsInPeriod = 1;
-      _averageFlights = 0;
-    }
-
-    for (var airlineName in airlineFlightCounts.keys) {
-      final totalFlights = airlineFlightCounts[airlineName]!;
-      final airline = widget.allAirlines.firstWhere((a) => a.name == airlineName,
-          orElse: () => Airline(name: airlineName, code: 'N/A'));
-      final tempAirline = Airline(name: airline.name, code: airline.code, logs: [], rating: airline.rating);
-      tempAirline.logs = [FlightLog(flightNumber: "temp", times: totalFlights)];
-      rankedAirlines.add(tempAirline);
-    }
-
-    rankedAirlines.sort((a, b) => a.totalTimes.compareTo(b.totalTimes));
-
-    if (_sortOrderSegment == 0) {
-      rankedAirlines = rankedAirlines.reversed.toList();
-    }
-
-    if (mounted) {
-      setState(() {
-        _rankedAirlines = rankedAirlines;
-      });
-    }
-  }
+  static const _grey = ColorFilter.matrix(<double>[
+    0.21, 0.72, 0.07, 0, 0, //
+    0.21, 0.72, 0.07, 0, 0, //
+    0.21, 0.72, 0.07, 0, 0, //
+    0, 0, 0, 1, 0, //
+  ]);
 
   @override
   Widget build(BuildContext context) {
-    Localizations.maybeLocaleOf(context);
-    final textTheme = Theme.of(context).textTheme;
-    final topFlights = _maxFlightsInPeriod;
+    final byCode3 = {
+      for (final a in airlines)
+        if (allianceOf(a) != null) a.code3!: a,
+    };
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        StatsHeading(tr('Airline Alliances')),
+        for (final (key, name, id, mark) in _all)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: _card(context, key, name, id, mark, byCode3),
+          ),
+      ],
+    );
+  }
 
-    return Card(
-      elevation: 4,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+  Widget _card(
+    BuildContext context,
+    String key,
+    String name,
+    String id,
+    AllianceMark mark,
+    Map<String, Airline> byCode3,
+  ) {
+    bool isFlown(Airline? airline) => (airline?.totalTimes ?? 0) > 0;
+    final all = [
+      for (final entry in airlineAlliances.entries)
+        if (entry.value == key) (entry.key, byCode3[entry.key]),
+    ];
+    final members = [
+      ...all.where((m) => isFlown(m.$2)),
+      ...all.where((m) => !isFlown(m.$2)),
+    ];
+    final flown = all.where((m) => isFlown(m.$2)).length;
+    return Material(
+      key: ValueKey('alliance-$id'),
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(18),
       clipBehavior: Clip.antiAlias,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+      child: InkWell(
+        onTap: () => _showMembers(context, name, members),
+        child: Padding(
+          padding: const EdgeInsets.all(10),
+          child: Column(
+            children: [
+              Row(
+                children: [
+                  AllianceIcon(mark, size: 46),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      name,
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800,
+                        color: statsInk,
+                      ),
+                    ),
+                  ),
+                  Text(
+                    '$flown / ${all.length}',
+                    style: const TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w900,
+                      color: _darkGreen,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              GridView.count(
+                crossAxisCount: 4,
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                padding: EdgeInsets.zero,
+                mainAxisSpacing: 5,
+                crossAxisSpacing: 5,
+                childAspectRatio: 2.3,
+                children: [
+                  for (final (code, airline) in members)
+                    _memberLogo(code, isFlown(airline)),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _memberLogo(String code, bool flown) {
+    final logo = Image.asset(
+      'assets/avcodes_banners/$code.png',
+      fit: BoxFit.contain,
+      errorBuilder: (context, error, stack) => Center(
+        child: Text(
+          code,
+          style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w900),
+        ),
+      ),
+    );
+    return Container(
+      padding: const EdgeInsets.all(2),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(7),
+        border: Border.all(
+          color: flown ? _green : const Color(0xFFE6E9F0),
+          width: flown ? 1.8 : 1,
+        ),
+      ),
+      child: flown
+          ? logo
+          : Opacity(
+              opacity: .4,
+              child: ColorFiltered(colorFilter: _grey, child: logo),
+            ),
+    );
+  }
+
+  void _showMembers(
+    BuildContext context,
+    String name,
+    List<(String, Airline?)> members,
+  ) {
+    final sorted = [...members]
+      ..sort(
+        (a, b) => (b.$2?.totalTimes ?? 0).compareTo(a.$2?.totalTimes ?? 0),
+      );
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) => ListView(
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-            child: Row(
-              children: [
-                Icon(Icons.flight_takeoff, color: widget.themeColor[800]),
-                const SizedBox(width: 8),
-                Flexible(child: Text(tr('Most Flown Airlines'), maxLines: 1, overflow: TextOverflow.ellipsis, style: textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold))),
-              ],
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+            child: Text(
+              name,
+              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900),
             ),
           ),
-          Container(
-            color: widget.themeColor.withOpacity(0.05),
-            padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
-            child: Column(
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: DropdownButtonFormField<String>(
-                        value: _selectedPeriod,
-                        decoration: InputDecoration(
-                          contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(20)),
-                          enabledBorder: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(20),
-                            borderSide: BorderSide(color: widget.themeColor[800]!),
-                          ),
-                          focusedBorder: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(20),
-                            borderSide: BorderSide(color: widget.themeColor[800]!, width: 2),
-                          ),
-                        ),
-                        isExpanded: true,
-                        items: _periods.map((String value) {
-                          return DropdownMenuItem<String>(
-                            value: value,
-                            child: Text(
-                              tr(value),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(color: widget.themeColor[800], fontWeight: FontWeight.bold),
-                            ),
-                          );
-                        }).toList(),
-                        onChanged: (String? newValue) {
-                          if (newValue == 'Custom') {
-                            _showCustomDateRangePicker();
-                          } else {
-                            setState(() {
-                              _selectedPeriod = newValue!;
-                              _prepareList();
-                            });
-                          }
-                        },
-                        style: const TextStyle(fontSize: 14),
-                      ),
-                    ),
-                    const SizedBox(width: 16),
-                    Expanded(
-                      child: SegmentedButton<int>(
-                        showSelectedIcon: false,
-                        segments:  [
-                          ButtonSegment<int>(value: 0, label: Text(tr('High'), maxLines: 1, overflow: TextOverflow.ellipsis)),
-                          ButtonSegment<int>(value: 1, label: Text(tr('Low'), maxLines: 1, overflow: TextOverflow.ellipsis)),
-                        ],
-                        selected: {_sortOrderSegment},
-                        onSelectionChanged: (Set<int> newSelection) {
-                          setState(() {
-                            _sortOrderSegment = newSelection.first;
-                            _prepareList();
-                          });
-                        },
-                        style: ButtonStyle(
-                          backgroundColor: WidgetStateProperty.resolveWith<Color>((states) {
-                            if (states.contains(WidgetState.selected)) {
-                              return widget.themeColor.shade700;
-                            }
-                            return Colors.transparent;
-                          }),
-                          foregroundColor: WidgetStateProperty.resolveWith<Color>((states) {
-                            if (states.contains(WidgetState.selected)) {
-                              return Colors.white;
-                            }
-                            return widget.themeColor.shade700;
-                          }),
-                          shape: WidgetStateProperty.all(
-                              RoundedRectangleBorder(borderRadius: BorderRadius.circular(20))),
-                          side: WidgetStateProperty.all(BorderSide(color: widget.themeColor.shade700)),
-                          padding: WidgetStateProperty.all(const EdgeInsets.symmetric(horizontal: 10)),
-                          textStyle: WidgetStateProperty.all(const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                if (_selectedPeriod == 'Year')
-                  Padding(
-                    padding: const EdgeInsets.only(top: 8.0),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        IconButton(
-                          icon: const Icon(Icons.arrow_back_ios),
-                          onPressed: () {
-                            setState(() {
-                              _selectedYear--;
-                              _prepareList();
-                            });
-                          },
-                        ),
-                        Text(
-                          tr('$_selectedYear'),
-                          style: textTheme.titleMedium?.copyWith(
-                            fontWeight: FontWeight.bold,
-                            color: widget.themeColor[800],
-                          ),
-                        ),
-                        IconButton(
-                          icon: const Icon(Icons.arrow_forward_ios),
-                          onPressed: () {
-                            setState(() {
-                              _selectedYear++;
-                              _prepareList();
-                            });
-                          },
-                        ),
-                      ],
-                    ),
-                  ),
-                if (_selectedPeriod == 'Custom' && _customStartDate != null && _customEndDate != null)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 8.0),
-                    child: Text(
-                      tr('Custom Range: ${DateFormat('yyyy-MM-dd').format(_customStartDate!)} ~ ${DateFormat('yyyy-MM-dd').format(_customEndDate!)}'),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 14, color: Colors.grey, fontStyle: FontStyle.italic),
-                    ),
-                  ),
-              ],
+          for (final (code, airline) in sorted)
+            ListTile(
+              dense: true,
+              leading: _Logo(airline, code),
+              title: Text(airline?.name ?? code),
+              trailing: _check((airline?.totalTimes ?? 0) > 0),
             ),
-          ),
-          Expanded(
-            child: _rankedAirlines.isEmpty
-                ?  Center(child: Text(tr('No flight records available for this period.')))
-                : ListView.builder(
-              padding: const EdgeInsets.all(8.0),
-              itemCount: _rankedAirlines.length,
-              itemBuilder: (context, index) {
-                final airline = _rankedAirlines[index];
-                final rank = _sortOrderSegment == 0 ? index + 1 : _rankedAirlines.length - index;
-                final useCount = airline.totalTimes;
-
-                return Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 8.0, vertical: 4.0),
-                  child: InkWell(
-                    onTap: () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (context) => AirlineDetailScreen(airlineName: airline.name),
-                        ),
-                      );
-                    },
-                    borderRadius: BorderRadius.circular(8),
-                    child: Column(
-                      children: [
-                        Row(
-                          children: [
-                            SizedBox(
-                                width: 32,
-                                child: Text(tr('#$rank'),
-                                    style: textTheme.titleSmall
-                                        ?.copyWith(color: Colors.grey.shade700, fontWeight: FontWeight.bold))),
-                            Expanded(
-                              child: Text(
-                                airline.name,
-                                style: textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.bold),
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            Text(tr('$useCount'),
-                                style: textTheme.titleLarge
-                                    ?.copyWith(fontWeight: FontWeight.bold, color: widget.themeColor[900])),
-                          ],
-                        ),
-                        const SizedBox(height: 6),
-                        ShaderMask(
-                          shaderCallback: (bounds) {
-                            return LinearGradient(
-                              colors: [widget.themeColor[400]!, widget.themeColor[800]!],
-                              begin: Alignment.centerLeft,
-                              end: Alignment.centerRight,
-                            ).createShader(bounds);
-                          },
-                          child: LinearProgressIndicator(
-                            value: useCount / (topFlights > 0 ? topFlights : 1),
-                            borderRadius: BorderRadius.circular(5),
-                            minHeight: 6,
-                            backgroundColor: widget.themeColor.withOpacity(0.2),
-                            color: Colors.white,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                );
-              },
-            ),
-          ),
-          Container(
-            decoration: BoxDecoration(
-              color: widget.themeColor.withOpacity(0.05),
-              border: Border(top: BorderSide(color: widget.themeColor.withOpacity(0.1))),
-            ),
-            padding: const EdgeInsets.symmetric(vertical: 12.0),
-            child: Center(
-              child: Text(
-                tr('Average Flights: $_averageFlights'),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.bold,
-                  color: widget.themeColor[800],
-                ),
-              ),
-            ),
-          ),
         ],
       ),
     );
@@ -701,24 +773,17 @@ class _AirlineTypeStatsCard extends StatefulWidget {
 }
 
 class _AirlineTypeStatsCardState extends State<_AirlineTypeStatsCard> {
-  final Color _primaryColor = Colors.green;
   final List<String> _periods = ['Last 365 Days', 'Year', 'All Time', 'Custom'];
   String _selectedPeriod = 'All Time';
   int _selectedYear = DateTime.now().year;
   DateTime? _customStartDate;
   DateTime? _customEndDate;
 
-  int? _touchedIndex = -1;
   int _totalItemsInPeriod = 0;
   // [수정] Unknown 제거
   Map<String, int> _pieChartCounts = {'FSC': 0, 'LCC': 0};
-  List<LineChartBarData> _lineChartData = [];
-  double _lineChartMaxY = 10.0;
+  Map<String, List<int>> _trend = {};
 
-  final Map<String, Map<String, dynamic>> _typeInfo = {
-    'FSC': {'color': Colors.blue.shade600, 'name': 'FSC', 'abbr': 'FSC'},
-    'LCC': {'color': Colors.orange.shade600, 'name': 'LCC', 'abbr': 'LCC'},
-  };
 
   @override
   void didChangeDependencies() {
@@ -739,7 +804,7 @@ class _AirlineTypeStatsCardState extends State<_AirlineTypeStatsCard> {
       case 'Last 365 Days': startDate = now.subtract(const Duration(days: 365)); endDate = now; break;
       case 'Year': startDate = DateTime(_selectedYear, 1, 1); endDate = DateTime(_selectedYear, 12, 31, 23, 59, 59); break;
       case 'Custom': startDate = _customStartDate; endDate = _customEndDate; break;
-      case 'All Time': default: break;
+      case 'All Time': break;
     }
 
     _pieChartCounts = {'FSC': 0, 'LCC': 0};
@@ -764,7 +829,7 @@ class _AirlineTypeStatsCardState extends State<_AirlineTypeStatsCard> {
         final type = airline.airlineType;
 
         // [수정] Unknown이거나 null이면 모수에서 아예 제외
-        if (type == null || type == 'Unknown' || !_typeInfo.containsKey(type)) {
+        if (type == null || type == 'Unknown' || !_pieChartCounts.containsKey(type)) {
           continue;
         }
 
@@ -780,236 +845,154 @@ class _AirlineTypeStatsCardState extends State<_AirlineTypeStatsCard> {
   }
 
   void _prepareLineChartData(List<FlightLog> allLogs, List<Airline> allAirlines) {
-    final int currentYear = DateTime.now().year;
-    final int startYear = currentYear - 9;
-    final Map<int, Map<String, int>> yearlyCounts = {
-      for (var i = startYear; i <= currentYear; i++) i: {'FSC': 0, 'LCC': 0}
+    final first = DateTime.now().year - 9;
+    final trend = {
+      for (final type in ['Total', 'FSC', 'LCC']) type: List<int>.filled(10, 0),
     };
-
-    for (var log in allLogs) {
+    final types = {for (final a in allAirlines) a.name: a.airlineType};
+    for (final log in allLogs) {
       if (log.isCanceled) continue;
       final year = DateTime.tryParse(log.date)?.year;
-      if (year != null && year >= startYear && year <= currentYear) {
-        final airline = allAirlines.firstWhere(
-                (a) => a.name == log.airlineName,
-            orElse: () => Airline(name: 'Unknown', code: 'N/A')
-        );
-        final type = airline.airlineType;
-
-        // [수정] Unknown 제외
-        if (type == null || type == 'Unknown' || !yearlyCounts[year]!.containsKey(type)) {
-          continue;
-        }
-
-        yearlyCounts[year]![type] = (yearlyCounts[year]![type] ?? 0) + log.times;
-      }
+      final type = types[log.airlineName];
+      if (year == null || year < first || year > first + 9) continue;
+      if (type != 'FSC' && type != 'LCC') continue;
+      trend[type]![year - first] += log.times;
+      trend['Total']![year - first] += log.times;
     }
+    _trend = trend;
+  }
 
-    double maxCount = 0;
-    final List<LineChartBarData> lines = [];
-    final List<String> types = ['FSC', 'LCC', 'Total'];
-
-    for (var type in types) {
-      final List<FlSpot> spots = [];
-      final isTotal = type == 'Total';
-      final color = isTotal ? Colors.black87 : (_typeInfo[type]?['color'] ?? Colors.grey);
-
-      for (int year = startYear; year <= currentYear; year++) {
-        int count = 0;
-        if (isTotal) {
-          // [수정] FSC와 LCC의 합만 Total로 계산
-          count = (yearlyCounts[year]!['FSC'] ?? 0) + (yearlyCounts[year]!['LCC'] ?? 0);
-        } else {
-          count = yearlyCounts[year]![type] ?? 0;
-        }
-        spots.add(FlSpot(year.toDouble(), count.toDouble()));
-        if (count > maxCount) maxCount = count.toDouble();
-      }
-
-      lines.add(LineChartBarData(
-        spots: spots,
-        isCurved: true,
-        preventCurveOverShooting: true,
-        color: color,
-        barWidth: isTotal ? 2.5 : 3,
-        isStrokeCapRound: true,
-        dotData: const FlDotData(show: true),
-        belowBarData: BarAreaData(show: false),
-        dashArray: isTotal ? [5, 5] : null,
-      ));
-    }
-
-    _lineChartMaxY = maxCount == 0 ? 10 : (maxCount * 1.25).ceilToDouble();
-    _lineChartData = lines;
+  Future<void> _pickRange() async {
+    final picked = await showDateRangePicker(
+      context: context,
+      firstDate: DateTime(2000),
+      lastDate: DateTime.now(),
+    );
+    if (picked == null) return;
+    _selectedPeriod = 'Custom';
+    _customStartDate = picked.start;
+    _customEndDate = picked.end;
+    _prepareData();
   }
 
   @override
   Widget build(BuildContext context) {
     Localizations.maybeLocaleOf(context);
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(20),
-        boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.06), blurRadius: 12, offset: const Offset(0, 4))],
-      ),
-      padding: const EdgeInsets.all(24.0),
-      child: Column(
-        children: [
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Text(
-              tr('Carrier Type Distribution'),
-              maxLines: 1,
-              style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w900, color: _primaryColor, fontSize: 22),
-            ),
-          ),
-          const SizedBox(height: 16),
-          _buildPeriodSelector(),
-          const SizedBox(height: 32),
-          _buildPieChartSection(),
-          const SizedBox(height: 32),
-          _buildLineChartSection(),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildPeriodSelector() {
-    return DropdownButtonFormField<String>(
-      value: _selectedPeriod,
-      decoration: InputDecoration(
-        contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-        border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
-        enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide(color: _primaryColor.withOpacity(0.5))),
-      ),
-      isExpanded: true,
-      items: _periods.map((p) => DropdownMenuItem(value: p, child: Text(tr(p), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: _primaryColor, fontWeight: FontWeight.bold)))).toList(),
-      onChanged: (val) {
-        if (val == 'Custom') {
-          _showCustomDateRangePicker();
-        } else {
-          setState(() { _selectedPeriod = val!; _prepareData(); });
-        }
-      },
-    );
-  }
-
-  void _showCustomDateRangePicker() async {
-    final picked = await showDateRangePicker(context: context, firstDate: DateTime(2000), lastDate: DateTime.now());
-    if (picked != null) {
-      setState(() { _selectedPeriod = 'Custom'; _customStartDate = picked.start; _customEndDate = picked.end; _prepareData(); });
-    }
-  }
-
-  Widget _buildPieChartSection() {
-    // [수정] Unknown 제거
-    final keys = ['FSC', 'LCC'];
-    final pieData = List.generate(keys.length, (i) {
-      final key = keys[i];
-      final count = _pieChartCounts[key] ?? 0;
-      final color = _typeInfo[key]!['color'] as Color;
-      return PieChartSectionData(
-        value: count.toDouble(),
-        title: '',
-        radius: i == _touchedIndex ? 70 : 60,
-        color: color,
-        borderSide: i == _touchedIndex ? const BorderSide(color: Colors.white, width: 2) : BorderSide.none,
-      );
-    });
-
+    final full = _totalItemsInPeriod == 0
+        ? 0.0
+        : _pieChartCounts['FSC']! / _totalItemsInPeriod;
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SizedBox(
-          height: 200,
-          child: Stack(
-            alignment: Alignment.center,
+        StatsHeading(tr('Carrier Type Distribution')),
+        StatsChoices<String>(
+          color: _green,
+          options: [for (final p in _periods) (p, tr(p))],
+          selected: _selectedPeriod,
+          onSelected: (value) {
+            if (value == 'Custom') {
+              _pickRange();
+              return;
+            }
+            _selectedPeriod = value;
+            _prepareData();
+          },
+        ),
+        if (_selectedPeriod == 'Year')
+          YearStepper(
+            year: _selectedYear,
+            onChanged: (year) {
+              _selectedYear = year;
+              _prepareData();
+            },
+          ),
+        const SizedBox(height: 8),
+        WhiteCard(
+          padding: 16,
+          child: Row(
             children: [
-              PieChart(PieChartData(
-                sections: pieData,
-                centerSpaceRadius: 60,
-                sectionsSpace: 2,
-                pieTouchData: PieTouchData(touchCallback: (event, res) {
-                  setState(() {
-                    if (!event.isInterestedForInteractions || res == null || res.touchedSection == null) {
-                      _touchedIndex = -1;
-                    } else {
-                      _touchedIndex = res.touchedSection!.touchedSectionIndex;
-                    }
-                  });
-                }),
-              )),
-              Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(tr('$_totalItemsInPeriod'), style: TextStyle(fontSize: 28, fontWeight: FontWeight.bold, color: _primaryColor)),
-                  SizedBox(
-                    width: 100,
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text(tr('Flights'), maxLines: 1, style: TextStyle(fontSize: 14, color: Colors.grey[600])),
+              SizedBox(
+                width: 116,
+                height: 116,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    CircularProgressIndicator(
+                      value: full,
+                      strokeWidth: 14,
+                      strokeAlign: BorderSide.strokeAlignInside,
+                      color: _darkGreen,
+                      backgroundColor: _totalItemsInPeriod == 0
+                          ? const Color(0xFFEEF0F5)
+                          : _lowCost,
                     ),
-                  ),
-                ],
+                    Center(
+                      child: Text(
+                        '$_totalItemsInPeriod',
+                        style: const TextStyle(
+                          fontSize: 26,
+                          fontWeight: FontWeight.w900,
+                          color: statsInk,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 20),
+              Expanded(
+                child: Column(
+                  children: [
+                    for (final (type, color) in [
+                      ('FSC', _darkGreen),
+                      ('LCC', _lowCost),
+                    ])
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 5),
+                        child: Row(
+                          children: [
+                            Icon(Icons.circle, size: 11, color: color),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                type,
+                                style: const TextStyle(fontSize: 13),
+                              ),
+                            ),
+                            Text(
+                              _totalItemsInPeriod == 0
+                                  ? '0%'
+                                  : '${(_pieChartCounts[type]! * 100 / _totalItemsInPeriod).round()}%',
+                              style: const TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w900,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
               ),
             ],
           ),
         ),
-        const SizedBox(height: 20),
-        Wrap(
-          spacing: 12,
-          children: keys.map((k) => _buildLegendItem(_typeInfo[k]!['color'], _typeInfo[k]!['name'])).toList(),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildLegendItem(Color color, String text) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Container(width: 12, height: 12, decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(3))),
-        const SizedBox(width: 4),
-        Text(tr(text), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
-      ],
-    );
-  }
-
-  Widget _buildLineChartSection() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            Icon(Icons.trending_up, color: _primaryColor),
-            const SizedBox(width: 8),
-            Flexible(child: Text(tr("Yearly Trend (10 Years)"), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16))),
-          ],
-        ),
-        const SizedBox(height: 24),
-        SizedBox(
-          height: 200,
-          child: LineChart(LineChartData(
-            gridData: const FlGridData(show: true, drawVerticalLine: false),
-            titlesData: FlTitlesData(
-              leftTitles: AxisTitles(sideTitles: SideTitles(showTitles: true, reservedSize: 30, getTitlesWidget: (v, m) => Text(tr(v.toInt().toString()), style: const TextStyle(fontSize: 10)))),
-              bottomTitles: AxisTitles(sideTitles: SideTitles(showTitles: true, getTitlesWidget: (v, m) => Text(tr(v.toInt().toString().substring(2)), style: const TextStyle(fontSize: 10)))),
-              topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-              rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-            ),
-            borderData: FlBorderData(show: true, border: Border(bottom: BorderSide(color: Colors.grey[300]!), left: BorderSide(color: Colors.grey[300]!))),
-            lineBarsData: _lineChartData,
-            minY: 0,
-            maxY: _lineChartMaxY,
-          )),
-        ),
-        const SizedBox(height: 16),
-        Center(
-          child: Wrap(
-            spacing: 12,
-            children: [
-              _buildLegendItem(Colors.black87, 'Total'),
-              _buildLegendItem(_typeInfo['FSC']!['color'], 'FSC'),
-              _buildLegendItem(_typeInfo['LCC']!['color'], 'LCC'),
+        StatsHeading(tr('Yearly Trend (10 Years)')),
+        WhiteCard(
+          child: TenYearChart(
+            firstYear: DateTime.now().year - 9,
+            series: [
+              ('Total', _darkGreen, _trend['Total'] ?? List.filled(10, 0)),
+              (
+                'FSC',
+                const Color(0xFF1E88E5),
+                _trend['FSC'] ?? List.filled(10, 0),
+              ),
+              (
+                'LCC',
+                const Color(0xFFFB8C00),
+                _trend['LCC'] ?? List.filled(10, 0),
+              ),
             ],
           ),
         ),

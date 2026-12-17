@@ -30,3 +30,19 @@ test("switch off, new installs and unknown install dates get nothing", () => {
   assert.equal(shouldSend({ ...base, installedAtMs: null }, none, now, on), false);
   assert.equal(shouldSend({ ...base, createdAtMs: now - 3600e3 }, none, now, on), false);
 });
+
+describe("onePerPerson", () => {
+  const { onePerPerson } = require("./christmas_sale")._test;
+  const D = (id, v) => ({ id, data: () => v });
+  test("never a second push to the same account or device", () => {
+    const docs = [
+      D("old", { uid: "A", deviceId: "x", sentAt: 1 }),
+      D("newToken", { uid: "A", deviceId: "x" }),
+      D("b1", { uid: "B", deviceId: "y" }),
+      D("b2", { uid: "B", deviceId: "z" }),
+      D("c", { deviceId: "q" }),
+      D("cAgain", { uid: "C", deviceId: "q" }),
+    ];
+    expect(onePerPerson(docs, (d) => !d.data().sentAt).map((d) => d.id)).toEqual(["b1", "c"]);
+  });
+});

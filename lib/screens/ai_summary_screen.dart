@@ -8044,7 +8044,7 @@ class _AiSummaryScreenState extends State<AiSummaryScreen> {
           const SizedBox(height: 8),
           Column(
             children: items.map((item) {
-              String displayLabel = item.name;
+              String displayLabel = item is UnescoSite ? item.localizedName : item.name;
               if (item is Airport) {
                 displayLabel = '${_formatAirportName(item.name)} (${item.iataCode})';
               }
@@ -8460,7 +8460,7 @@ class _AiSummaryScreenState extends State<AiSummaryScreen> {
                                 },
                                 icon: Icons.location_city,
                                 color: const Color(0xFF8B4513),
-                                title: unescoSite.name,
+                                title: unescoSite.localizedName,
                                 subtitle: '$dateStr (${tr(unescoSite.type)})', // 날짜 및 타입
                                 trailing: '🆕',
                               );

@@ -8,12 +8,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:jidoapp/l10n/app_localizations.dart';
-import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
-import 'package:jidoapp/providers/city_provider.dart';
+import 'package:jidoapp/services/affiliate_click.dart';
 import 'package:jidoapp/services/screen_tracking.dart';
-import 'package:jidoapp/widgets/city_detail_modal.dart';
-import 'package:jidoapp/widgets/city_tour_navigation.dart';
 
 /// 앱에 들어 있는 도시 여행 리포트 (tool/city_travel/export_app_reports.py 가 만든 assets/city_reports).
 class CityReports {
@@ -133,20 +130,9 @@ class _CityReportScreenState extends State<CityReportScreen> {
     if (uri == null) return;
     final u = Uri.parse(uri.toString());
     if (u.scheme == 'http' || u.scheme == 'https' || u.scheme == 'mailto') {
-      await launchUrl(u, mode: LaunchMode.externalApplication);
+      final opened = await launchUrl(u, mode: LaunchMode.externalApplication);
+      if (opened) AffiliateClick.log(u, city: widget.city, source: 'city_report');
     }
-  }
-
-  void _goInfo() {
-    final nav = Navigator.of(context);
-    if (widget.fromInfo) {
-      nav.pop();
-      return;
-    }
-    final city = context.read<CityProvider>().getCityDetail(widget.city);
-    final navContext = nav.context;
-    nav.pop();
-    if (city != null && navContext.mounted) showCityDetailModal(navContext, city);
   }
 
   @override
@@ -154,7 +140,13 @@ class _CityReportScreenState extends State<CityReportScreen> {
     return Scaffold(
       body: SafeArea(
         child: Column(children: [
-          CityViewSwitch(tourSelected: true, onInfo: _goInfo),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: IconButton(
+              icon: const Icon(Icons.arrow_back_rounded),
+              onPressed: () => Navigator.of(context).pop(),
+            ),
+          ),
           Expanded(child: _body()),
         ]),
       ),

@@ -18,6 +18,12 @@ class MainScreen extends StatefulWidget {
   final int initialIndex;
   const MainScreen({super.key, this.initialIndex = 0});
 
+  /// Set to a tab index to switch to it from outside (app-open popups).
+  static final ValueNotifier<int?> tabRequest = ValueNotifier(null);
+
+  /// The tab on screen.
+  static int currentTab = 0;
+
   @override
   State<MainScreen> createState() => _MainScreenState();
 }
@@ -41,10 +47,28 @@ class _MainScreenState extends State<MainScreen> {
   void initState() {
     super.initState();
     _selectedIndex = widget.initialIndex;
+    MainScreen.currentTab = _selectedIndex;
     NewLandmarks.loadShowNew();
+    NewTags.load();
+    MainScreen.tabRequest.addListener(_onTabRequest);
+  }
+
+  @override
+  void dispose() {
+    MainScreen.tabRequest.removeListener(_onTabRequest);
+    super.dispose();
+  }
+
+  void _onTabRequest() {
+    final index = MainScreen.tabRequest.value;
+    if (index == null) return;
+    MainScreen.tabRequest.value = null;
+    _onItemTapped(index);
   }
 
   void _onItemTapped(int index) {
+    NewTags.open('tab_${_labels[index]}');
+    MainScreen.currentTab = index;
     setState(() => _selectedIndex = index);
   }
 
@@ -136,16 +160,12 @@ class _MainScreenState extends State<MainScreen> {
                                 size: isSelected ? 28 : 24,
                                 color: isSelected ? mintColor : Colors.grey,
                               ),
-                              if (_labels[index] == 'Explore')
+                              if (_labels[index] == 'Explore' ||
+                                  _labels[index] == 'Flights')
                                 Positioned(
                                   top: -10,
                                   left: 14,
-                                  child: ValueListenableBuilder<bool>(
-                                    valueListenable: NewLandmarks.showNew,
-                                    builder: (_, show, _) => show
-                                        ? const IgnorePointer(child: NewTag())
-                                        : const SizedBox.shrink(),
-                                  ),
+                                  child: IgnorePointer(child: NewTag('tab_${_labels[index]}')),
                                 ),
                             ],
                           ),

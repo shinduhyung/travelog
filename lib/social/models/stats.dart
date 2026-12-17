@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import '../../services/christmas_campaign.dart';
 import '../data/geo_data.dart';
 import 'social_profile.dart';
 
@@ -351,7 +352,7 @@ String? rankAsset(String? rank) {
   if (rank == null) return null;
   const known = {'rookie', 'explorer', 'nomad', 'adventurer', 'globetrotter', 'worldmaster', 'legend'};
   final k = rank.toLowerCase();
-  return known.contains(k) ? 'assets/badge_levels/$k.png' : null;
+  return known.contains(k) ? ChristmasCampaign.levelImage(k) : null;
 }
 
 const rankLabel = {

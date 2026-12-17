@@ -3,6 +3,7 @@ import 'package:jidoapp/l10n/app_localizations.dart';
 import 'package:jidoapp/models/badge_model.dart';
 import 'package:jidoapp/screens/badge_detail_screen.dart';
 import 'package:jidoapp/screens/badge_share.dart';
+import 'package:jidoapp/services/badge_alerts.dart';
 import 'package:jidoapp/widgets/firebase_badge_image.dart';
 
 class BadgeCollectedScreen extends StatefulWidget {
@@ -204,6 +205,12 @@ class _BadgeCollectedScreenState extends State<BadgeCollectedScreen> {
                 ],
               ),
             ),
+          ),
+          // 뱃지 알림 켜기/끄기 (X 왼쪽)
+          const Positioned(
+            right: 46,
+            top: 30,
+            child: BadgeAlertBell(),
           ),
           // 닫기(X) 아이콘
           Positioned(

@@ -72,6 +72,7 @@ import 'package:jidoapp/services/game_scores_sync_service.dart';
 import 'package:jidoapp/screens/badge_collected_screen.dart';
 import 'package:jidoapp/screens/rank_collected_screen.dart';
 import 'package:jidoapp/screens/badges_screen.dart';
+import 'package:jidoapp/services/badge_alerts.dart';
 import 'package:jidoapp/screens/badge_share.dart';
 import 'package:jidoapp/screens/countries_share.dart';
 import 'package:screenshot/screenshot.dart';
@@ -230,6 +231,17 @@ Future<void> _saveFcmToken() async {
       'platform': platform,
       'quizMode': quizMode,
     }, SetOptions(merge: true));
+    // For the update push: its language, and that this device has the new
+    // version. Written apart so the token is still saved if the rules don't
+    // allow the fields yet.
+    try {
+      await FirebaseFirestore.instance.collection('fcm_tokens').doc(token).set({
+        'lang': AppLocale.instance.code,
+        'release': '2026-12',
+      }, SetOptions(merge: true));
+    } catch (e) {
+      debugPrint('[FCM] lang not saved: $e');
+    }
 
     messaging.onTokenRefresh.listen((newToken) async {
       final refreshedPrefs = await SharedPreferences.getInstance();
@@ -315,6 +327,11 @@ void _handleNotificationTap(RemoteMessage message) {
   }
   if (message.data['type'] == 'new_landmarks') {
     unawaited(_openNewLandmarks());
+    return;
+  }
+  if (message.data['type'] == 'christmas_update') {
+    // A cold start reaches the popups by itself; this covers a resumed app.
+    unawaited(AppOpenNotices.maybeShow());
     return;
   }
   if (message.data['type'] == 'christmas_sale') {
@@ -1424,6 +1441,13 @@ class _BadgeGlobalListenerState extends State<BadgeGlobalListener> {
             debugPrint('🏆 [BADGE DEBUG] markRankAsSeen complete');
           }
         });
+        return;
+      }
+
+      // 뱃지 알림을 꺼 두었으면 팝업 없이 확인 처리만 한다 (뱃지는 그대로 획득).
+      if (badgeProvider.newlyUnlocked.isNotEmpty &&
+          !await BadgeAlerts.isEnabled()) {
+        badgeProvider.clearNewlyUnlocked();
         return;
       }
 

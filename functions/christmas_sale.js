@@ -59,6 +59,24 @@ function shouldSend(s, owners, now, saleOnAt) {
   return localHour >= 10 && localHour < 20;
 }
 
+// One push per person: a signup is keyed by token, so a new token, a second
+// device or a reinstall must not bring a second one. Anyone already sent to,
+// by uid or device, is skipped, and the rest are deduped among themselves.
+function onePerPerson(docs, isDue) {
+  const seen = new Set();
+  const mark = (v) => { if (v.uid) seen.add("u:" + v.uid); if (v.deviceId) seen.add("d:" + v.deviceId); };
+  const known = (v) => (v.uid && seen.has("u:" + v.uid)) || (v.deviceId && seen.has("d:" + v.deviceId));
+  docs.forEach((d) => { if (d.data().sentAt) mark(d.data()); });
+  const out = [];
+  for (const d of docs) {
+    const v = d.data();
+    if (!isDue(d) || known(v)) continue;
+    mark(v);
+    out.push(d);
+  }
+  return out;
+}
+
 exports.christmasSaleStatus = onCall({ maxInstances: 5, timeoutSeconds: 30 }, async (request) => {
   const now = Date.now();
   const db = admin.firestore();
@@ -102,7 +120,7 @@ exports.sendChristmasSalePush = onSchedule(
     if (!saleOnAt) return;
     const owners = await loadOwners(db);
     const snap = await db.collection(SIGNUPS).where("eligible", "==", true).get();
-    const due = snap.docs.filter((d) => shouldSend(d.data(), owners, now, saleOnAt));
+    const due = onePerPerson(snap.docs, (d) => shouldSend(d.data(), owners, now, saleOnAt));
     let ok = 0;
     for (let i = 0; i < due.length; i += 400) {
       const docs = due.slice(i, i + 400);
@@ -129,4 +147,4 @@ exports.sendChristmasSalePush = onSchedule(
   }
 );
 
-exports._test = { ownersFrom, shouldSend, SALE_START, SALE_END };
+exports._test = { ownersFrom, shouldSend, onePerPerson, SALE_START, SALE_END };

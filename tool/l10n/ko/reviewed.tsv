@@ -131,7 +131,7 @@ Count	개수
 Percentage	비율
 Ranking	순위
 Rankings	순위
-Rank	순위
+Rank	등급
 Top	상위
 Score	점수
 Average	평균
@@ -261,7 +261,7 @@ Start Exploring	탐색 시작
 Explore World	세계 탐색
 Explore and discover!	새로운 곳을 탐색해 보세요!
 Discover	발견
-Explore the best experiences	최고의 경험을 찾아보세요
+Explore the best experiences	최고의 여행 경험을 둘러보세요
 Discover the most iconic destinations	대표 여행지를 만나보세요
 Country Rankings	국가 순위
 Country History	국가 역사
@@ -605,15 +605,15 @@ Artwork	예술 작품
 Artist	작가
 Director	감독
 Branch	지점
-Location	위치
-Locations	위치
+Location	장소
+Locations	장소
 Add New Landmark	새 랜드마크 추가
 Edit Landmark	랜드마크 수정
 Delete Landmark	랜드마크 삭제
 Custom landmark (not in database)	사용자 지정 랜드마크
-Add New Location	새 위치 추가
-Add New Location Details	새 위치 상세 정보 추가
-Edit Location	위치 수정
+Add New Location	새 장소 추가
+Add New Location Details	새 장소 상세 정보 추가
+Edit Location	장소 수정
 Add City	도시 추가
 Add New City	새 도시 추가
 Add Custom City	사용자 지정 도시 추가
@@ -654,7 +654,7 @@ Flight Statistics	항공 통계
 Airport & airline statistics	공항 및 항공사 통계
 Explore your airport data	내 공항 기록 살펴보기
 Explore your flight data	내 항공 기록 살펴보기
-Add flight logs to track your journey	항공 기록을 추가해 여정을 기록하세요
+Add flight logs to track your journey	항공 기록을 추가해 여행을 기록하세요
 Add Airport	공항 추가
 Add Airport Details	공항 상세 정보 추가
 Edit Airport Details	공항 상세 정보 수정
@@ -767,18 +767,18 @@ Drive	운전
 Bus Company	버스 회사
 Ferry Name	페리 이름
 Car Type	차량 종류
-Add New Bus Journey	새 버스 여정 추가
-Add New Car Journey	새 자동차 여정 추가
-Add New Ferry Journey	새 페리 여정 추가
-Add New Train Journey	새 기차 여정 추가
-Edit Bus Journey	버스 여정 수정
-Edit Car Journey	자동차 여정 수정
-Edit Ferry Journey	페리 여정 수정
-Edit Train Journey	기차 여정 수정
-Delete Bus Journey	버스 여정 삭제
-Delete Car Journey	자동차 여정 삭제
-Delete Ferry Journey	페리 여정 삭제
-Delete Train Journey	기차 여정 삭제
+Add New Bus Journey	새 버스 이동 추가
+Add New Car Journey	새 자동차 이동 추가
+Add New Ferry Journey	새 페리 이동 추가
+Add New Train Journey	새 기차 이동 추가
+Edit Bus Journey	버스 이동 수정
+Edit Car Journey	자동차 이동 수정
+Edit Ferry Journey	페리 이동 수정
+Edit Train Journey	기차 이동 수정
+Delete Bus Journey	버스 이동 삭제
+Delete Car Journey	자동차 이동 삭제
+Delete Ferry Journey	페리 이동 삭제
+Delete Train Journey	기차 이동 삭제
 Buses:	버스:
 Cars:	자동차:
 Ferries:	페리:
@@ -1067,7 +1067,7 @@ Second City	제2의 도시
 Which Is Farther?	어느 곳이 더 멀까?
 Timezone Impostor	시간대 다른 곳 찾기
 Reveal	단서로 맞히기
-Respawn	무작위 위치 탐험
+Respawn	무작위 이동
 Map Lab	지도 실험실
 Countries A-Z Challenge	국가 이름 A-Z 챌린지
 CHOOSE A DIFFICULTY	난이도 선택
@@ -1297,15 +1297,15 @@ LEADERBOARD	순위표
 Landmark Name	랜드마크 이름
 Largest Lakes	가장 큰 호수
 Layover	환승 대기
-Legend	범례
+Legend	레전드
 Lifetime Premium	평생 프리미엄
 Line Style	선 스타일
 Link Selected	선택 항목 연결
 Lived:	거주:
 Loading sports...	스포츠 정보를 불러오는 중...
-Location Name	위치 이름
-Locations included in this visit:	이번에 방문한 위치:
-Locations:	위치:
+Location Name	장소 이름
+Locations included in this visit:	이번에 방문한 장소:
+Locations:	장소:
 Log	기록
 Log Other Mileage Usage	기타 마일리지 사용 기록
 Longest Rivers	가장 긴 강
@@ -1366,7 +1366,7 @@ RANDOM REBIRTH	무작위 위치 이동
 RUN COMPLETE	플레이 완료
 Rating Categories	평가 항목
 Re-run Database Matching	데이터베이스 다시 검색
-Recent Discoveries	최근 발견
+Recent Discoveries	최근 발견한 곳
 Remove Photo	사진 제거
 Remove Visa?	비자를 삭제할까요?
 Route Color	경로 색상
@@ -1451,7 +1451,7 @@ Visit Log	방문 기록
 Visit Progress (%)	방문 진행률 (%)
 Visited (Inside Empire)	방문함 (제국 영토 내)
 Visited Flags	방문한 곳의 국기
-Visited Locations:	방문한 위치:
+Visited Locations:	방문한 장소:
 WHY SIGN IN?	로그인이 필요한 이유
 Width:	너비:
 Wishlist:	위시리스트:
@@ -1505,22 +1505,22 @@ Are you sure you want to delete "{0}" from this trip summary?	여행 요약에�
 Are you sure you want to delete "{0}"?	"{0}"을(를) 삭제할까요?
 Are you sure you want to delete flight "{0}" from {1}?	{1}의 항공편 "{0}"을(를) 삭제할까요?
 Are you sure you want to delete flight {0} on {1}?	{1}의 항공편 {0}을(를) 삭제할까요?
-Are you sure you want to delete the bus journey from {0} to {1} on {2}?	{2}의 버스 여정 ({0} → {1})을 삭제할까요?
-Are you sure you want to delete the car journey from {0} to {1} on {2}?	{2}의 자동차 여정 ({0} → {1})을 삭제할까요?
-Are you sure you want to delete the ferry journey from {0} to {1} on {2}?	{2}의 페리 여정 ({0} → {1})을 삭제할까요?
-Are you sure you want to delete the train journey from {0} to {1} on {2}?	{2}의 기차 여정 ({0} → {1})을 삭제할까요?
+Are you sure you want to delete the bus journey from {0} to {1} on {2}?	{2}의 버스 이동 ({0} → {1})을 삭제할까요?
+Are you sure you want to delete the car journey from {0} to {1} on {2}?	{2}의 자동차 이동 ({0} → {1})을 삭제할까요?
+Are you sure you want to delete the ferry journey from {0} to {1} on {2}?	{2}의 페리 이동 ({0} → {1})을 삭제할까요?
+Are you sure you want to delete the train journey from {0} to {1} on {2}?	{2}의 기차 이동 ({0} → {1})을 삭제할까요?
 Are you sure you want to remove all visit records for {0}?	{0}의 모든 방문 기록을 삭제할까요?
 Are you sure you want to remove all {0} visit records for {1}?	{1}의 방문 기록 {0}개를 모두 삭제할까요?
 Average Flights: {0}	평균 비행 횟수: {0}
 Average Uses: {0}	평균 이용 횟수: {0}
 Average: {0}	평균: {0}
-Bus journey added! If you want to save your changes, click the "Save" button.	버스 여정을 추가했습니다! 변경 사항을 저장하려면 "저장"을 누르세요.
-Bus journey removed! Click "Save & AI" to update itinerary.	버스 여정을 제거했습니다! 일정을 갱신하려면 "저장 및 AI 분석"을 누르세요.
-Bus journey updated! If you want to save your changes, click the "Save" button.	버스 여정을 수정했습니다! 변경 사항을 저장하려면 "저장"을 누르세요.
+Bus journey added! If you want to save your changes, click the "Save" button.	버스 이동을 추가했습니다! 변경 사항을 저장하려면 "저장"을 누르세요.
+Bus journey removed! Click "Save & AI" to update itinerary.	버스 이동을 제거했습니다! 일정을 갱신하려면 "저장 및 AI 분석"을 누르세요.
+Bus journey updated! If you want to save your changes, click the "Save" button.	버스 이동을 수정했습니다! 변경 사항을 저장하려면 "저장"을 누르세요.
 Business Lounge: {0} Visits	비즈니스 라운지: {0}회 이용
-Car journey added! If you want to save your changes, click the "Save" button.	자동차 여정을 추가했습니다! 변경 사항을 저장하려면 "저장"을 누르세요.
-Car journey removed! Click "Save & AI" to update itinerary.	자동차 여정을 제거했습니다! 일정을 갱신하려면 "저장 및 AI 분석"을 누르세요.
-Car journey updated! If you want to save your changes, click the "Save" button.	자동차 여정을 수정했습니다! 변경 사항을 저장하려면 "저장"을 누르세요.
+Car journey added! If you want to save your changes, click the "Save" button.	자동차 이동을 추가했습니다! 변경 사항을 저장하려면 "저장"을 누르세요.
+Car journey removed! Click "Save & AI" to update itinerary.	자동차 이동을 제거했습니다! 일정을 갱신하려면 "저장 및 AI 분석"을 누르세요.
+Car journey updated! If you want to save your changes, click the "Save" button.	자동차 이동을 수정했습니다! 변경 사항을 저장하려면 "저장"을 누르세요.
 Category: {0}	분류: {0}
 Champions League	챔피언스리그
 Change Date  ({0}-{1}-{2})	날짜 변경 ({0}-{1}-{2})
@@ -1546,9 +1546,9 @@ Expires: {0}	만료: {0}
 Explore the world's finest landmarks	세계의 대표 랜드마크를 둘러보세요
 Failed to generate share image: {0}	공유 이미지를 생성하지 못했습니다: {0}
 Failed to save changes: {0}	변경 사항을 저장하지 못했습니다: {0}
-Ferry journey added! If you want to save your changes, click the "Save" button.	페리 여정을 추가했습니다! 변경 사항을 저장하려면 "저장"을 누르세요.
-Ferry journey removed! Click "Save & AI" to update itinerary.	페리 여정을 제거했습니다! 일정을 갱신하려면 "저장 및 AI 분석"을 누르세요.
-Ferry journey updated! If you want to save your changes, click the "Save" button.	페리 여정을 수정했습니다! 변경 사항을 저장하려면 "저장"을 누르세요.
+Ferry journey added! If you want to save your changes, click the "Save" button.	페리 이동을 추가했습니다! 변경 사항을 저장하려면 "저장"을 누르세요.
+Ferry journey removed! Click "Save & AI" to update itinerary.	페리 이동을 제거했습니다! 일정을 갱신하려면 "저장 및 AI 분석"을 누르세요.
+Ferry journey updated! If you want to save your changes, click the "Save" button.	페리 이동을 수정했습니다! 변경 사항을 저장하려면 "저장"을 누르세요.
 File Not Found: {0}	파일을 찾을 수 없습니다: {0}
 Fixed Marker Size: {0} (1.0 ~ 6.0)	고정 마커 크기: {0} (1.0 ~ 6.0)
 Flight "{0}" removed! Click "Save & AI" to update itinerary.	항공편 "{0}"을(를) 제거했습니다! 일정을 갱신하려면 "저장 및 AI 분석"을 누르세요.
@@ -1847,7 +1847,7 @@ ROUND {0} OF {1}	라운드 {0} / {1}
 Rate	평가
 Rating Colors	평점별 색상
 Rating Tiers	평점 등급
-Ready for an adventure?	모험을 떠날 준비가 되셨나요?
+Ready for an adventure?	여행 떠날 준비 되셨나요?
 Recent	최근
 Recent Visit	최근 방문
 Region list	지역 목록
@@ -1978,9 +1978,9 @@ Total GDP	전체 GDP
 Total Mileage Spent: {0} miles	총 사용 마일리지: {0}마일
 Total Population	전체 인구
 Total Visited	총 방문 수
-Train journey added! If you want to save your changes, click the "Save" button.	기차 여정을 추가했습니다! 변경 사항을 저장하려면 "저장"을 누르세요.
-Train journey removed! Click "Save & AI" to update itinerary.	기차 여정을 제거했습니다! 일정을 갱신하려면 "저장 및 AI 분석"을 누르세요.
-Train journey updated! If you want to save your changes, click the "Save" button.	기차 여정을 수정했습니다! 변경 사항을 저장하려면 "저장"을 누르세요.
+Train journey added! If you want to save your changes, click the "Save" button.	기차 이동을 추가했습니다! 변경 사항을 저장하려면 "저장"을 누르세요.
+Train journey removed! Click "Save & AI" to update itinerary.	기차 이동을 제거했습니다! 일정을 갱신하려면 "저장 및 AI 분석"을 누르세요.
+Train journey updated! If you want to save your changes, click the "Save" button.	기차 이동을 수정했습니다! 변경 사항을 저장하려면 "저장"을 누르세요.
 Transit (T)	경유 (T)
 Travel Personality\nQuiz	여행 성향\n테스트
 Travel Type	여행 유형
@@ -2069,7 +2069,7 @@ You've already visited all {0} landmarks on this tour	이 투어의 랜드마크
 You've met every requirement — subscribe to claim it.	모든 조건을 달성했습니다. 구독하고 받아 보세요.
 Your 8 Personality Dimensions	나의 8가지 성향
 Your home country	내 거주 국가
-Your journey, beautifully tracked.	나의 여정을 아름답게 기록하세요.
+Your journey, beautifully tracked.	나의 여행을 아름답게 기록하세요.
 best {0}	최고 {0}
 e.g. CDG, Charles de Gaulle	예: CDG, Charles de Gaulle
 e.g. ICN, Incheon International	예: ICN, Incheon International
@@ -2333,7 +2333,7 @@ Performing Art	공연 예술
 Phone Production	휴대전화 생산량
 Pick the bigger one	더 큰 쪽 고르기
 Pick the more distant city	더 먼 도시 고르기
-Plan your next adventure	다음 모험 계획하기
+Plan your next adventure	다음 여행 계획하기
 Planned Capitals	계획도시 수도
 Plants on Flag	국기 속 식물
 Please enter a country	국가를 입력하세요
@@ -2404,7 +2404,7 @@ I like to book a one-way ticket and figure out accommodation and plans after I a
 I prefer sitting quietly by the ocean or in a forest over visiting crowded tourist spots.	붐비는 관광지보다 바닷가나 숲에서 조용히 쉬는 것을 선호합니다.
 Visiting museums, art galleries, and historical sites is a mandatory part of my trips.	박물관, 미술관, 역사 유적 방문은 여행에서 빠질 수 없습니다.
 My itinerary isn't complete without time set aside for shopping at malls or outlets.	쇼핑몰이나 아울렛에서 쇼핑할 시간을 반드시 일정에 넣습니다.
-I seek out remote trekking trails or off-the-beaten-path adventures.	외딴 트레킹 코스나 잘 알려지지 않은 모험을 찾아다닙니다.
+I seek out remote trekking trails or off-the-beaten-path adventures.	외딴 트레킹 코스나 잘 알려지지 않은 곳을 찾아다닙니다.
 I don't mind waiting in line to get a photo at a famous landmark.	유명 랜드마크에서 사진을 찍으려고 줄을 서는 것도 괜찮습니다.
 I focus on soaking in the moment with my own eyes rather than taking photos.	사진을 찍기보다 눈으로 직접 보고 순간을 느끼는 데 집중합니다.
 I prefer bargaining at local markets and eating street food over fine dining.	고급 식당보다 현지 시장에서 흥정하고 길거리 음식을 먹는 것을 선호합니다.
@@ -2806,3 +2806,97 @@ Suggest	추가 요청
 Request a landmark	랜드마크 추가 요청
 Landmark name	랜드마크 이름
 Reason	추천 이유
+of 350	350곳 중
+A good plan makes room for more adventures.	좋은 계획에는 뜻밖의 즐거움을 위한 여유가 있습니다.
+Map Legend	범례
+Unknown Location	알 수 없는 장소
+Skip if none	없으면 건너뛰기
+Take 10 flights.	비행기를 10번 타 보세요.
+Next Adventure	다음 여행
+A city of superlatives, known for luxury shopping, ultramodern architecture, and a lively nightlife scene.	고급 쇼핑, 초현대적 건축, 활기찬 밤 문화로 모든 면에서 최상급을 자랑하는 도시입니다.
+It was formed by the confederation of British colonies in 1867.	1867년 영국령 식민지들이 연방을 이루어 세워졌습니다.
+Motivated by meeting new people, connecting with locals, and forming international friendships. They are flexible and prioritize social interactions.	새로운 사람을 만나고 현지인과 교류하며 국제적인 우정을 쌓는 것을 가장 큰 동기로 삼는 유형입니다. 유연하며 사교 활동을 우선시합니다.
+Total Mileage	총 이동 거리
+Visited by Pope	교황이 방문한 곳
+Transcontinental	대륙 간
+Visit Times Square.	타임스퀘어를 방문해 보세요.
+Try for more people than home	홈 도시보다 인구가 많은 쪽을 골라 보세요
+Try for fewer people than home	홈 도시보다 인구가 적은 쪽을 골라 보세요
+Visit Leonardo Da Vinci (Fiumicino) International Airport.	레오나르도 다빈치 국제공항(피우미치노)을 방문해 보세요.
+The capital of Ireland, located on the east coast at the mouth of the River Liffey.	아일랜드 동쪽 해안, 리피강 어귀에 위치한 아일랜드의 수도입니다.
+Earth laps	지구 몇 바퀴
+Buy before time runs out	기한이 끝나기 전에 구입
+Pay extra for premium	프리미엄에 추가 요금 지불
+Slow down. Take it all in.	여유 있게 즐기세요.
+Big sights. Unforgettable cities.	굵직한 명소, 잊지 못할 도시.
+Ancient wonders	고대 불가사의
+You're in the lead	선두에 있습니다
+Badge alerts on	배지 알림 켬
+Badge alerts off	배지 알림 끔
+ARRIVED	도착
+Add flight	항공편 추가
+BOARDING PASS	탑승권
+Boarding Pass	탑승권
+CLASS	좌석 등급
+Choose a design	디자인 선택
+DATE	날짜
+Delete flight	항공편 삭제
+Departures Board	출발 전광판
+FLIGHT	편명
+FLOWN	탑승 완료
+Flight Tracker	비행 추적
+Logbook	비행 일지
+Nonstop	직항
+PASSENGER TICKET	여객 항공권
+Sky	하늘
+Stops: {0}	경유 {0}회
+Tail Livery	꼬리날개
+Vintage Ticket	옛날 항공권
+Wallet	월렛
+Night Map	밤 지도
+Globe	지구본
+Big Numbers	큰 숫자
+Dark Terminal	다크 터미널
+Vintage Atlas	빈티지 지도책
+Round Hub	원형 허브
+Sky Gradient	하늘 그라데이션
+Business & First	비즈니스·퍼스트
+Kilometres	킬로미터
+Longest {0}	최장 {0}
+Most: {0}	최다: {0}
+{0} unique routes	서로 다른 노선 {0}개
+Avg ${0}	평균 ${0}
+After the Flight	비행 후
+Blue Marble	블루 마블
+Dot Matrix	도트 매트릭스
+Fill in your flight automatically	비행 정보를 자동으로 채워 줍니다
+Home Radar	홈 레이더
+In the Air	비행 중
+Metro Map	지하철 노선도
+My Score	내 평점
+Neon Outline	네온 라인
+Night Globe	밤의 지구본
+Pastel Countries	파스텔 국가
+Search Flight	항공편 검색
+Street Map	도로 지도
+Ticket & Price	항공권·가격
+Twin Hemispheres	동·서반구
+USD	USD
+VAT	부가세
+Please enter the departure and arrival airports.	출발 공항과 도착 공항을 입력해 주세요.
+{0} to go	{0}개 남음
+{0} pts to {1}	{1}까지 {0}점
+Earned	획득
+Ready to claim	받기 가능
+City Landmarks	도시별 랜드마크
+Landmark Collections	랜드마크 모음
+My score	내 점수
+Airport Statistics	공항 통계
+Not yet	아직
+#1 IN THE WORLD	세계 1위
+30 Days	30일
+365 Days	365일
+Usage Rate	이용률
+Most Used Lounges	자주 이용한 라운지
+Airline Statistics	항공사 통계
+Airline Alliances	항공사 동맹

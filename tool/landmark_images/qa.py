@@ -19,7 +19,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 KEY = next(l.split("=", 1)[1].strip() for l in (ROOT / ".env").read_text(encoding="utf-8").splitlines()
            if l.startswith("ANTHROPIC_API_KEY="))
-PRE = {"miss": "miss_"}.get(os.environ.get("LEO_SET"), "")  # other sets keep their own prompts/qa files
+PRE = {"miss": "miss_", "new": "new_"}.get(os.environ.get("LEO_SET"), "")  # other sets keep their own prompts/qa files
 QA = HERE / f"{PRE}qa.json"
 ASK = """This is a generated travel-app illustration of "{name}" ({city}). Check it strictly and reply with JSON only:
 {{"people": <true if ANY person, human figure, silhouette, face, hand or human reflection is visible, even tiny or distant>,
@@ -34,7 +34,9 @@ def check(item):
     body = json.dumps({"model": "claude-sonnet-5-5", "max_tokens": 2000, "output_config": {"effort": "low"},
                        "messages": [{"role": "user", "content": [
                            {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": img}},
-                           {"type": "text", "text": ASK.format(name=row["name"], city=row["city"])}]}]}).encode()
+                           {"type": "text", "text": ASK.format(name=row["name"], city=row["city"]) + (
+                               "\nStatues, reliefs and carved faces belong to this monument: do not count them as people."
+                               if row.get("statue_ok") else "")}]}]}).encode()
     req = urllib.request.Request("https://api.anthropic.com/v1/messages", data=body, headers={
         "x-api-key": KEY, "anthropic-version": "2023-06-01", "content-type": "application/json"})
     for _ in range(3):
@@ -55,7 +57,7 @@ def run():
     qa = json.loads(QA.read_text(encoding="utf-8")) if QA.exists() else {}
     made = json.loads((HERE / f"{PRE}generated.json").read_text(encoding="utf-8")) if PRE else {}
     todo = [(f, prompts[f]) for f in prompts if f not in qa and (not PRE or f in made) and (HERE / "raw" / (Path(f).stem + ".jpg")).exists()]
-    with ThreadPoolExecutor(4) as pool:
+    with ThreadPoolExecutor(10) as pool:
         for f, d in pool.map(check, todo):
             if d:
                 qa[f] = d

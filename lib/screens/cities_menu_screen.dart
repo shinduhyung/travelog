@@ -19,7 +19,6 @@ import 'package:jidoapp/screens/city_society_screen.dart';
 import 'package:jidoapp/screens/city_specials_screen.dart';
 import 'package:jidoapp/screens/top_cities_screen.dart';
 import 'package:jidoapp/screens/tourism_screen.dart';
-import 'package:jidoapp/screens/country_detail_screen.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:provider/provider.dart';
 import 'package:screenshot/screenshot.dart';
@@ -464,23 +463,161 @@ class _CitiesMenuScreenState extends State<CitiesMenuScreen> {
     );
   }
 
-  String _getContinentAsset(String continent) {
-    switch (continent) {
-      case 'Asia':
-        return 'assets/icons/asia.png';
-      case 'Europe':
-        return 'assets/icons/europe.png';
-      case 'Africa':
-        return 'assets/icons/africa.png';
-      case 'North America':
-        return 'assets/icons/n_america.png';
-      case 'South America':
-        return 'assets/icons/s_america.png';
-      case 'Oceania':
-        return 'assets/icons/oceania.png';
-      default:
-        return 'assets/icons/asia.png';
-    }
+  Widget _buildSummary({
+    required int visitedCount,
+    required Map<String, int> continentCounts,
+    required Color Function(String) continentColor,
+    required List<({String iso, String name, int count})> topCountries,
+  }) {
+    final continents = continentCounts.entries.toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
+    // A continent with very few cities still gets a slice wide enough to tap.
+    final minFlex = (continents.fold<int>(0, (sum, e) => sum + e.value) * 0.07).ceil();
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(20, 20, 20, 18),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(28),
+          boxShadow: [
+            BoxShadow(color: Colors.black.withOpacity(0.04), blurRadius: 30, offset: const Offset(0, 10)),
+          ],
+        ),
+        // Same height as the header on the Countries screen, so both maps line up.
+        child: MediaQuery.withClampedTextScaling(
+          maxScaleFactor: 1.0,
+          child: SizedBox(
+          height: 149,
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              SizedBox(
+                height: 88,
+                child: Row(
+                  children: [
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Text(
+                          tr('Cities'),
+                          style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: Colors.grey.shade600, height: 1.1),
+                        ),
+                        const SizedBox(height: 2),
+                        TweenAnimationBuilder<double>(
+                          duration: const Duration(milliseconds: 1500),
+                          curve: Curves.easeOutExpo,
+                          tween: Tween<double>(begin: 0, end: visitedCount.toDouble()),
+                          builder: (context, value, child) => Text(
+                            tr('${value.toInt()}'),
+                            style: TextStyle(
+                              fontSize: 60,
+                              fontWeight: FontWeight.w900,
+                              color: Colors.amber.shade700,
+                              height: 1.0,
+                              letterSpacing: -2,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(width: 16),
+                    // Flags of the countries with the most visited cities, most first.
+                    Expanded(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerRight,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            for (final (rank, country) in topCountries.indexed)
+                              _buildInfoTip(
+                                message: '#${rank + 1}  ${tr(country.name)} · ${country.count}',
+                                child: Padding(
+                                  padding: const EdgeInsets.only(left: 6, top: 10, bottom: 10),
+                                  child: Container(
+                                    width: 34,
+                                    height: 24,
+                                    decoration: BoxDecoration(
+                                      borderRadius: BorderRadius.circular(5),
+                                      border: Border.all(color: Colors.black.withOpacity(0.1)),
+                                    ),
+                                    child: ClipRRect(
+                                      borderRadius: BorderRadius.circular(4),
+                                      child: CountryFlag.fromCountryCode(country.iso),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              // Visited cities split by continent; tap a slice to see which.
+              SizedBox(
+                height: 40,
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (continents.isEmpty)
+                      Expanded(child: Center(child: _barSlice(Colors.grey.shade100, first: true, last: true)))
+                    else
+                      for (final (i, entry) in continents.indexed)
+                        Expanded(
+                          flex: entry.value < minFlex ? minFlex : entry.value,
+                          child: _buildInfoTip(
+                            message: '${tr(entry.key)} · ${entry.value}',
+                            child: Container(
+                              color: Colors.transparent,
+                              alignment: Alignment.center,
+                              padding: EdgeInsets.only(right: i == continents.length - 1 ? 0 : 2),
+                              child: _barSlice(continentColor(entry.key), first: i == 0, last: i == continents.length - 1),
+                            ),
+                          ),
+                        ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildInfoTip({required String message, required Widget child}) {
+    return Tooltip(
+      message: message,
+      triggerMode: TooltipTriggerMode.tap,
+      showDuration: const Duration(seconds: 2),
+      preferBelow: false,
+      verticalOffset: 20,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      textStyle: Theme.of(context)
+          .textTheme
+          .bodyMedium!
+          .copyWith(fontSize: 13, fontWeight: FontWeight.w700, color: Colors.white),
+      decoration: BoxDecoration(color: const Color(0xFF111827), borderRadius: BorderRadius.circular(10)),
+      child: child,
+    );
+  }
+
+  Widget _barSlice(Color color, {required bool first, required bool last}) {
+    const round = Radius.circular(8);
+    return Container(
+      height: 16,
+      width: double.infinity,
+      decoration: BoxDecoration(
+        color: color,
+        borderRadius: BorderRadius.horizontal(left: first ? round : Radius.zero, right: last ? round : Radius.zero),
+      ),
+    );
   }
 
   @override
@@ -526,15 +663,9 @@ class _CitiesMenuScreenState extends State<CitiesMenuScreen> {
                     return const Center(child: CircularProgressIndicator());
                   }
 
-                  final Map<String, String> isoToCountryName = {
-                    for (var c in countryProvider.allCountries)
-                      c.isoA2.toUpperCase(): c.name,
-                  };
-
                   final visitedCount = cityProvider.totalVisitedCount;
 
                   Map<String, int> countryCityCounts = {};
-                  Map<String, String> countryIsoToResolvedName = {};
 
                   cityProvider.visitDetails.forEach((cityName, detail) {
                     final city = cityProvider.getCityDetail(cityName);
@@ -543,47 +674,24 @@ class _CitiesMenuScreenState extends State<CitiesMenuScreen> {
                       countryCityCounts[iso] =
                           (countryCityCounts[iso] ?? 0) + 1;
 
-                      if (!countryIsoToResolvedName.containsKey(iso)) {
-                        String? resolvedName = isoToCountryName[iso];
-
-                        if ((resolvedName == null ||
-                                resolvedName == 'Unknown') &&
-                            cityProvider.allCities.isNotEmpty) {
-                          final sameIsoCity = cityProvider.allCities
-                              .firstWhereOrNull(
-                                (c) => c.countryIsoA2.toUpperCase() == iso,
-                              );
-                          if (sameIsoCity != null &&
-                              sameIsoCity.country != 'Unknown') {
-                            resolvedName = sameIsoCity.country;
-                          }
-                        }
-
-                        resolvedName ??= city.country;
-
-                        if (resolvedName == 'Unknown') {
-                          resolvedName = iso;
-                        }
-
-                        countryIsoToResolvedName[iso] = resolvedName;
-                      }
                     }
                   });
 
-                  String topCountryName = 'None';
-                  String topCountryIso = '';
-                  int topCountryCityCount = 0;
-
-                  if (countryCityCounts.isNotEmpty) {
-                    final entry = countryCityCounts.entries.reduce(
-                      (a, b) => a.value > b.value ? a : b,
-                    );
-                    topCountryIso = entry.key;
-                    topCountryCityCount = entry.value;
-                    topCountryName =
-                        countryIsoToResolvedName[topCountryIso] ??
-                        topCountryIso;
-                  }
+                  final countryNames = {
+                    for (final c in countryProvider.allCountries) c.isoA2.toUpperCase(): c.name,
+                  };
+                  final topCountries = (countryCityCounts.entries.toList()
+                        ..sort((a, b) => b.value.compareTo(a.value)))
+                      .take(5)
+                      .map((e) {
+                        final fromCity = cityProvider.allCities
+                            .firstWhereOrNull((c) => c.countryIsoA2.toUpperCase() == e.key)
+                            ?.country;
+                        final name = countryNames[e.key] ??
+                            (fromCity == null || fromCity == 'Unknown' ? e.key : fromCity);
+                        return (iso: e.key, name: name, count: e.value);
+                      })
+                      .toList();
 
                   Map<String, int> continentCounts = {};
                   cityProvider.visitDetails.forEach((cityName, detail) {
@@ -593,20 +701,6 @@ class _CitiesMenuScreenState extends State<CitiesMenuScreen> {
                           (continentCounts[city.continent] ?? 0) + 1;
                     }
                   });
-
-                  String topContinent = 'None';
-                  int topContinentCount = 0;
-                  continentCounts.forEach((continent, count) {
-                    if (count > topContinentCount) {
-                      topContinentCount = count;
-                      topContinent = continent;
-                    }
-                  });
-
-                  Color getCountryColor(String isoA2) {
-                    return _countryColorMap[isoA2.toUpperCase()] ??
-                        primaryColor;
-                  }
 
                   Color getContinentColor(String continent) {
                     switch (continent) {
@@ -661,491 +755,18 @@ class _CitiesMenuScreenState extends State<CitiesMenuScreen> {
                             ),
                             child: Column(
                               children: [
-                                Padding(
-                                  padding: const EdgeInsets.fromLTRB(
-                                    20,
-                                    20,
-                                    20,
-                                    0,
-                                  ),
-                                  child: Column(
-                                    children: [
-                                      Row(
-                                        children: [
-                                          Container(
-                                            padding: const EdgeInsets.all(10),
-                                            decoration: BoxDecoration(
-                                              color: primaryColor.withOpacity(
-                                                0.1,
-                                              ),
-                                              borderRadius:
-                                                  BorderRadius.circular(12),
-                                            ),
-                                            child: const Icon(
-                                              Icons.location_city_rounded,
-                                              size: 24,
-                                              color: primaryColor,
-                                            ),
-                                          ),
-                                          const SizedBox(width: 16),
-                                          Flexible(
-                                          child: Column(
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.start,
-                                            children: [
-                                              Text(
-                                                tr('Total Visited'),
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                                style: TextStyle(
-                                                  fontSize: 13,
-                                                  fontWeight: FontWeight.w600,
-                                                  color: Colors.grey.shade500,
-                                                  letterSpacing: 0.5,
-                                                ),
-                                              ),
-                                              Row(
-                                                crossAxisAlignment:
-                                                    CrossAxisAlignment.baseline,
-                                                textBaseline:
-                                                    TextBaseline.alphabetic,
-                                                children: [
-                                                  TweenAnimationBuilder<double>(
-                                                    duration: const Duration(
-                                                      milliseconds: 1200,
-                                                    ),
-                                                    curve: Curves.easeOutCubic,
-                                                    tween: Tween<double>(
-                                                      begin: 0,
-                                                      end: visitedCount
-                                                          .toDouble(),
-                                                    ),
-                                                    builder:
-                                                        (context, val, child) {
-                                                          return Text(
-                                                            tr('${val.toInt()}'),
-                                                            style:
-                                                                const TextStyle(
-                                                                  fontSize: 32,
-                                                                  fontWeight:
-                                                                      FontWeight
-                                                                          .w900,
-                                                                  color: Colors
-                                                                      .black87,
-                                                                  height: 1.0,
-                                                                  letterSpacing:
-                                                                      -1.0,
-                                                                ),
-                                                          );
-                                                        },
-                                                  ),
-                                                  const SizedBox(width: 6),
-                                                  Flexible(
-                                                    child: Text(
-                                                      tr('cities'),
-                                                      maxLines: 1,
-                                                      overflow: TextOverflow.ellipsis,
-                                                      style: TextStyle(
-                                                        fontSize: 16,
-                                                        fontWeight:
-                                                            FontWeight.w600,
-                                                        color: Colors.black54,
-                                                      ),
-                                                    ),
-                                                  ),
-                                                ],
-                                              ),
-                                            ],
-                                          ),
-                                          ),
-                                        ],
-                                      ),
-                                      const SizedBox(height: 20),
-                                      Row(
-                                        children: [
-                                          Expanded(
-                                            child: GestureDetector(
-                                              onTap: () {
-                                                if (topCountryIso.isNotEmpty) {
-                                                  final targetCountry =
-                                                      countryProvider
-                                                          .allCountries
-                                                          .firstWhereOrNull(
-                                                            (c) =>
-                                                                c.isoA2
-                                                                    .toUpperCase() ==
-                                                                topCountryIso,
-                                                          );
-                                                  if (targetCountry != null) {
-                                                    Navigator.push(
-                                                      context,
-                                                      MaterialPageRoute(
-                                                        builder: (context) =>
-                                                            CountryDetailScreen(
-                                                              country:
-                                                                  targetCountry,
-                                                            ),
-                                                      ),
-                                                    );
-                                                  }
-                                                }
-                                              },
-                                              child: Container(
-                                                padding: const EdgeInsets.all(
-                                                  16,
-                                                ),
-                                                decoration: BoxDecoration(
-                                                  gradient: LinearGradient(
-                                                    begin: Alignment.topLeft,
-                                                    end: Alignment.bottomRight,
-                                                    colors: [
-                                                      getCountryColor(
-                                                        topCountryIso,
-                                                      ).withOpacity(0.12),
-                                                      getCountryColor(
-                                                        topCountryIso,
-                                                      ).withOpacity(0.05),
-                                                    ],
-                                                  ),
-                                                  borderRadius:
-                                                      BorderRadius.circular(16),
-                                                  border: Border.all(
-                                                    color: getCountryColor(
-                                                      topCountryIso,
-                                                    ).withOpacity(0.2),
-                                                    width: 1.5,
-                                                  ),
-                                                ),
-                                                child: Column(
-                                                  crossAxisAlignment:
-                                                      CrossAxisAlignment.start,
-                                                  children: [
-                                                    Row(
-                                                      children: [
-                                                        Container(
-                                                          width: 28,
-                                                          height: 28,
-                                                          decoration: BoxDecoration(
-                                                            color: Colors.white,
-                                                            borderRadius:
-                                                                BorderRadius.circular(
-                                                                  6,
-                                                                ),
-                                                            boxShadow: [
-                                                              BoxShadow(
-                                                                color: Colors
-                                                                    .black
-                                                                    .withOpacity(
-                                                                      0.1,
-                                                                    ),
-                                                                blurRadius: 4,
-                                                                offset:
-                                                                    const Offset(
-                                                                      0,
-                                                                      2,
-                                                                    ),
-                                                              ),
-                                                            ],
-                                                          ),
-                                                          child: ClipRRect(
-                                                            borderRadius:
-                                                                BorderRadius.circular(
-                                                                  4,
-                                                                ),
-                                                            child:
-                                                                topCountryIso
-                                                                    .isNotEmpty
-                                                                ? CountryFlag.fromCountryCode(
-                                                                    topCountryIso,
-                                                                  )
-                                                                : Icon(
-                                                                    Icons
-                                                                        .flag_rounded,
-                                                                    size: 16,
-                                                                    color: Colors
-                                                                        .grey
-                                                                        .shade400,
-                                                                  ),
-                                                          ),
-                                                        ),
-                                                        const SizedBox(
-                                                          width: 8,
-                                                        ),
-                                                        Expanded(
-                                                          child: Text(
-                                                            tr('Top Country'),
-                                                            maxLines: 1,
-                                                            overflow: TextOverflow.ellipsis,
-                                                            style: TextStyle(
-                                                              fontSize: 11,
-                                                              fontWeight:
-                                                                  FontWeight
-                                                                      .w700,
-                                                              color: Colors
-                                                                  .grey
-                                                                  .shade600,
-                                                              letterSpacing:
-                                                                  0.5,
-                                                            ),
-                                                          ),
-                                                        ),
-                                                      ],
-                                                    ),
-                                                    const SizedBox(height: 12),
-                                                    Text(
-                                                      tr(topCountryName),
-                                                      style: TextStyle(
-                                                        fontSize: 17,
-                                                        fontWeight:
-                                                            FontWeight.w900,
-                                                        color: getCountryColor(
-                                                          topCountryIso,
-                                                        ),
-                                                        height: 1.1,
-                                                      ),
-                                                      maxLines: 1,
-                                                      overflow:
-                                                          TextOverflow.ellipsis,
-                                                    ),
-                                                    const SizedBox(height: 8),
-                                                    Container(
-                                                      padding:
-                                                          const EdgeInsets.symmetric(
-                                                            horizontal: 10,
-                                                            vertical: 5,
-                                                          ),
-                                                      decoration: BoxDecoration(
-                                                        color: Colors.white
-                                                            .withOpacity(0.8),
-                                                        borderRadius:
-                                                            BorderRadius.circular(
-                                                              8,
-                                                            ),
-                                                        border: Border.all(
-                                                          color:
-                                                              getCountryColor(
-                                                                topCountryIso,
-                                                              ).withOpacity(
-                                                                0.3,
-                                                              ),
-                                                          width: 1.5,
-                                                        ),
-                                                        boxShadow: [
-                                                          BoxShadow(
-                                                            color:
-                                                                getCountryColor(
-                                                                  topCountryIso,
-                                                                ).withOpacity(
-                                                                  0.1,
-                                                                ),
-                                                            blurRadius: 4,
-                                                            offset:
-                                                                const Offset(
-                                                                  0,
-                                                                  2,
-                                                                ),
-                                                          ),
-                                                        ],
-                                                      ),
-                                                      child: Text(
-                                                        tr('$topCountryCityCount ${topCountryCityCount == 1 ? 'city' : 'cities'}'),
-                                                        maxLines: 1,
-                                                        overflow: TextOverflow.ellipsis,
-                                                        style: TextStyle(
-                                                          fontSize: 14,
-                                                          fontWeight:
-                                                              FontWeight.w800,
-                                                          color:
-                                                              getCountryColor(
-                                                                topCountryIso,
-                                                              ),
-                                                        ),
-                                                      ),
-                                                    ),
-                                                  ],
-                                                ),
-                                              ),
-                                            ),
-                                          ),
-                                          const SizedBox(width: 12),
-                                          Expanded(
-                                            child: Container(
-                                              padding: const EdgeInsets.all(16),
-                                              decoration: BoxDecoration(
-                                                gradient: LinearGradient(
-                                                  begin: Alignment.topLeft,
-                                                  end: Alignment.bottomRight,
-                                                  colors: [
-                                                    getContinentColor(
-                                                      topContinent,
-                                                    ).withOpacity(0.12),
-                                                    getContinentColor(
-                                                      topContinent,
-                                                    ).withOpacity(0.05),
-                                                  ],
-                                                ),
-                                                borderRadius:
-                                                    BorderRadius.circular(16),
-                                                border: Border.all(
-                                                  color: getContinentColor(
-                                                    topContinent,
-                                                  ).withOpacity(0.2),
-                                                  width: 1.5,
-                                                ),
-                                              ),
-                                              child: Column(
-                                                crossAxisAlignment:
-                                                    CrossAxisAlignment.start,
-                                                children: [
-                                                  Row(
-                                                    children: [
-                                                      Container(
-                                                        padding:
-                                                            const EdgeInsets.all(
-                                                              6,
-                                                            ),
-                                                        decoration: BoxDecoration(
-                                                          color:
-                                                              getContinentColor(
-                                                                topContinent,
-                                                              ).withOpacity(
-                                                                0.15,
-                                                              ),
-                                                          borderRadius:
-                                                              BorderRadius.circular(
-                                                                8,
-                                                              ),
-                                                        ),
-                                                        child:
-                                                            topContinent !=
-                                                                'None'
-                                                            ? Image.asset(
-                                                                _getContinentAsset(
-                                                                  topContinent,
-                                                                ),
-                                                                width: 16,
-                                                                height: 16,
-                                                                color: getContinentColor(
-                                                                  topContinent,
-                                                                ),
-                                                              )
-                                                            : Icon(
-                                                                Icons
-                                                                    .public_rounded,
-                                                                size: 16,
-                                                                color: getContinentColor(
-                                                                  topContinent,
-                                                                ),
-                                                              ),
-                                                      ),
-                                                      const SizedBox(width: 8),
-                                                      Expanded(
-                                                        child: Text(
-                                                          tr('Top Region'),
-                                                          maxLines: 1,
-                                                          overflow: TextOverflow.ellipsis,
-                                                          style: TextStyle(
-                                                            fontSize: 11,
-                                                            fontWeight:
-                                                                FontWeight.w700,
-                                                            color: Colors
-                                                                .grey
-                                                                .shade600,
-                                                            letterSpacing: 0.5,
-                                                          ),
-                                                        ),
-                                                      ),
-                                                    ],
-                                                  ),
-                                                  const SizedBox(height: 12),
-                                                  Text(
-                                                    tr(topContinent ==
-                                                            'North America'
-                                                        ? 'N. America'
-                                                        : topContinent ==
-                                                              'South America'
-                                                        ? 'S. America'
-                                                        : topContinent),
-                                                    style: TextStyle(
-                                                      fontSize: 17,
-                                                      fontWeight:
-                                                          FontWeight.w900,
-                                                      color: getContinentColor(
-                                                        topContinent,
-                                                      ),
-                                                      height: 1.1,
-                                                    ),
-                                                    maxLines: 1,
-                                                    overflow:
-                                                        TextOverflow.ellipsis,
-                                                  ),
-                                                  const SizedBox(height: 8),
-                                                  Container(
-                                                    padding:
-                                                        const EdgeInsets.symmetric(
-                                                          horizontal: 10,
-                                                          vertical: 5,
-                                                        ),
-                                                    decoration: BoxDecoration(
-                                                      color: Colors.white
-                                                          .withOpacity(0.8),
-                                                      borderRadius:
-                                                          BorderRadius.circular(
-                                                            8,
-                                                          ),
-                                                      border: Border.all(
-                                                        color:
-                                                            getContinentColor(
-                                                              topContinent,
-                                                            ).withOpacity(0.3),
-                                                        width: 1.5,
-                                                      ),
-                                                      boxShadow: [
-                                                        BoxShadow(
-                                                          color:
-                                                              getContinentColor(
-                                                                topContinent,
-                                                              ).withOpacity(
-                                                                0.1,
-                                                              ),
-                                                          blurRadius: 4,
-                                                          offset: const Offset(
-                                                            0,
-                                                            2,
-                                                          ),
-                                                        ),
-                                                      ],
-                                                    ),
-                                                    child: Text(
-                                                      tr('$topContinentCount ${topContinentCount == 1 ? 'city' : 'cities'}'),
-                                                      maxLines: 1,
-                                                      overflow: TextOverflow.ellipsis,
-                                                      style: TextStyle(
-                                                        fontSize: 14,
-                                                        fontWeight:
-                                                            FontWeight.w800,
-                                                        color:
-                                                            getContinentColor(
-                                                              topContinent,
-                                                            ),
-                                                      ),
-                                                    ),
-                                                  ),
-                                                ],
-                                              ),
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ],
-                                  ),
+                                _buildSummary(
+                                  visitedCount: visitedCount,
+                                  continentCounts: continentCounts,
+                                  continentColor: getContinentColor,
+                                  topCountries: topCountries,
                                 ),
                                 SizedBox(
                                   height: 250,
                                   child: Stack(
                                     children: [
                                       Positioned(
-                                        top: 0,
+                                        top: 20,
                                         left: -50,
                                         right: -50,
                                         bottom: -80,
@@ -1154,7 +775,7 @@ class _CitiesMenuScreenState extends State<CitiesMenuScreen> {
                                           child: IgnorePointer(
                                             child: FlutterMap(
                                               options: const MapOptions(
-                                                initialCenter: LatLng(20, 0),
+                                                initialCenter: LatLng(0, 0),
                                                 initialZoom: 0.3,
                                                 interactionOptions:
                                                     InteractionOptions(
@@ -1326,7 +947,7 @@ class _CitiesMenuScreenState extends State<CitiesMenuScreen> {
                                     MainAxisAlignment.spaceBetween,
                                 children: List.generate(
                                   statisticsItems.length,
-                                  (i) => _buildStatCategoryChip(context, i),
+                                  (i) => Flexible(child: FittedBox(fit: BoxFit.scaleDown, child: _buildStatCategoryChip(context, i))),
                                 ),
                               ),
                               const SizedBox(height: 16),

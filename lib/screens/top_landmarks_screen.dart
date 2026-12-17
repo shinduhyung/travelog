@@ -27,12 +27,17 @@ final CacheManager _landmarksCacheManager = CacheManager(
   Config(
     'landmarks_cache_key',
     stalePeriod: const Duration(days: 30),
-    maxNrOfCacheObjects: 300,
+    maxNrOfCacheObjects: 400,
   ),
 );
 
 class TopLandmarksScreen extends StatefulWidget {
-  const TopLandmarksScreen({super.key});
+  const TopLandmarksScreen({super.key, this.minRank = 1, this.title});
+
+  /// Shows only ranks from [minRank] on (e.g. 251 for the places added in the
+  /// Top 350 update), under [title] instead of the usual heading.
+  final int minRank;
+  final String? title;
 
   @override
   State<TopLandmarksScreen> createState() => _TopLandmarksScreenState();
@@ -267,7 +272,7 @@ class _TopLandmarksScreenState extends State<TopLandmarksScreen> {
     return Consumer2<LandmarksProvider, CountryProvider>(
       builder: (context, landmarksProvider, countryProvider, child) {
         final topItems = landmarksProvider.allLandmarks
-            .where((item) => item.global_rank > 0)
+            .where((item) => item.global_rank > 0 && item.global_rank >= widget.minRank)
             .toList()
           ..sort((a, b) => a.global_rank.compareTo(b.global_rank));
 
@@ -326,7 +331,7 @@ class _TopLandmarksScreenState extends State<TopLandmarksScreen> {
                                 const SizedBox(width: 10),
                                  Expanded(
                                   child: Text(
-                                    tr('Global Top Attractions'),
+                                    widget.title ?? tr('Global Top Attractions'),
                                     style: TextStyle(
                                       fontSize: 24,
                                       fontWeight: FontWeight.w900,
@@ -816,6 +821,7 @@ class _TopLandmarksScreenState extends State<TopLandmarksScreen> {
     );
   }
 
+
   void _showLandmarkDetailsModal(BuildContext context, Landmark landmark, Color fallbackThemeColor) {
     showModalBottomSheet(
       context: context,
@@ -1037,6 +1043,7 @@ class _TopLandmarksScreenState extends State<TopLandmarksScreen> {
                 ),
                 Expanded(
                   child: SingleChildScrollView(
+                    padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom),
                     physics: const BouncingScrollPhysics(),
                     child: Padding(
                       padding: const EdgeInsets.all(20.0),

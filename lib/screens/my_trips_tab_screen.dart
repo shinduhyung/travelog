@@ -16,7 +16,7 @@ import 'package:jidoapp/screens/daily_quiz_screen.dart';
 import 'package:jidoapp/screens/travelog_games_screen.dart';
 import 'package:jidoapp/widgets/my_hub_board.dart';
 import 'package:jidoapp/social/social_hub.dart';
-import 'package:jidoapp/social/social_menu.dart';
+import 'package:jidoapp/widgets/my_trips_dock.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:jidoapp/providers/country_provider.dart';
@@ -24,7 +24,7 @@ import 'package:jidoapp/providers/city_provider.dart';
 import 'package:jidoapp/providers/landmarks_provider.dart';
 import 'package:jidoapp/screens/countries_map_screen.dart';
 import 'package:jidoapp/screens/top_cities_screen.dart';
-import 'package:jidoapp/screens/top_landmarks_screen.dart';
+import 'package:jidoapp/screens/top_picks_menu_screen.dart';
 import 'package:jidoapp/screens/flight_log_list_screen.dart';
 import 'package:jidoapp/providers/airline_provider.dart';
 import 'package:provider/provider.dart';
@@ -32,6 +32,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:jidoapp/services/subscription_service.dart';
 import 'package:jidoapp/services/christmas_campaign.dart';
 import 'package:jidoapp/widgets/christmas/christmas_header.dart';
+import 'package:jidoapp/widgets/christmas/christmas_decor.dart';
 import 'package:jidoapp/widgets/christmas/christmas_sale_banner.dart';
 import 'package:jidoapp/widgets/subscription_sheet.dart';
 import 'package:jidoapp/widgets/premium_theme.dart';
@@ -59,8 +60,6 @@ class _MyTripsTabScreenState extends State<MyTripsTabScreen> {
   // My Trips 카드와 알림 모두 이 값을 기준으로 Normal/Expert를 보여줌.
   static const String _prefKeyDefaultQuizMode = 'daily_quiz_default_mode';
   bool _quizDefaultIsExpert = false;
-  static const List<Color> _quizNormalGradient = [Color(0xFF6366F1), Color(0xFF4F46E5)];
-  static const List<Color> _quizExpertGradient = [Color(0xFF7C3AED), Color(0xFFDB2777)];
 
   bool _isSharing = false;
   final ScreenshotController _mapScreenshotController = ScreenshotController();
@@ -141,54 +140,23 @@ class _MyTripsTabScreenState extends State<MyTripsTabScreen> {
     _loadSocialCounts();
   }
 
-  /// Daily Quiz와 같은 줄 형식의 게임 진입
-  Widget _buildGamesRow(BuildContext context) {
-    return GestureDetector(
-      onTap: () => Navigator.push(
-        context,
-        MaterialPageRoute(builder: (_) => const TravelogGamesScreen()),
-      ),
-      child: Container(
-        color: Colors.transparent,
-        child: Row(
-          children: [
-            Container(
-              width: 48,
-              height: 48,
-              decoration: BoxDecoration(
-                color: const Color(0xFF12A594).withOpacity(0.1),
-                borderRadius: BorderRadius.circular(14),
-              ),
-              child: const Icon(Icons.sports_esports_rounded, color: Color(0xFF12A594), size: 24),
-            ),
-            const SizedBox(width: 16),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    tr('Travelog Games'),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Colors.grey.shade500),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    tr('Play & Explore'),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: Colors.black87),
-                  ),
-                ],
-              ),
-            ),
-            Icon(Icons.arrow_forward_ios, size: 14, color: Colors.grey.shade300),
-          ],
-        ),
-      ),
+  Future<void> _openDailyQuiz() async {
+    if (Provider.of<custom_auth.AuthProvider>(context, listen: false).user == null) {
+      await showModalBottomSheet(
+        context: context,
+        isScrollControlled: true,
+        backgroundColor: Colors.transparent,
+        builder: (_) => const LoginPromptScreen(),
+      );
+      if (!mounted || Provider.of<custom_auth.AuthProvider>(context, listen: false).user == null) return;
+    }
+    if (!mounted) return;
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const DailyQuizScreen(useSavedDefaultMode: true)),
     );
+    _loadQuizDefaultMode();
   }
-
 
   Future<void> _loadQuizDefaultMode() async {
     try {
@@ -396,7 +364,9 @@ class _MyTripsTabScreenState extends State<MyTripsTabScreen> {
           ),
           SingleChildScrollView(
             physics: const ClampingScrollPhysics(),
-            child: Column(
+            child: CustomPaint(
+              painter: xmas ? const SnowyBackdropPainter() : null,
+              child: Column(
               children: [
                 Stack(
                   clipBehavior: Clip.none,
@@ -480,8 +450,11 @@ class _MyTripsTabScreenState extends State<MyTripsTabScreen> {
                   padding: const EdgeInsets.symmetric(horizontal: 24),
                   child: const MyHubBoard(),
                 ),
-                const NavBarBottomSpacer(), // nav bar (+ banner) clearance
+                if (xmas) const SnowHillScene(),
+                // nav bar (+ banner) clearance
+                ColoredBox(color: xmas ? Colors.white : Colors.transparent, child: const NavBarBottomSpacer()),
               ],
+              ),
             ),
           ),
         ],
@@ -503,7 +476,7 @@ class _MyTripsTabScreenState extends State<MyTripsTabScreen> {
             final currentLevel = _getCurrentLevel(totalPoints);
             final levelColor = _getLevelColor(currentLevel);
 
-            return Container(
+            final Widget card = Container(
               padding: const EdgeInsets.all(24),
               decoration: BoxDecoration(
                 color: Colors.white,
@@ -816,7 +789,7 @@ class _MyTripsTabScreenState extends State<MyTripsTabScreen> {
                               ),
                             ),
                             child: Image.asset(
-                              'assets/badge_levels/${currentLevel.toLowerCase()}.png',
+                              ChristmasCampaign.levelImage(currentLevel),
                               fit: BoxFit.contain,
                             ),
                           ),
@@ -867,176 +840,25 @@ class _MyTripsTabScreenState extends State<MyTripsTabScreen> {
                   const SizedBox(height: 20),
                   Divider(color: Colors.grey.shade100, height: 1),
                   const SizedBox(height: 16),
-                  SocialMenu(
+                  const NextAdventureCard(),
+                  const SizedBox(height: 16),
+                  MyTripsDock(
                     duelInvites: _duelInvites,
-                    onOpen: () => _openSocial(SocialHub.openFriends),
-                    onProfile: () => _openSocial(SocialHub.openProfile),
+                    quiz: !_quizLoadingDone
+                        ? DockQuizState.loading
+                        : _quizSolvedToday
+                            ? DockQuizState.solved
+                            : DockQuizState.waiting,
+                    quizExpert: _quizDefaultIsExpert,
                     onFriends: () => _openSocial(SocialHub.openFriends),
                     onStats: () => _openSocial(SocialHub.openStats),
-                  ),
-                  const SizedBox(height: 14),
-                  const NextAdventureCard(),
-                  const SizedBox(height: 18),
-
-                  GestureDetector(
-                    onTap: () async {
-                      final auth = Provider.of<custom_auth.AuthProvider>(context, listen: false);
-                      if (auth.user == null) {
-                        await showModalBottomSheet(
-                          context: context,
-                          isScrollControlled: true,
-                          backgroundColor: Colors.transparent,
-                          builder: (_) => const LoginPromptScreen(),
-                        );
-                        if (!context.mounted) return;
-                        if (Provider.of<custom_auth.AuthProvider>(context, listen: false).user != null) {
-                          await Navigator.push(
-                            context,
-                            MaterialPageRoute(builder: (_) => const DailyQuizScreen(useSavedDefaultMode: true)),
-                          );
-                          _loadQuizDefaultMode();
-                        }
-                      } else {
-                        await Navigator.push(
-                          context,
-                          MaterialPageRoute(builder: (_) => const DailyQuizScreen(useSavedDefaultMode: true)),
-                        );
-                        _loadQuizDefaultMode();
-                      }
-                    },
-                    child: Container(
-                      color: Colors.transparent,
-                      child: Row(
-                        children: [
-                          Container(
-                            width: 48,
-                            height: 48,
-                            decoration: BoxDecoration(
-                              color: !_quizLoadingDone
-                                  ? Colors.grey.shade100
-                                  : _quizSolvedToday
-                                  ? const Color(0xFF10B981).withOpacity(0.1)
-                                  : (_quizDefaultIsExpert ? _quizExpertGradient.first : _quizNormalGradient.first)
-                                  .withOpacity(0.1),
-                              borderRadius: BorderRadius.circular(14),
-                              border: (_quizLoadingDone && !_quizSolvedToday && _quizDefaultIsExpert)
-                                  ? Border.all(color: _quizExpertGradient.first.withOpacity(0.35), width: 1.5)
-                                  : null,
-                              boxShadow: (_quizLoadingDone && !_quizSolvedToday && _quizDefaultIsExpert)
-                                  ? [
-                                BoxShadow(
-                                  color: _quizExpertGradient.first.withOpacity(0.28),
-                                  blurRadius: 14,
-                                  offset: const Offset(0, 4),
-                                ),
-                              ]
-                                  : null,
-                            ),
-                            child: !_quizLoadingDone
-                                ? Center(
-                              child: SizedBox(
-                                width: 20,
-                                height: 20,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  color: Colors.grey.shade400,
-                                ),
-                              ),
-                            )
-                                : _quizSolvedToday
-                                ? const Icon(Icons.check_circle_rounded, color: Color(0xFF10B981), size: 24)
-                                : _quizDefaultIsExpert
-                                ? ShaderMask(
-                              shaderCallback: (bounds) =>
-                                  LinearGradient(colors: _quizExpertGradient).createShader(bounds),
-                              child: const Icon(Icons.local_fire_department_rounded,
-                                  color: Colors.white, size: 24),
-                            )
-                                : const Icon(Icons.help_rounded, color: Color(0xFF6366F1), size: 24),
-                          ),
-                          const SizedBox(width: 16),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                _quizDefaultIsExpert
-                                    ? ShaderMask(
-                                  shaderCallback: (bounds) =>
-                                      LinearGradient(colors: _quizExpertGradient).createShader(bounds),
-                                  child:  Text(
-                                    tr('Daily Quiz · Expert'),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w800,
-                                      color: Colors.white,
-                                      letterSpacing: 0.2,
-                                    ),
-                                  ),
-                                )
-                                    : Text(
-                                  tr('Daily Quiz'),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w600,
-                                    color: Colors.grey.shade500,
-                                  ),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  tr(!_quizLoadingDone
-                                      ? '...'
-                                      : _quizSolvedToday
-                                      ? 'Completed today!'
-                                      : "Today's quiz is waiting!"),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.w700,
-                                    color: !_quizLoadingDone
-                                        ? Colors.grey.shade400
-                                        : _quizSolvedToday
-                                        ? const Color(0xFF10B981)
-                                        : Colors.black87,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          if (_quizLoadingDone && !_quizSolvedToday)
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 10, vertical: 5),
-                              decoration: BoxDecoration(
-                                gradient: LinearGradient(
-                                  colors: _quizDefaultIsExpert ? _quizExpertGradient : _quizNormalGradient,
-                                ),
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child:  Text(
-                                tr('Go!'),
-                                maxLines: 1,
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w700,
-                                  color: Colors.white,
-                                ),
-                              ),
-                            )
-                          else
-                            Icon(Icons.arrow_forward_ios,
-                                size: 14, color: Colors.grey.shade300),
-                        ],
-                      ),
+                    onProfile: () => _openSocial(SocialHub.openProfile),
+                    onQuiz: _openDailyQuiz,
+                    onGames: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(builder: (_) => const TravelogGamesScreen()),
                     ),
                   ),
-
-                  const SizedBox(height: 16),
-                  _buildGamesRow(context),
 
                   const SizedBox(height: 16),
                   Divider(color: Colors.grey.shade100, height: 1),
@@ -1045,6 +867,7 @@ class _MyTripsTabScreenState extends State<MyTripsTabScreen> {
                 ],
               ),
             );
+            return ChristmasCampaign.themeActive ? SnowCapped(child: card) : card;
           },
         );
       },
@@ -1080,13 +903,13 @@ class _MyTripsTabScreenState extends State<MyTripsTabScreen> {
             .length;
 
         // [FIX] Top Landmarks — landmarksProvider.isLoading이 끝나기 전엔
-        // allLandmarks/visitedLandmarks가 비어 있어 "0 / 250"으로 보인다.
+        // allLandmarks/visitedLandmarks가 비어 있어 "0 / 350"으로 보인다.
         final bool isLandmarksLoading = landmarksProvider.isLoading;
         final topPicks = landmarksProvider.allLandmarks
             .where((l) => l.global_rank > 0)
             .toList()
           ..sort((a, b) => a.global_rank.compareTo(b.global_rank));
-        final top250 = topPicks.take(250).toList();
+        final top250 = topPicks.take(350).toList();
         final visitedTopCount = top250
             .where((l) => landmarksProvider.visitedLandmarks.contains(l.name))
             .length;
@@ -1149,17 +972,17 @@ class _MyTripsTabScreenState extends State<MyTripsTabScreen> {
               labelTop: 'Top Landmarks',
               labelBottom: isLandmarksLoading
                   ? '···'
-                  : '$visitedTopCount / 250',
+                  : '$visitedTopCount / 350',
               progressValue: isLandmarksLoading
                   ? 0.0
-                  : (visitedTopCount / 250).clamp(0.0, 1.0),
+                  : (visitedTopCount / 350).clamp(0.0, 1.0),
               progressColor: const Color(0xFFEC4899),
               isAddButton: false,
               isRainbow: true,
               isLoading: isLandmarksLoading,
               onButtonTap: () => Navigator.push(
                 context,
-                MaterialPageRoute(builder: (_) => const TopLandmarksScreen()),
+                MaterialPageRoute(builder: (_) => const TopPicksMenuScreen()),
               ),
             ),
             const SizedBox(height: 14),
@@ -1287,6 +1110,8 @@ class _MyTripsTabScreenState extends State<MyTripsTabScreen> {
                   AlwaysStoppedAnimation<Color>(Colors.grey.shade300),
                 ),
               )
+                  : ChristmasCampaign.themeActive
+                  ? _buildCandyBar(progressValue.clamp(0.0, 1.0), isRainbow ? null : progressColor)
                   : isRainbow
                   ? _buildRainbowProgressBar(progressValue.clamp(0.0, 1.0))
                   : ClipRRect(
@@ -1351,6 +1176,40 @@ class _MyTripsTabScreenState extends State<MyTripsTabScreen> {
           ),
         ),
       ],
+    );
+  }
+
+  /// 크리스마스 테마의 진행 막대: 원래 색(무지개는 무지개) 위에 막대사탕 줄무늬.
+  Widget _buildCandyBar(double value, Color? color) {
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(4),
+      child: Container(
+        height: 7,
+        color: Colors.grey.shade100,
+        alignment: Alignment.centerLeft,
+        child: LayoutBuilder(
+          builder: (context, box) => SizedBox(
+            width: box.maxWidth * value,
+            height: 7,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: color,
+                gradient: color != null
+                    ? null
+                    : const LinearGradient(colors: [
+                        Color(0xFFEC4899),
+                        Color(0xFFF97316),
+                        Color(0xFFF59E0B),
+                        Color(0xFF22C55E),
+                        Color(0xFF0EA5E9),
+                        Color(0xFF8B5CF6),
+                      ]),
+              ),
+              child: const CustomPaint(painter: CandyStripePainter()),
+            ),
+          ),
+        ),
+      ),
     );
   }
 

@@ -1,4 +1,11 @@
 // lib/screens/onboarding_tutorial_screen.dart
+import 'package:jidoapp/widgets/flight_design/log_designs.dart';
+import 'package:jidoapp/widgets/flight_design/flight_parts.dart';
+import 'package:jidoapp/widgets/flight_design/flight_design_prefs.dart';
+import 'package:jidoapp/utils/premium_lock.dart';
+import 'package:jidoapp/services/subscription_service.dart';
+import 'package:jidoapp/models/airline_model.dart';
+import 'package:jidoapp/providers/airline_provider.dart';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:jidoapp/l10n/app_localizations.dart';
@@ -131,6 +138,7 @@ class _OnboardingTutorialScreenState extends State<OnboardingTutorialScreen>
     'highlights',
     'popular_countries',
     'gawc_cities',
+    'flight_log_design',
     'top_landmarks',
   ];
 
@@ -140,7 +148,7 @@ class _OnboardingTutorialScreenState extends State<OnboardingTutorialScreen>
       2 => _visitedHighlights.length,
       3 => _visitedPopular.length,
       4 => _visitedGawcCities.length,
-      5 => _visitedTopLandmarks.length,
+      6 => _visitedTopLandmarks.length,
       _ => null,
     };
     AdService.instance.logTutorialStep(
@@ -210,7 +218,7 @@ class _OnboardingTutorialScreenState extends State<OnboardingTutorialScreen>
     // Onboarding A/B: visited-country count at the end of onboarding, to
     // compare with the 'direct_add' group (step 11 'direct_countries').
     AdService.instance.logTutorialStep(
-      step: 6,
+      step: 7,
       stepName: 'tutorial_countries',
       action: 'complete',
       selections: {
@@ -413,6 +421,11 @@ class _OnboardingTutorialScreenState extends State<OnboardingTutorialScreen>
           onFinish: _animateToNext,
         );
       case 5:
+        return _StepFlightLogDesign(
+          homeAirport: _selectedHubAirport,
+          onNext: _animateToNext,
+        );
+      case 6:
         return _Step5TopLandmarks(
           visitedLandmarks: _visitedTopLandmarks,
           onToggle: (name) => setState(() => _visitedTopLandmarks.contains(name)
@@ -1614,6 +1627,160 @@ class _GawcCityCard extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+// ─── Flight log designs ──────────────────────────────────────────────────────
+class _StepFlightLogDesign extends StatefulWidget {
+  final String? homeAirport;
+  final VoidCallback onNext;
+
+  const _StepFlightLogDesign({required this.homeAirport, required this.onNext});
+
+  @override
+  State<_StepFlightLogDesign> createState() => _StepFlightLogDesignState();
+}
+
+class _StepFlightLogDesignState extends State<_StepFlightLogDesign> {
+  @override
+  void initState() {
+    super.initState();
+    FlightDesignPrefs.load();
+  }
+
+  /// A made-up flight from the airport picked earlier, only for the previews.
+  FlightView _sample(BuildContext context) {
+    final airports = {
+      for (final a in context.read<AirportProvider>().allAirports) a.iataCode: a,
+    };
+    final from = widget.homeAirport ?? 'LHR';
+    final to = from == 'JFK' ? 'LHR' : 'JFK';
+    return FlightView.of(
+      FlightLog(
+        flightNumber: 'BA117',
+        date: '2026-12-24',
+        airlineCode: 'BA',
+        airlineName: 'British Airways',
+        departureIata: from,
+        arrivalIata: to,
+        scheduledDepartureTime: '08:25',
+        scheduledArrivalTime: '11:00',
+        duration: '7h 35m',
+        seatClass: 'Business',
+      ),
+      context.read<AirlineProvider>().airlines,
+      airports,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    Localizations.maybeLocaleOf(context);
+    final flight = _sample(context);
+    return SafeArea(
+      child: Column(
+        children: [
+          const SizedBox(height: 28),
+          const _AnimatedTitle(title: 'Flight Logs', subtitle: 'Choose a design'),
+          const SizedBox(height: 16),
+          Expanded(
+            child: ListenableBuilder(
+              listenable: Listenable.merge([
+                FlightDesignPrefs.log,
+                SubscriptionService.instance,
+              ]),
+              builder: (context, _) => GridView.builder(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                physics: const BouncingScrollPhysics(),
+                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: 2,
+                  childAspectRatio: .66,
+                  crossAxisSpacing: 12,
+                  mainAxisSpacing: 14,
+                ),
+                itemCount: FlightLogStyle.values.length,
+                itemBuilder: (context, i) => _tile(context, FlightLogStyle.values[i], flight),
+              ),
+            ),
+          ),
+          _BottomButton(label: 'CONTINUE', enabled: true, onTap: widget.onNext),
+          const SizedBox(height: 16),
+        ],
+      ),
+    );
+  }
+
+  Widget _tile(BuildContext context, FlightLogStyle style, FlightView flight) {
+    final on = FlightDesignPrefs.shownLog == style;
+    final locked = FlightDesignPrefs.isLogLocked(style);
+    return GestureDetector(
+      key: ValueKey('tutorial-log-design-${style.name}'),
+      onTap: () => locked
+          ? PremiumLock.paywall(context, 'onboarding_flight_design')
+          : FlightDesignPrefs.setLog(style),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                Container(
+                  clipBehavior: Clip.antiAlias,
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  foregroundDecoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(
+                      color: on ? Colors.white : Colors.transparent,
+                      width: 3.5,
+                    ),
+                  ),
+                  child: IgnorePointer(
+                    child: ExcludeSemantics(
+                      child: FittedBox(
+                        fit: BoxFit.fitWidth,
+                        alignment: Alignment.topCenter,
+                        clipBehavior: Clip.hardEdge,
+                        child: SizedBox(
+                          width: 360,
+                          height: 440,
+                          child: TickerMode(
+                            enabled: false,
+                            child: LogDesignPreview(style: style, flight: flight),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                if (locked) const Positioned(right: 8, top: 8, child: LockBadge()),
+                if (on)
+                  const Positioned(
+                    right: 8,
+                    bottom: 8,
+                    child: CircleAvatar(
+                      radius: 14,
+                      backgroundColor: Colors.white,
+                      child: Icon(Icons.check_rounded, color: Color(0xFF1ABFBC), size: 18),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            tr(style.label),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
+            style: GoogleFonts.poppins(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600),
+          ),
+        ],
       ),
     );
   }

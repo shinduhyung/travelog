@@ -9,8 +9,7 @@ import 'package:jidoapp/providers/airport_provider.dart';
 import 'package:intl/intl.dart';
 import 'package:jidoapp/models/airline_model.dart';
 import 'package:jidoapp/models/airport_model.dart';
-import 'package:jidoapp/screens/flights_menu_screen.dart';
-import 'package:fl_chart/fl_chart.dart';
+import 'package:jidoapp/widgets/flight_design/stats_kit.dart';
 
 enum StatType { distance, duration, count }
 
@@ -22,17 +21,20 @@ class FlightOverviewStatsScreen extends StatefulWidget {
   const FlightOverviewStatsScreen({super.key});
 
   @override
-  _FlightOverviewStatsScreenState createState() => _FlightOverviewStatsScreenState();
+  _FlightOverviewStatsScreenState createState() =>
+      _FlightOverviewStatsScreenState();
 }
 
 class _FlightOverviewStatsScreenState extends State<FlightOverviewStatsScreen> {
   Map<String, Future<Map<String, double>>> _distanceStatsFutures = {};
   Map<String, Future<Map<String, double>>> _durationStatsFutures = {};
   Map<String, Future<Map<String, double>>> _countStatsFutures = {};
-  Map<String, Future<Map<String, dynamic>>> _longestShortestDistanceFutures = {};
-  Map<String, Future<Map<String, dynamic>>> _longestShortestDurationFutures = {};
-  Map<String, Future<Map<String, dynamic>>> _longestShortestCountFutures = {};
-  Map<MostFrequentPeriod, Future<Map<String, dynamic>>> _mostFrequentFutures = {};
+  Map<String, Future<Map<String, dynamic>>> _longestShortestDistanceFutures =
+      {};
+  Map<String, Future<Map<String, dynamic>>> _longestShortestDurationFutures =
+      {};
+  Map<MostFrequentPeriod, Future<Map<String, dynamic>>> _mostFrequentFutures =
+      {};
   Future<Map<String, dynamic>>? _yearlyTrendFuture;
 
   bool _showAverageDistance = false;
@@ -40,7 +42,8 @@ class _FlightOverviewStatsScreenState extends State<FlightOverviewStatsScreen> {
   bool _showAverageCount = false;
 
   StatType _selectedStatType = StatType.distance;
-  LongestShortestPeriod _selectedLongestShortestPeriod = LongestShortestPeriod.allTime;
+  LongestShortestPeriod _selectedLongestShortestPeriod =
+      LongestShortestPeriod.allTime;
   MostFrequentPeriod _selectedMostFrequentPeriod = MostFrequentPeriod.month;
   int _interactiveYear = DateTime.now().year;
   int _longestShortestSelectedYear = DateTime.now().year;
@@ -50,9 +53,6 @@ class _FlightOverviewStatsScreenState extends State<FlightOverviewStatsScreen> {
   Future<Map<String, double>>? _customDistanceStatsFuture;
   Future<Map<String, double>>? _customDurationStatsFuture;
   Future<Map<String, double>>? _customCountStatsFuture;
-  Future<Map<String, dynamic>>? _customLongestShortestDistanceFuture;
-  Future<Map<String, dynamic>>? _customLongestShortestDurationFuture;
-  Future<Map<String, dynamic>>? _customLongestShortestCountFuture;
 
   @override
   void didChangeDependencies() {
@@ -66,11 +66,11 @@ class _FlightOverviewStatsScreenState extends State<FlightOverviewStatsScreen> {
   Color _getStatTypeColor() {
     switch (_selectedStatType) {
       case StatType.distance:
-        return Colors.blue;
+        return StatsColors.overview;
       case StatType.duration:
-        return Colors.purple;
+        return StatsColors.purple;
       case StatType.count:
-        return Colors.orange;
+        return StatsColors.transfer;
     }
   }
 
@@ -89,41 +89,40 @@ class _FlightOverviewStatsScreenState extends State<FlightOverviewStatsScreen> {
     }
   }
 
-  // Y축 간격을 동적으로 계산하는 헬퍼 함수
-  double _calculateNiceInterval(double maxValue, {int desiredCount = 5}) {
-    if (maxValue <= 0) return 1.0;
-
-    double roughStep = maxValue / desiredCount;
-
-    double exponent = (log(roughStep) / log(10)).floorToDouble();
-    double powerOfTen = pow(10, exponent).toDouble();
-
-    if (roughStep <= 1.0 * powerOfTen) {
-      return 1.0 * powerOfTen;
-    } else if (roughStep <= 2.0 * powerOfTen) {
-      return 2.0 * powerOfTen;
-    } else if (roughStep <= 5.0 * powerOfTen) {
-      return 5.0 * powerOfTen;
-    } else {
-      return 10.0 * powerOfTen;
-    }
-  }
-
   // 거리 파싱 헬퍼
   double _getDistanceValue(FlightLog flight, AirportProvider airportProvider) {
     try {
       final dep = airportProvider.allAirports.firstWhere(
-              (e) => e.iataCode == flight.departureIata,
-          orElse: () => Airport(iataCode: '', name: '', country: '', latitude: 0, longitude: 0));
+        (e) => e.iataCode == flight.departureIata,
+        orElse: () => Airport(
+          iataCode: '',
+          name: '',
+          country: '',
+          latitude: 0,
+          longitude: 0,
+        ),
+      );
       final arr = airportProvider.allAirports.firstWhere(
-              (e) => e.iataCode == flight.arrivalIata,
-          orElse: () => Airport(iataCode: '', name: '', country: '', latitude: 0, longitude: 0));
+        (e) => e.iataCode == flight.arrivalIata,
+        orElse: () => Airport(
+          iataCode: '',
+          name: '',
+          country: '',
+          latitude: 0,
+          longitude: 0,
+        ),
+      );
 
       if (dep.iataCode.isEmpty || arr.iataCode.isEmpty) return -1;
       if (dep.latitude == 0 && dep.longitude == 0) return -1;
       if (arr.latitude == 0 && arr.longitude == 0) return -1;
 
-      return _haversineDistance(dep.latitude, dep.longitude, arr.latitude, arr.longitude);
+      return _haversineDistance(
+        dep.latitude,
+        dep.longitude,
+        arr.latitude,
+        arr.longitude,
+      );
     } catch (e) {
       return -1;
     }
@@ -169,7 +168,6 @@ class _FlightOverviewStatsScreenState extends State<FlightOverviewStatsScreen> {
       // 3. 숫자만 있는 경우 (분 단위로 간주)
       final val = int.tryParse(d);
       if (val != null && val > 0) return val;
-
     } catch (e) {
       return -1;
     }
@@ -193,7 +191,9 @@ class _FlightOverviewStatsScreenState extends State<FlightOverviewStatsScreen> {
         final logDate = DateTime.parse(log.date);
         if (startDate != null && logDate.isBefore(startDate)) continue;
         if (endDate != null && logDate.isAfter(endDate)) continue;
-      } catch(e) { continue; }
+      } catch (e) {
+        continue;
+      }
 
       final distance = _getDistanceValue(log, airportProvider);
       if (distance > 0) {
@@ -221,7 +221,9 @@ class _FlightOverviewStatsScreenState extends State<FlightOverviewStatsScreen> {
         final logDate = DateTime.parse(log.date);
         if (startDate != null && logDate.isBefore(startDate)) continue;
         if (endDate != null && logDate.isAfter(endDate)) continue;
-      } catch (e) { continue; }
+      } catch (e) {
+        continue;
+      }
 
       final minutes = _getDurationValue(log);
       if (minutes > 0) {
@@ -252,7 +254,9 @@ class _FlightOverviewStatsScreenState extends State<FlightOverviewStatsScreen> {
         final logDate = DateTime.parse(log.date);
         if (startDate != null && logDate.isBefore(startDate)) continue;
         if (endDate != null && logDate.isAfter(endDate)) continue;
-      } catch (e) { continue; }
+      } catch (e) {
+        continue;
+      }
 
       final dist = _getDistanceValue(log, airportProvider);
       if (dist <= 0) continue;
@@ -289,7 +293,9 @@ class _FlightOverviewStatsScreenState extends State<FlightOverviewStatsScreen> {
         final logDate = DateTime.parse(log.date);
         if (startDate != null && logDate.isBefore(startDate)) continue;
         if (endDate != null && logDate.isAfter(endDate)) continue;
-      } catch (e) { continue; }
+      } catch (e) {
+        continue;
+      }
 
       final mins = _getDurationValue(log);
       if (mins <= 0) continue;
@@ -312,7 +318,10 @@ class _FlightOverviewStatsScreenState extends State<FlightOverviewStatsScreen> {
   // ---------------------------------------------------------------------------
 
   void _fetchMostFrequentStats() {
-    final airlineProvider = Provider.of<AirlineProvider>(context, listen: false);
+    final airlineProvider = Provider.of<AirlineProvider>(
+      context,
+      listen: false,
+    );
     setState(() {
       _mostFrequentFutures = {
         MostFrequentPeriod.day: airlineProvider.calculateMostFrequentPeriod(
@@ -339,31 +348,90 @@ class _FlightOverviewStatsScreenState extends State<FlightOverviewStatsScreen> {
     final startOfYear = DateTime(_interactiveYear, 1, 1);
     final endOfYear = DateTime(_interactiveYear, 12, 31, 23, 59, 59);
 
-    final airportProvider = Provider.of<AirportProvider>(context, listen: false);
-    final airlineProvider = Provider.of<AirlineProvider>(context, listen: false);
+    final airportProvider = Provider.of<AirportProvider>(
+      context,
+      listen: false,
+    );
+    final airlineProvider = Provider.of<AirlineProvider>(
+      context,
+      listen: false,
+    );
 
     setState(() {
       _distanceStatsFutures = {
-        'Last 7 Days': _calculateDistanceStatsLocally(startDate: startOfLast7Days, endDate: now, airportProvider: airportProvider, airlineProvider: airlineProvider),
-        'Last 30 Days': _calculateDistanceStatsLocally(startDate: startOfLast30Days, endDate: now, airportProvider: airportProvider, airlineProvider: airlineProvider),
-        'Last 365 Days': _calculateDistanceStatsLocally(startDate: startOfLast365Days, endDate: now, airportProvider: airportProvider, airlineProvider: airlineProvider),
-        '$_interactiveYear': _calculateDistanceStatsLocally(startDate: startOfYear, endDate: endOfYear, airportProvider: airportProvider, airlineProvider: airlineProvider),
-        'All Time': _calculateDistanceStatsLocally(airportProvider: airportProvider, airlineProvider: airlineProvider),
+        'Last 7 Days': _calculateDistanceStatsLocally(
+          startDate: startOfLast7Days,
+          endDate: now,
+          airportProvider: airportProvider,
+          airlineProvider: airlineProvider,
+        ),
+        'Last 30 Days': _calculateDistanceStatsLocally(
+          startDate: startOfLast30Days,
+          endDate: now,
+          airportProvider: airportProvider,
+          airlineProvider: airlineProvider,
+        ),
+        'Last 365 Days': _calculateDistanceStatsLocally(
+          startDate: startOfLast365Days,
+          endDate: now,
+          airportProvider: airportProvider,
+          airlineProvider: airlineProvider,
+        ),
+        '$_interactiveYear': _calculateDistanceStatsLocally(
+          startDate: startOfYear,
+          endDate: endOfYear,
+          airportProvider: airportProvider,
+          airlineProvider: airlineProvider,
+        ),
+        'All Time': _calculateDistanceStatsLocally(
+          airportProvider: airportProvider,
+          airlineProvider: airlineProvider,
+        ),
       };
 
       _durationStatsFutures = {
-        'Last 7 Days': _calculateDurationStatsLocally(startDate: startOfLast7Days, endDate: now, airlineProvider: airlineProvider),
-        'Last 30 Days': _calculateDurationStatsLocally(startDate: startOfLast30Days, endDate: now, airlineProvider: airlineProvider),
-        'Last 365 Days': _calculateDurationStatsLocally(startDate: startOfLast365Days, endDate: now, airlineProvider: airlineProvider),
-        '$_interactiveYear': _calculateDurationStatsLocally(startDate: startOfYear, endDate: endOfYear, airlineProvider: airlineProvider),
-        'All Time': _calculateDurationStatsLocally(airlineProvider: airlineProvider),
+        'Last 7 Days': _calculateDurationStatsLocally(
+          startDate: startOfLast7Days,
+          endDate: now,
+          airlineProvider: airlineProvider,
+        ),
+        'Last 30 Days': _calculateDurationStatsLocally(
+          startDate: startOfLast30Days,
+          endDate: now,
+          airlineProvider: airlineProvider,
+        ),
+        'Last 365 Days': _calculateDurationStatsLocally(
+          startDate: startOfLast365Days,
+          endDate: now,
+          airlineProvider: airlineProvider,
+        ),
+        '$_interactiveYear': _calculateDurationStatsLocally(
+          startDate: startOfYear,
+          endDate: endOfYear,
+          airlineProvider: airlineProvider,
+        ),
+        'All Time': _calculateDurationStatsLocally(
+          airlineProvider: airlineProvider,
+        ),
       };
 
       _countStatsFutures = {
-        'Last 7 Days': airlineProvider.calculateFlightCountStats(startDate: startOfLast7Days, endDate: now),
-        'Last 30 Days': airlineProvider.calculateFlightCountStats(startDate: startOfLast30Days, endDate: now),
-        'Last 365 Days': airlineProvider.calculateFlightCountStats(startDate: startOfLast365Days, endDate: now),
-        '$_interactiveYear': airlineProvider.calculateFlightCountStats(startDate: startOfYear, endDate: endOfYear),
+        'Last 7 Days': airlineProvider.calculateFlightCountStats(
+          startDate: startOfLast7Days,
+          endDate: now,
+        ),
+        'Last 30 Days': airlineProvider.calculateFlightCountStats(
+          startDate: startOfLast30Days,
+          endDate: now,
+        ),
+        'Last 365 Days': airlineProvider.calculateFlightCountStats(
+          startDate: startOfLast365Days,
+          endDate: now,
+        ),
+        '$_interactiveYear': airlineProvider.calculateFlightCountStats(
+          startDate: startOfYear,
+          endDate: endOfYear,
+        ),
         'All Time': airlineProvider.calculateFlightCountStats(),
       };
     });
@@ -394,25 +462,43 @@ class _FlightOverviewStatsScreenState extends State<FlightOverviewStatsScreen> {
         break;
     }
 
-    final airportProvider = Provider.of<AirportProvider>(context, listen: false);
-    final airlineProvider = Provider.of<AirlineProvider>(context, listen: false);
+    final airportProvider = Provider.of<AirportProvider>(
+      context,
+      listen: false,
+    );
+    final airlineProvider = Provider.of<AirlineProvider>(
+      context,
+      listen: false,
+    );
 
     setState(() {
       _longestShortestDistanceFutures = {
-        'All Time': _findLongestShortestDistanceLocally(startDate: startDate, endDate: endDate, airportProvider: airportProvider, airlineProvider: airlineProvider),
+        'All Time': _findLongestShortestDistanceLocally(
+          startDate: startDate,
+          endDate: endDate,
+          airportProvider: airportProvider,
+          airlineProvider: airlineProvider,
+        ),
       };
       _longestShortestDurationFutures = {
-        'All Time': _findLongestShortestDurationLocally(startDate: startDate, endDate: endDate, airlineProvider: airlineProvider),
-      };
-      _longestShortestCountFutures = {
-        'All Time': airlineProvider.findLongestShortestFlightByCount(startDate: startDate, endDate: endDate),
+        'All Time': _findLongestShortestDurationLocally(
+          startDate: startDate,
+          endDate: endDate,
+          airlineProvider: airlineProvider,
+        ),
       };
     });
   }
 
   void _fetchYearlyTrendData() {
-    final airlineProvider = Provider.of<AirlineProvider>(context, listen: false);
-    final airportProvider = Provider.of<AirportProvider>(context, listen: false);
+    final airlineProvider = Provider.of<AirlineProvider>(
+      context,
+      listen: false,
+    );
+    final airportProvider = Provider.of<AirportProvider>(
+      context,
+      listen: false,
+    );
     setState(() {
       _yearlyTrendFuture = _calculateYearlyTrendData(
         airlineProvider: airlineProvider,
@@ -451,13 +537,15 @@ class _FlightOverviewStatsScreenState extends State<FlightOverviewStatsScreen> {
           // 1. Distance Calculation (N/A excluded)
           final distance = _getDistanceValue(log, airportProvider);
           if (distance > 0) {
-            yearlyDistance[year] = (yearlyDistance[year] ?? 0.0) + distance * log.times;
+            yearlyDistance[year] =
+                (yearlyDistance[year] ?? 0.0) + distance * log.times;
           }
 
           // 2. Duration Calculation (N/A excluded)
           final minutes = _getDurationValue(log);
           if (minutes > 0) {
-            yearlyDuration[year] = (yearlyDuration[year] ?? 0.0) + minutes * log.times;
+            yearlyDuration[year] =
+                (yearlyDuration[year] ?? 0.0) + minutes * log.times;
           }
 
           // 3. Count Calculation
@@ -481,685 +569,214 @@ class _FlightOverviewStatsScreenState extends State<FlightOverviewStatsScreen> {
     return {'yearData': yearData};
   }
 
-  List<Widget> _buildStatsList() {
-    Map<String, Future<Map<String, double>>> currentFutures;
-    bool showAverage;
-
-    if (_selectedStatType == StatType.distance) {
-      currentFutures = _distanceStatsFutures;
-      showAverage = _showAverageDistance;
-    } else if (_selectedStatType == StatType.duration) {
-      currentFutures = _durationStatsFutures;
-      showAverage = _showAverageDuration;
-    } else {
-      currentFutures = _countStatsFutures;
-      showAverage = _showAverageCount;
+  Map<String, Future<Map<String, double>>> get _currentStatsFutures {
+    switch (_selectedStatType) {
+      case StatType.distance:
+        return _distanceStatsFutures;
+      case StatType.duration:
+        return _durationStatsFutures;
+      case StatType.count:
+        return _countStatsFutures;
     }
+  }
 
-    final keys = [
-      'Last 7 Days',
-      'Last 30 Days',
-      'Last 365 Days',
-      '$_interactiveYear',
-      'All Time',
-    ];
+  bool get _showAverage {
+    switch (_selectedStatType) {
+      case StatType.distance:
+        return _showAverageDistance;
+      case StatType.duration:
+        return _showAverageDuration;
+      case StatType.count:
+        return _showAverageCount;
+    }
+  }
 
-    final icons = [
-      Icons.calendar_today,
-      Icons.date_range,
-      Icons.event_note,
-      Icons.calendar_view_month,
-      Icons.all_inclusive,
-    ];
-
-    return List.generate(keys.length, (index) {
-      final key = keys[index];
-      final icon = icons[index];
-      final future = currentFutures[key];
-
-      return Padding(
-        padding: const EdgeInsets.only(bottom: 12.0),
-        child: _buildStatRow(
-          period: key,
-          icon: icon,
-          future: future!,
-          showAverage: showAverage,
-        ),
-      );
+  void _setShowAverage(bool value) {
+    setState(() {
+      if (_selectedStatType == StatType.distance) {
+        _showAverageDistance = value;
+      } else if (_selectedStatType == StatType.duration) {
+        _showAverageDuration = value;
+      } else {
+        _showAverageCount = value;
+      }
     });
   }
 
-  Widget _buildStatRow({
-    required String period,
-    required IconData icon,
-    required Future<Map<String, double>> future,
-    required bool showAverage,
-  }) {
-    return FutureBuilder<Map<String, double>>(
-      future: future,
-      builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting) {
-          return Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: Colors.grey.shade50,
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: Colors.grey.shade200,
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Icon(icon, size: 20, color: Colors.grey.shade400),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text(
-                    tr(period),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w500,
-                      color: Colors.grey.shade700,
-                    ),
-                  ),
-                ),
-                const SizedBox(
-                  width: 20,
-                  height: 20,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                ),
-              ],
-            ),
-          );
-        } else if (snapshot.hasError) {
-          return Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: Colors.red.shade50,
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Row(
-              children: [
-                Icon(icon, size: 20, color: Colors.red.shade300),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text(
-                    tr(period),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w500,
-                      color: Colors.red.shade700,
-                    ),
-                  ),
-                ),
-                Text(
-                  tr('Error'),
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                    color: Colors.red.shade700,
-                  ),
-                ),
-              ],
-            ),
-          );
-        } else if (snapshot.hasData) {
-          final value = showAverage ? snapshot.data!['average']! : snapshot.data!['total']!;
-          String formattedValue;
+  /// A total or average of the selected stat type, with its unit.
+  String _formatStat(double value) {
+    switch (_selectedStatType) {
+      case StatType.distance:
+        return tr('${_formatDistance(value)} km');
+      case StatType.duration:
+        return tr(_formatDuration(value));
+      case StatType.count:
+        return tr(_formatCount(value, isAverage: _showAverage));
+    }
+  }
 
-          if (_selectedStatType == StatType.distance) {
-            formattedValue = '${_formatDistance(value)} km';
-          } else if (_selectedStatType == StatType.duration) {
-            formattedValue = _formatDuration(value);
-          } else {
-            formattedValue = _formatCount(value, isAverage: showAverage);
-          }
+  String _statText(AsyncSnapshot<Map<String, double>> snapshot) {
+    if (snapshot.hasError) return tr('Error');
+    final data = snapshot.data;
+    if (data == null) {
+      return snapshot.connectionState == ConnectionState.waiting
+          ? '…'
+          : tr('No data');
+    }
+    return _formatStat(data[_showAverage ? 'average' : 'total']!);
+  }
 
-          return Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                colors: [
-                  _getStatTypeColor().withOpacity(0.05),
-                  _getStatTypeColor().withOpacity(0.02),
-                ],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-              ),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(
-                color: _getStatTypeColor().withOpacity(0.1),
-                width: 1,
-              ),
-            ),
-            child: Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: _getStatTypeColor().withOpacity(0.1),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Icon(icon, size: 20, color: _getStatTypeColor()),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text(
-                    tr(period),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w500,
-                      color: Colors.grey.shade700,
-                    ),
-                  ),
-                ),
-                Text(
-                  tr(formattedValue),
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.bold,
-                    color: _getStatTypeColor(),
-                  ),
-                ),
-              ],
-            ),
-          );
-        } else {
-          return Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: Colors.grey.shade50,
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Row(
-              children: [
-                Icon(icon, size: 20, color: Colors.grey.shade400),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text(
-                    tr(period),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w500,
-                      color: Colors.grey.shade700,
-                    ),
-                  ),
-                ),
-                Text(
-                  tr('No data'),
-                  style: TextStyle(
-                    fontSize: 14,
-                    color: Colors.grey.shade500,
-                  ),
-                ),
-              ],
-            ),
-          );
+  Widget _buildYearlyTrendCard() {
+    final String valueKey;
+    final String yAxisUnit;
+    switch (_selectedStatType) {
+      case StatType.distance:
+        valueKey = 'distance';
+        yAxisUnit = 'km';
+      case StatType.duration:
+        valueKey = 'duration';
+        yAxisUnit = 'hours';
+      case StatType.count:
+        valueKey = 'count';
+        yAxisUnit = 'flights';
+    }
+
+    return FutureBuilder<Map<String, dynamic>>(
+      future: _yearlyTrendFuture,
+      builder: (context, trend) {
+        final yearData =
+            trend.data?['yearData'] as List<Map<String, dynamic>>? ?? const [];
+        final values = [
+          for (final y in yearData) (y[valueKey] as num).toDouble(),
+        ];
+
+        String emptyText = tr('No data available.');
+        if (trend.hasError) {
+          emptyText = tr('Error loading trend data.');
+        } else if (trend.connectionState == ConnectionState.waiting) {
+          emptyText = '…';
+        } else if (yearData.isNotEmpty) {
+          emptyText = tr('No ${valueKey} data in the last 10 years');
         }
+
+        return FutureBuilder<Map<String, double>>(
+          future: _currentStatsFutures['$_interactiveYear'],
+          builder: (context, year) => StatsTrendCard(
+            label: [
+              tr('Yearly Trend (${valueKey})'),
+              tr('Last 10 Years'),
+              if (_showAverage) tr('Average'),
+            ].join(' · '),
+            value: _statText(year),
+            unit: _selectedStatType == StatType.count && year.hasData
+                ? tr('flights')
+                : '',
+            color: _getStatTypeColor(),
+            values: trend.hasError ? const [] : values,
+            bottomLabels: [for (final y in yearData) '${y['year']}'],
+            emptyText: emptyText,
+            trailing: _YearSelector(
+              year: _interactiveYear,
+              firstYear: _firstFlightYear(),
+              onChanged: _selectYear,
+            ),
+            tooltipOf: (index) {
+              final value = values[index];
+              final formatted = _selectedStatType == StatType.duration
+                  ? value.toStringAsFixed(0)
+                  : _formatLargeNumber(value, precision: 1);
+              return '${yearData[index]['year']}\n'
+                  '${tr('$formatted $yAxisUnit')}';
+            },
+          ),
+        );
       },
     );
   }
 
-  Widget _buildStatCategorySelector() {
-    return Row(
-      children: [
-        _buildCategoryButton(
-          label: 'Distance',
-          icon: Icons.flight,
-          isSelected: _selectedStatType == StatType.distance,
-          onTap: () => setState(() {
-            _selectedStatType = StatType.distance;
-            _fetchYearlyTrendData();
-          }),
-          color: Colors.blue,
-        ),
-        const SizedBox(width: 8),
-        _buildCategoryButton(
-          label: 'Duration',
-          icon: Icons.access_time,
-          isSelected: _selectedStatType == StatType.duration,
-          onTap: () => setState(() {
-            _selectedStatType = StatType.duration;
-            _fetchYearlyTrendData();
-          }),
-          color: Colors.purple,
-        ),
-        const SizedBox(width: 8),
-        _buildCategoryButton(
-          label: 'Count',
-          icon: Icons.format_list_numbered,
-          isSelected: _selectedStatType == StatType.count,
-          onTap: () => setState(() {
-            _selectedStatType = StatType.count;
-            _fetchYearlyTrendData();
-          }),
-          color: Colors.orange,
-        ),
-      ],
-    );
+  /// The earliest year the year selector can go back to.
+  int _firstFlightYear() {
+    var first = DateTime.now().year;
+    final logs = Provider.of<AirlineProvider>(
+      context,
+      listen: false,
+    ).allFlightLogs;
+    for (final log in logs) {
+      if (log.isCanceled) continue;
+      final year = DateTime.tryParse(log.date)?.year;
+      if (year != null && year < first) first = year;
+    }
+    return first;
   }
 
-  Widget _buildCategoryButton({
-    required String label,
-    required IconData icon,
-    required bool isSelected,
-    required VoidCallback onTap,
-    required Color color,
-  }) {
-    return Expanded(
-      child: GestureDetector(
-        onTap: onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 200),
-          padding: const EdgeInsets.symmetric(vertical: 16),
-          decoration: BoxDecoration(
-            gradient: isSelected
-                ? LinearGradient(
-              colors: [
-                color,
-                color.withOpacity(0.8),
-              ],
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-            )
-                : null,
-            color: isSelected ? null : Colors.grey.shade100,
-            borderRadius: BorderRadius.circular(12),
-            boxShadow: isSelected
-                ? [
-              BoxShadow(
-                color: color.withOpacity(0.3),
-                blurRadius: 8,
-                offset: const Offset(0, 4),
-              ),
-            ]
-                : null,
-          ),
-          child: Column(
+  Widget _buildPeriodChips() {
+    const periods = [
+      'Last 7 Days',
+      'Last 30 Days',
+      'Last 365 Days',
+      'All Time',
+    ];
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          // Two per row on narrow phones, four otherwise.
+          final columns = constraints.maxWidth < 320 ? 2 : 4;
+          return Column(
             children: [
-              Icon(
-                icon,
-                size: 22,
-                color: isSelected ? Colors.white : Colors.grey.shade600,
-              ),
-              const SizedBox(height: 4),
-              FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Text(
-                  tr(label),
-                  maxLines: 1,
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
-                    color: isSelected ? Colors.white : Colors.grey.shade600,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildSegmentedControl({
-    required bool showAverage,
-    required Function(bool) onChanged,
-  }) {
-    return Container(
-      padding: const EdgeInsets.all(3),
-      decoration: BoxDecoration(
-        color: Colors.grey.shade100,
-        borderRadius: BorderRadius.circular(10),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          _buildSegmentButton(
-            label: 'Total',
-            isSelected: !showAverage,
-            onTap: () => onChanged(false),
-          ),
-          _buildSegmentButton(
-            label: 'Average',
-            isSelected: showAverage,
-            onTap: () => onChanged(true),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildSegmentButton({
-    required String label,
-    required bool isSelected,
-    required VoidCallback onTap,
-  }) {
-    return GestureDetector(
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        decoration: BoxDecoration(
-          color: isSelected ? Colors.white : Colors.transparent,
-          borderRadius: BorderRadius.circular(7),
-          boxShadow: isSelected
-              ? [
-            BoxShadow(
-              color: Colors.black.withOpacity(0.05),
-              blurRadius: 4,
-              offset: const Offset(0, 1),
-            ),
-          ]
-              : null,
-        ),
-        child: Text(
-          tr(label),
-          maxLines: 1,
-          style: TextStyle(
-            fontSize: 13,
-            fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
-            color: isSelected ? Theme.of(context).primaryColor : Colors.grey.shade600,
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildLongestShortestFlightCard({
-    required String title,
-    required Future<Map<String, dynamic>> future,
-    required bool isCount,
-  }) {
-    return Container(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [
-            Theme.of(context).primaryColor.withOpacity(0.05),
-            Theme.of(context).primaryColor.withOpacity(0.02),
-          ],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(
-          color: Theme.of(context).primaryColor.withOpacity(0.1),
-          width: 1,
-        ),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(20.0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: Theme.of(context).primaryColor.withOpacity(0.1),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Icon(
-                    Icons.military_tech,
-                    color: Theme.of(context).primaryColor,
-                    size: 20,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Flexible(
-                  child: Text(
-                    tr(title),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.bold,
-                    ),
+              for (var row = 0; row < periods.length; row += columns) ...[
+                if (row > 0) const SizedBox(height: 7),
+                IntrinsicHeight(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (var i = row; i < row + columns; i++) ...[
+                        if (i > row) const SizedBox(width: 7),
+                        Expanded(child: _buildPeriodChip(periods[i])),
+                      ],
+                    ],
                   ),
                 ),
               ],
-            ),
-            const SizedBox(height: 20),
-            _buildPeriodSelector(),
-            const SizedBox(height: 20),
-            FutureBuilder<Map<String, dynamic>>(
-              future: future,
-              builder: (context, snapshot) {
-                if (snapshot.connectionState == ConnectionState.waiting) {
-                  return const Center(
-                    child: Padding(
-                      padding: EdgeInsets.all(20.0),
-                      child: CircularProgressIndicator(),
-                    ),
-                  );
-                } else if (snapshot.hasError) {
-                  return Center(
-                    child: Text(
-                      tr('Error loading data.'),
-                      style: TextStyle(color: Colors.red.shade600),
-                    ),
-                  );
-                } else if (snapshot.hasData) {
-                  final longestFlight = snapshot.data!['longest'] as FlightLog?;
-                  final shortestFlight = snapshot.data!['shortest'] as FlightLog?;
-
-                  return Column(
-                    children: [
-                      if (longestFlight != null)
-                        _buildFlightDetailCard(
-                          label: 'Longest',
-                          flight: longestFlight,
-                          color: Colors.blue,
-                          isCount: isCount,
-                        ),
-                      if (longestFlight != null && shortestFlight != null)
-                        const SizedBox(height: 16),
-                      if (shortestFlight != null)
-                        _buildFlightDetailCard(
-                          label: 'Shortest',
-                          flight: shortestFlight,
-                          color: Colors.orange,
-                          isCount: isCount,
-                        ),
-                      if (longestFlight == null && shortestFlight == null)
-                        Center(
-                          child: Padding(
-                            padding: const EdgeInsets.all(20.0),
-                            child: Text(
-                              tr('No flights in this period.'),
-                              style: TextStyle(color: Colors.grey.shade600),
-                            ),
-                          ),
-                        ),
-                    ],
-                  );
-                } else {
-                  return Center(
-                    child: Text(
-                      tr('No data available.'),
-                      style: TextStyle(color: Colors.grey.shade600),
-                    ),
-                  );
-                }
-              },
-            ),
-          ],
-        ),
+            ],
+          );
+        },
       ),
     );
   }
 
-  Widget _buildFlightDetailCard({
-    required String label,
-    required FlightLog flight,
-    required Color color,
-    required bool isCount,
-  }) {
-    final airportProvider = Provider.of<AirportProvider>(context, listen: false);
-    final departureAirport = airportProvider.allAirports.firstWhere(
-          (e) => e.iataCode == (flight.departureIata ?? ''),
-      orElse: () => Airport(iataCode: '', name: '', country: '', latitude: 0, longitude: 0),
-    );
-    final arrivalAirport = airportProvider.allAirports.firstWhere(
-          (e) => e.iataCode == (flight.arrivalIata ?? ''),
-      orElse: () => Airport(iataCode: '', name: '', country: '', latitude: 0, longitude: 0),
-    );
-
+  Widget _buildPeriodChip(String period) {
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 9),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: color.withOpacity(0.3),
-          width: 1.5,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: color.withOpacity(0.1),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
+        borderRadius: BorderRadius.circular(12),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                decoration: BoxDecoration(
-                  color: color.withOpacity(0.1),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Text(
-                  tr(label),
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: color,
-                    letterSpacing: 0.5,
-                  ),
-                ),
-              ),
-              const Spacer(),
-              Text(
-                tr(flight.date != 'Unknown'
-                    ? DateFormat('MMM d, y').format(DateTime.parse(flight.date))
-                    : 'Unknown'),
-                style: TextStyle(
-                  fontSize: 13,
-                  color: Colors.grey.shade600,
-                ),
-              ),
-            ],
+          Text(
+            tr(period),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 10, color: StatsColors.grey),
           ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      tr(flight.departureIata ?? 'N/A'),
-                      style: const TextStyle(
-                        fontSize: 24,
-                        fontWeight: FontWeight.bold,
-                        letterSpacing: 1,
-                      ),
-                    ),
-                  ],
+          const SizedBox(height: 3),
+          FutureBuilder<Map<String, double>>(
+            future: _currentStatsFutures[period],
+            builder: (context, snapshot) => FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(
+                _statText(snapshot),
+                maxLines: 1,
+                style: const TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w900,
+                  color: StatsColors.ink,
                 ),
               ),
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: color.withOpacity(0.1),
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(
-                  Icons.flight_takeoff,
-                  size: 16,
-                  color: color,
-                ),
-              ),
-              const SizedBox(width: 8),
-              Icon(
-                Icons.arrow_forward,
-                size: 16,
-                color: Colors.grey.shade400,
-              ),
-              const SizedBox(width: 8),
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: color.withOpacity(0.1),
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(
-                  Icons.flight_land,
-                  size: 16,
-                  color: color,
-                ),
-              ),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Text(
-                      tr(flight.arrivalIata ?? 'N/A'),
-                      style: const TextStyle(
-                        fontSize: 24,
-                        fontWeight: FontWeight.bold,
-                        letterSpacing: 1,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: Colors.grey.shade50,
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceAround,
-              children: [
-                if (!isCount && _selectedStatType == StatType.distance) ...[
-                  _buildInfoColumn(
-                    icon: Icons.straighten,
-                    label: 'Distance',
-                    value: _calculateFlightDistance(flight, airportProvider),
-                  ),
-                ],
-                if (!isCount && _selectedStatType == StatType.duration) ...[
-                  _buildInfoColumn(
-                    icon: Icons.access_time,
-                    label: 'Duration',
-                    value: flight.duration != null && flight.duration!.isNotEmpty
-                        ? _formatDurationFromString(flight.duration!)
-                        : 'N/A',
-                  ),
-                ],
-              ],
             ),
           ),
         ],
@@ -1167,675 +784,270 @@ class _FlightOverviewStatsScreenState extends State<FlightOverviewStatsScreen> {
     );
   }
 
-  Widget _buildInfoColumn({
-    required IconData icon,
-    required String label,
-    required String value,
-  }) {
-    return Column(
-      children: [
-        Icon(icon, size: 16, color: Colors.grey.shade600),
-        const SizedBox(height: 4),
-        Text(
-          tr(label),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            fontSize: 11,
-            color: Colors.grey.shade600,
-          ),
-        ),
-        const SizedBox(height: 2),
-        Text(
-          tr(value),
-          style: const TextStyle(
-            fontSize: 14,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-      ],
-    );
-  }
+  Widget _buildCustomRangeCard() {
+    final future = switch (_selectedStatType) {
+      StatType.distance => _customDistanceStatsFuture,
+      StatType.duration => _customDurationStatsFuture,
+      StatType.count => _customCountStatsFuture,
+    };
+    final format = DateFormat('MMM d, y');
 
-  Widget _buildPeriodSelector() {
-    return Container(
-      padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(
-        color: Colors.grey.shade100,
-        borderRadius: BorderRadius.circular(12),
+    return StatsCard(
+      title: tr(
+        '${format.format(_customStartDate!)} - ${format.format(_customEndDate!)}',
       ),
-      child: Row(
-        children: LongestShortestPeriod.values.map((period) {
-          final isSelected = _selectedLongestShortestPeriod == period;
-          String label;
-          switch (period) {
-            case LongestShortestPeriod.day:
-              label = 'Day';
-              break;
-            case LongestShortestPeriod.week:
-              label = 'Week';
-              break;
-            case LongestShortestPeriod.month:
-              label = 'Month';
-              break;
-            case LongestShortestPeriod.year:
-              label = 'Year';
-              break;
-            case LongestShortestPeriod.allTime:
-              label = 'All';
-              break;
+      child: FutureBuilder<Map<String, double>>(
+        future: future,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const Center(child: CircularProgressIndicator());
+          } else if (snapshot.hasError) {
+            return _buildMessage(tr('Error loading data.'));
+          } else if (!snapshot.hasData) {
+            return _buildMessage(tr('No data for this date range.'));
           }
-
-          return Expanded(
-            child: GestureDetector(
-              onTap: () {
-                setState(() {
-                  _selectedLongestShortestPeriod = period;
-                  _fetchLongestShortestStatsForPeriod(period);
-                });
-              },
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 200),
-                padding: const EdgeInsets.symmetric(vertical: 10),
-                decoration: BoxDecoration(
-                  color: isSelected ? Colors.white : Colors.transparent,
-                  borderRadius: BorderRadius.circular(8),
-                  boxShadow: isSelected
-                      ? [
-                    BoxShadow(
-                      color: Colors.black.withOpacity(0.05),
-                      blurRadius: 4,
-                      offset: const Offset(0, 1),
-                    ),
-                  ]
-                      : null,
-                ),
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Text(
-                    tr(label),
-                    textAlign: TextAlign.center,
-                    maxLines: 1,
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
-                      color: isSelected
-                          ? Theme.of(context).primaryColor
-                          : Colors.grey.shade600,
-                    ),
-                  ),
-                ),
+          final value = snapshot.data![_showAverage ? 'average' : 'total']!;
+          return FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(
+              _selectedStatType == StatType.count
+                  ? tr(
+                      '${_formatCount(value, isAverage: _showAverage)} flights',
+                    )
+                  : _formatStat(value),
+              maxLines: 1,
+              style: TextStyle(
+                fontSize: 24,
+                fontWeight: FontWeight.w900,
+                color: _getStatTypeColor(),
               ),
             ),
           );
-        }).toList(),
+        },
       ),
+    );
+  }
+
+  Widget _buildMessage(String text) => Text(
+    text,
+    textAlign: TextAlign.center,
+    style: const TextStyle(color: StatsColors.grey),
+  );
+
+  List<Widget> _buildLongestShortest() {
+    final future = _selectedStatType == StatType.distance
+        ? _longestShortestDistanceFutures['All Time']
+        : _longestShortestDurationFutures['All Time'];
+    if (future == null) return const [];
+
+    return [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(2, 18, 2, 8),
+        child: Text(
+          tr('Longest & Shortest Flights'),
+          style: const TextStyle(
+            fontSize: 17,
+            fontWeight: FontWeight.w900,
+            color: StatsColors.ink,
+          ),
+        ),
+      ),
+      StatsTabs(
+        labels: [tr('Day'), tr('Week'), tr('Month'), tr('Year'), tr('All')],
+        selected: _selectedLongestShortestPeriod.index,
+        onChanged: (i) {
+          final period = LongestShortestPeriod.values[i];
+          setState(() => _selectedLongestShortestPeriod = period);
+          _fetchLongestShortestStatsForPeriod(period);
+        },
+      ),
+      FutureBuilder<Map<String, dynamic>>(
+        future: future,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const StatsCard(
+              child: Center(child: CircularProgressIndicator()),
+            );
+          } else if (snapshot.hasError) {
+            return StatsCard(child: _buildMessage(tr('Error loading data.')));
+          } else if (!snapshot.hasData) {
+            return StatsCard(child: _buildMessage(tr('No data available.')));
+          }
+          final longest = snapshot.data!['longest'] as FlightLog?;
+          final shortest = snapshot.data!['shortest'] as FlightLog?;
+          if (longest == null && shortest == null) {
+            return StatsCard(
+              child: _buildMessage(tr('No flights in this period.')),
+            );
+          }
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (longest != null)
+                _buildFlightPass('Longest', longest, _getStatTypeColor()),
+              if (shortest != null)
+                _buildFlightPass('Shortest', shortest, StatsColors.transfer),
+            ],
+          );
+        },
+      ),
+    ];
+  }
+
+  Widget _buildFlightPass(String label, FlightLog flight, Color color) {
+    final airportProvider = Provider.of<AirportProvider>(
+      context,
+      listen: false,
+    );
+    final String value;
+    if (_selectedStatType == StatType.distance) {
+      value = _calculateFlightDistance(flight, airportProvider);
+    } else {
+      value = flight.duration != null && flight.duration!.isNotEmpty
+          ? _formatDurationFromString(flight.duration!)
+          : 'N/A';
+    }
+
+    return StatsPass(
+      tag: tr(label),
+      color: color,
+      from: flagIata(flight.departureIata, 'N/A'),
+      to: flagIata(flight.arrivalIata, 'N/A'),
+      date: tr(
+        flight.date != 'Unknown'
+            ? DateFormat('MMM d, y').format(DateTime.parse(flight.date))
+            : 'Unknown',
+      ),
+      footer: tr(value),
     );
   }
 
   Widget _buildMostFrequentPeriodCard() {
-    return Container(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [
-            Theme.of(context).primaryColor.withOpacity(0.05),
-            Theme.of(context).primaryColor.withOpacity(0.02),
-          ],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(
-          color: Theme.of(context).primaryColor.withOpacity(0.1),
-          width: 1,
-        ),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(20.0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: Theme.of(context).primaryColor.withOpacity(0.1),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Icon(
-                    Icons.trending_up,
-                    color: Theme.of(context).primaryColor,
-                    size: 20,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Flexible(
-                  child: Text(
-                    tr('Most Frequent Period'),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ),
-              ],
+    return StatsCard(
+      title: tr('Most Frequent Period'),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          StatsTabs(
+            labels: [tr('Day'), tr('Week'), tr('Month'), tr('Year')],
+            selected: _selectedMostFrequentPeriod.index,
+            onChanged: (i) => setState(
+              () => _selectedMostFrequentPeriod = MostFrequentPeriod.values[i],
             ),
-            const SizedBox(height: 20),
-            _buildMostFrequentPeriodSelector(),
-            const SizedBox(height: 20),
-            FutureBuilder<Map<String, dynamic>>(
-              future: _mostFrequentFutures[_selectedMostFrequentPeriod],
-              builder: (context, snapshot) {
-                if (snapshot.connectionState == ConnectionState.waiting) {
-                  return const Center(
-                    child: Padding(
-                      padding: EdgeInsets.all(20.0),
-                      child: CircularProgressIndicator(),
+          ),
+          const SizedBox(height: 10),
+          FutureBuilder<Map<String, dynamic>>(
+            future: _mostFrequentFutures[_selectedMostFrequentPeriod],
+            builder: (context, snapshot) {
+              if (snapshot.connectionState == ConnectionState.waiting) {
+                return const Center(child: CircularProgressIndicator());
+              } else if (snapshot.hasError) {
+                return _buildMessage(tr('Error loading data.'));
+              }
+              final most = snapshot.data?['most'] as MapEntry<String, int>?;
+              final least = snapshot.data?['least'] as MapEntry<String, int>?;
+              if (most == null && least == null) {
+                return _buildMessage(tr('No data available.'));
+              }
+              return Column(
+                children: [
+                  if (most != null)
+                    _buildFrequencyRow(
+                      label: 'Most Frequent',
+                      icon: Icons.trending_up,
+                      entry: most,
+                      color: StatsColors.transfer,
                     ),
-                  );
-                } else if (snapshot.hasError) {
-                  return Center(
-                    child: Text(
-                      tr('Error loading data.'),
-                      style: TextStyle(color: Colors.red.shade600),
+                  if (most != null && least != null)
+                    const Divider(height: 1, color: StatsColors.line),
+                  if (least != null)
+                    _buildFrequencyRow(
+                      label: 'Least Frequent',
+                      icon: Icons.trending_down,
+                      entry: least,
+                      color: StatsColors.grey,
                     ),
-                  );
-                } else if (snapshot.hasData) {
-                  final mostFrequent = snapshot.data!['most'] as MapEntry<String, int>?;
-                  final leastFrequent = snapshot.data!['least'] as MapEntry<String, int>?;
-
-                  return Column(
-                    children: [
-                      if (mostFrequent != null)
-                        _buildFrequencyCard(
-                          label: 'Most Frequent',
-                          period: _formatPeriodLabel(mostFrequent.key),
-                          count: mostFrequent.value,
-                          color: Colors.green,
-                        ),
-                      if (mostFrequent != null && leastFrequent != null)
-                        const SizedBox(height: 16),
-                      if (leastFrequent != null)
-                        _buildFrequencyCard(
-                          label: 'Least Frequent',
-                          period: _formatPeriodLabel(leastFrequent.key),
-                          count: leastFrequent.value,
-                          color: Colors.deepOrange,
-                        ),
-                      if (mostFrequent == null && leastFrequent == null)
-                        Center(
-                          child: Padding(
-                            padding: const EdgeInsets.all(20.0),
-                            child: Text(
-                              tr('No data available.'),
-                              style: TextStyle(color: Colors.grey.shade600),
-                            ),
-                          ),
-                        ),
-                    ],
-                  );
-                } else {
-                  return Center(
-                    child: Text(
-                      tr('No data available.'),
-                      style: TextStyle(color: Colors.grey.shade600),
-                    ),
-                  );
-                }
-              },
-            ),
-          ],
-        ),
+                ],
+              );
+            },
+          ),
+        ],
       ),
     );
   }
 
-  Widget _buildFrequencyCard({
+  Widget _buildFrequencyRow({
     required String label,
-    required String period,
-    required int count,
+    required IconData icon,
+    required MapEntry<String, int> entry,
     required Color color,
   }) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: color.withOpacity(0.3),
-          width: 1.5,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: color.withOpacity(0.1),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 10),
       child: Row(
         children: [
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: color.withOpacity(0.1),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Icon(
-              label == 'Most Frequent' ? Icons.trending_up : Icons.trending_down,
-              color: color,
-              size: 24,
-            ),
-          ),
-          const SizedBox(width: 16),
+          Icon(icon, size: 22, color: color),
+          const SizedBox(width: 10),
           Expanded(
+            flex: 2,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: color.withOpacity(0.1),
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  child: Text(
-                    tr(label),
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: color,
-                      letterSpacing: 0.5,
-                    ),
+                Text(
+                  tr(label),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w800,
+                    color: color,
                   ),
                 ),
-                const SizedBox(height: 8),
-                Text(
-                  tr(period),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold,
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    tr(_formatPeriodLabel(entry.key)),
+                    maxLines: 1,
+                    style: const TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w900,
+                      color: StatsColors.ink,
+                    ),
                   ),
                 ),
               ],
             ),
           ),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Text(
-                tr('$count'),
-                style: TextStyle(
-                  fontSize: 28,
-                  fontWeight: FontWeight.bold,
-                  color: color,
-                ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerRight,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Text(
+                    tr('${entry.value}'),
+                    style: const TextStyle(
+                      fontSize: 24,
+                      fontWeight: FontWeight.w900,
+                      color: StatsColors.ink,
+                    ),
+                  ),
+                  Text(
+                    tr('flights'),
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      color: StatsColors.grey,
+                    ),
+                  ),
+                ],
               ),
-              Text(
-                tr('flights'),
-                style: TextStyle(
-                  fontSize: 12,
-                  color: Colors.grey.shade600,
-                ),
-              ),
-            ],
+            ),
           ),
         ],
-      ),
-    );
-  }
-
-  Widget _buildMostFrequentPeriodSelector() {
-    return Container(
-      padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(
-        color: Colors.grey.shade100,
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Row(
-        children: MostFrequentPeriod.values.map((period) {
-          final isSelected = _selectedMostFrequentPeriod == period;
-          String label;
-          switch (period) {
-            case MostFrequentPeriod.day:
-              label = 'Day';
-              break;
-            case MostFrequentPeriod.week:
-              label = 'Week';
-              break;
-            case MostFrequentPeriod.month:
-              label = 'Month';
-              break;
-            case MostFrequentPeriod.year:
-              label = 'Year';
-              break;
-          }
-
-          return Expanded(
-            child: GestureDetector(
-              onTap: () {
-                setState(() {
-                  _selectedMostFrequentPeriod = period;
-                });
-              },
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 200),
-                padding: const EdgeInsets.symmetric(vertical: 10),
-                decoration: BoxDecoration(
-                  color: isSelected ? Colors.white : Colors.transparent,
-                  borderRadius: BorderRadius.circular(8),
-                  boxShadow: isSelected
-                      ? [
-                    BoxShadow(
-                      color: Colors.black.withOpacity(0.05),
-                      blurRadius: 4,
-                      offset: const Offset(0, 1),
-                    ),
-                  ]
-                      : null,
-                ),
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Text(
-                    tr(label),
-                    textAlign: TextAlign.center,
-                    maxLines: 1,
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
-                      color: isSelected
-                          ? Theme.of(context).primaryColor
-                          : Colors.grey.shade600,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          );
-        }).toList(),
-      ),
-    );
-  }
-
-  Widget _buildYearlyTrendCard() {
-    // 🚨 동적 값 키와 레이블 설정
-    String valueKey;
-    String yAxisUnit;
-    int decimalPrecision = 0;
-
-    if (_selectedStatType == StatType.distance) {
-      valueKey = 'distance';
-      yAxisUnit = 'km';
-    } else if (_selectedStatType == StatType.duration) {
-      valueKey = 'duration';
-      yAxisUnit = 'hours';
-      decimalPrecision = 0; // 🚨 수정: Duration 소수점 제거
-    } else {
-      valueKey = 'count';
-      yAxisUnit = 'flights';
-    }
-
-    return Container(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [
-            _getStatTypeColor().withOpacity(0.05),
-            _getStatTypeColor().withOpacity(0.02),
-          ],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(
-          color: _getStatTypeColor().withOpacity(0.1),
-          width: 1,
-        ),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(20.0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: _getStatTypeColor().withOpacity(0.1),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Icon(
-                    Icons.insights,
-                    color: _getStatTypeColor(),
-                    size: 20,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Flexible(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        tr('Yearly Trend (${valueKey})'),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 20,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      Text(
-                        tr('Last 10 Years'),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 13,
-                          color: Colors.grey.shade600,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 20),
-            FutureBuilder<Map<String, dynamic>>(
-              future: _yearlyTrendFuture,
-              builder: (context, snapshot) {
-                if (snapshot.connectionState == ConnectionState.waiting) {
-                  return const Center(
-                    child: Padding(
-                      padding: EdgeInsets.all(40.0),
-                      child: CircularProgressIndicator(),
-                    ),
-                  );
-                } else if (snapshot.hasError) {
-                  return Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(20.0),
-                      child: Text(
-                        tr('Error loading trend data.'),
-                        style: TextStyle(color: Colors.red.shade600),
-                      ),
-                    ),
-                  );
-                } else if (snapshot.hasData) {
-                  final yearData = snapshot.data!['yearData'] as List<Map<String, dynamic>>;
-
-                  // Calculate max Y value and appropriate interval
-                  final double rawMaxValue = yearData.map((y) => y[valueKey].toDouble()).reduce((a, b) => max(a, b).toDouble());
-                  final double niceInterval = _calculateNiceInterval(rawMaxValue);
-                  final double maxY = (rawMaxValue / niceInterval).ceilToDouble() * niceInterval;
-
-                  if (rawMaxValue == 0) {
-                    return Center(
-                      child: Padding(
-                        padding: const EdgeInsets.all(40.0),
-                        child: Text(
-                          tr('No ${valueKey} data in the last 10 years'),
-                          style: TextStyle(
-                            color: Colors.grey.shade600,
-                            fontSize: 15,
-                          ),
-                        ),
-                      ),
-                    );
-                  }
-
-                  return SizedBox(
-                    height: 200,
-                    child: LineChart(
-                      LineChartData(
-                        minY: 0,
-                        maxY: maxY,
-                        gridData: FlGridData(
-                          show: true,
-                          drawVerticalLine: false,
-                          horizontalInterval: niceInterval,
-                          getDrawingHorizontalLine: (value) {
-                            if (value % niceInterval == 0) {
-                              return FlLine(
-                                color: Colors.grey.shade200,
-                                strokeWidth: 1,
-                              );
-                            }
-                            return FlLine(color: Colors.transparent);
-                          },
-                        ),
-                        titlesData: FlTitlesData(
-                          leftTitles: AxisTitles(
-                            sideTitles: SideTitles(
-                              showTitles: true,
-                              reservedSize: 35,
-                              interval: niceInterval,
-                              getTitlesWidget: (value, meta) {
-
-                                String text;
-
-                                if (_selectedStatType == StatType.distance || _selectedStatType == StatType.count) {
-                                  // Distance/Count: 정수 & 스케일링 적용
-                                  text = _formatLargeNumber(value, precision: 0);
-                                } else {
-                                  // Duration: 정수 (소수점 제거)
-                                  text = value.toStringAsFixed(0);
-                                }
-
-                                return Text(
-                                  tr(text),
-                                  style: TextStyle(
-                                    color: Colors.grey.shade600,
-                                    fontSize: 11,
-                                  ),
-                                );
-                              },
-                            ),
-                          ),
-                          rightTitles: const AxisTitles(
-                            sideTitles: SideTitles(showTitles: false),
-                          ),
-                          topTitles: const AxisTitles(
-                            sideTitles: SideTitles(showTitles: false),
-                          ),
-                          bottomTitles: const AxisTitles(
-                            sideTitles: SideTitles(showTitles: false),
-                          ),
-                        ),
-                        borderData: FlBorderData(show: false),
-                        lineBarsData: [
-                          LineChartBarData(
-                            spots: List.generate(
-                              yearData.length,
-                                  (index) => FlSpot(
-                                index.toDouble(),
-                                yearData[index][valueKey].toDouble(),
-                              ),
-                            ),
-                            isCurved: true,
-                            preventCurveOverShooting: true,
-                            gradient: LinearGradient(
-                              colors: [
-                                _getStatTypeColor(),
-                                _getStatTypeColor().withOpacity(0.7),
-                              ],
-                            ),
-                            barWidth: 3,
-                            isStrokeCapRound: true,
-                            dotData: FlDotData(
-                              show: true,
-                              getDotPainter: (spot, percent, barData, index) {
-                                return FlDotCirclePainter(
-                                  radius: 4,
-                                  color: Colors.white,
-                                  strokeWidth: 2,
-                                  strokeColor: _getStatTypeColor(),
-                                );
-                              },
-                            ),
-                            belowBarData: BarAreaData(
-                              show: true,
-                              gradient: LinearGradient(
-                                colors: [
-                                  _getStatTypeColor().withOpacity(0.15),
-                                  _getStatTypeColor().withOpacity(0.05),
-                                ],
-                                begin: Alignment.topCenter,
-                                end: Alignment.bottomCenter,
-                              ),
-                            ),
-                          ),
-                        ],
-                        lineTouchData: LineTouchData(
-                          touchTooltipData: LineTouchTooltipData(
-                            getTooltipColor: (touchedSpot) => _getStatTypeColor().withOpacity(0.9),
-                            getTooltipItems: (touchedSpots) {
-                              return touchedSpots.map((spot) {
-                                final year = yearData[spot.x.toInt()]['year'];
-                                final value = yearData[spot.x.toInt()][valueKey];
-
-                                String formattedValue;
-
-                                if (_selectedStatType == StatType.distance || _selectedStatType == StatType.count) {
-                                  // Distance/Count: 소수점 1자리까지 스케일링
-                                  formattedValue = _formatLargeNumber(value, precision: 1);
-                                } else {
-                                  // Duration: 정수 (소수점 제거)
-                                  formattedValue = value.toStringAsFixed(0);
-                                }
-
-                                return LineTooltipItem(
-                                  '$year\n${tr('$formattedValue $yAxisUnit')}',
-                                  const TextStyle(
-                                    color: Colors.white,
-                                    fontWeight: FontWeight.w600,
-                                    fontSize: 12,
-                                  ),
-                                );
-                              }).toList();
-                            },
-                          ),
-                        ),
-                      ),
-                    ),
-                  );
-                } else {
-                  return Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(20.0),
-                      child: Text(
-                        tr('No data available.'),
-                        style: TextStyle(color: Colors.grey.shade600),
-                      ),
-                    ),
-                  );
-                }
-              },
-            ),
-          ],
-        ),
       ),
     );
   }
@@ -1856,9 +1068,6 @@ class _FlightOverviewStatsScreenState extends State<FlightOverviewStatsScreen> {
         final parts = period.split('-');
         final year = int.parse(parts[0]);
         final week = int.parse(parts[1]);
-        final firstDayOfYear = DateTime(year, 1, 1);
-        final daysToAdd = (week - 1) * 7;
-        final weekDate = firstDayOfYear.add(Duration(days: daysToAdd));
         return 'Week ${week}, ${year}';
       }
     } catch (e) {
@@ -1868,10 +1077,12 @@ class _FlightOverviewStatsScreenState extends State<FlightOverviewStatsScreen> {
   }
 
   String _formatDistance(double distance) {
-    return distance.toStringAsFixed(0).replaceAllMapped(
-      RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'),
+    return distance
+        .toStringAsFixed(0)
+        .replaceAllMapped(
+          RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'),
           (Match m) => '${m[1]},',
-    );
+        );
   }
 
   String _formatDuration(double duration) {
@@ -1904,18 +1115,34 @@ class _FlightOverviewStatsScreenState extends State<FlightOverviewStatsScreen> {
     }
   }
 
-  String _calculateFlightDistance(FlightLog flight, AirportProvider airportProvider) {
+  String _calculateFlightDistance(
+    FlightLog flight,
+    AirportProvider airportProvider,
+  ) {
     try {
       final departureAirport = airportProvider.allAirports.firstWhere(
-            (e) => e.iataCode == (flight.departureIata ?? ''),
-        orElse: () => Airport(iataCode: '', name: '', country: '', latitude: 0, longitude: 0),
+        (e) => e.iataCode == (flight.departureIata ?? ''),
+        orElse: () => Airport(
+          iataCode: '',
+          name: '',
+          country: '',
+          latitude: 0,
+          longitude: 0,
+        ),
       );
       final arrivalAirport = airportProvider.allAirports.firstWhere(
-            (e) => e.iataCode == (flight.arrivalIata ?? ''),
-        orElse: () => Airport(iataCode: '', name: '', country: '', latitude: 0, longitude: 0),
+        (e) => e.iataCode == (flight.arrivalIata ?? ''),
+        orElse: () => Airport(
+          iataCode: '',
+          name: '',
+          country: '',
+          latitude: 0,
+          longitude: 0,
+        ),
       );
 
-      if (departureAirport.iataCode.isEmpty || arrivalAirport.iataCode.isEmpty) {
+      if (departureAirport.iataCode.isEmpty ||
+          arrivalAirport.iataCode.isEmpty) {
         return 'N/A';
       }
 
@@ -1932,12 +1159,18 @@ class _FlightOverviewStatsScreenState extends State<FlightOverviewStatsScreen> {
     }
   }
 
-  double _haversineDistance(double lat1, double lon1, double lat2, double lon2) {
+  double _haversineDistance(
+    double lat1,
+    double lon1,
+    double lat2,
+    double lon2,
+  ) {
     const double earthRadius = 6371.0;
     final dLat = _degreesToRadians(lat2 - lat1);
     final dLon = _degreesToRadians(lon2 - lon1);
 
-    final a = sin(dLat / 2) * sin(dLat / 2) +
+    final a =
+        sin(dLat / 2) * sin(dLat / 2) +
         cos(_degreesToRadians(lat1)) *
             cos(_degreesToRadians(lat2)) *
             sin(dLon / 2) *
@@ -1976,8 +1209,14 @@ class _FlightOverviewStatsScreenState extends State<FlightOverviewStatsScreen> {
         _customStartDate = picked.start;
         _customEndDate = picked.end;
 
-        final airportProvider = Provider.of<AirportProvider>(context, listen: false);
-        final airlineProvider = Provider.of<AirlineProvider>(context, listen: false);
+        final airportProvider = Provider.of<AirportProvider>(
+          context,
+          listen: false,
+        );
+        final airlineProvider = Provider.of<AirlineProvider>(
+          context,
+          listen: false,
+        );
 
         _customDistanceStatsFuture = _calculateDistanceStatsLocally(
           startDate: _customStartDate,
@@ -1996,319 +1235,108 @@ class _FlightOverviewStatsScreenState extends State<FlightOverviewStatsScreen> {
           startDate: _customStartDate,
           endDate: _customEndDate,
         );
-
-        _customLongestShortestDistanceFuture = _findLongestShortestDistanceLocally(
-          airportProvider: airportProvider,
-          startDate: _customStartDate,
-          endDate: _customEndDate,
-          airlineProvider: airlineProvider,
-        );
-
-        _customLongestShortestDurationFuture = _findLongestShortestDurationLocally(
-          startDate: _customStartDate,
-          endDate: _customEndDate,
-          airlineProvider: airlineProvider,
-        );
-
-        _customLongestShortestCountFuture = airlineProvider.findLongestShortestFlightByCount(
-          startDate: _customStartDate,
-          endDate: _customEndDate,
-        );
       });
     }
+  }
+
+  void _selectStatType(StatType type) {
+    setState(() => _selectedStatType = type);
+    _fetchYearlyTrendData();
+  }
+
+  void _selectYear(int year) {
+    setState(() => _interactiveYear = year);
+    _fetchStats();
   }
 
   @override
   Widget build(BuildContext context) {
     Localizations.maybeLocaleOf(context);
-    return Scaffold(
-      backgroundColor: Colors.grey.shade50,
-      body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(16.0),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+    return StatsScaffold(
+      title: tr('Flight Overview'),
+      children: [
+        StatsTabs(
+          labels: [tr('Distance'), tr('Duration'), tr('Count')],
+          selected: _selectedStatType.index,
+          onChanged: (i) => _selectStatType(StatType.values[i]),
+        ),
+        _buildYearlyTrendCard(),
+        const SizedBox(height: 10),
+        Align(
+          alignment: Alignment.centerRight,
+          child: StatsTabs(
+            compact: true,
+            labels: [tr('Total'), tr('Average')],
+            selected: _showAverage ? 1 : 0,
+            onChanged: (i) => _setShowAverage(i == 1),
+          ),
+        ),
+        _buildPeriodChips(),
+        StatsDashedButton(
+          label: tr('Custom Date Range'),
+          color: _getStatTypeColor(),
+          onTap: _selectDateRange,
+        ),
+        if (_customStartDate != null && _customEndDate != null)
+          _buildCustomRangeCard(),
+        if (_selectedStatType == StatType.count)
+          _buildMostFrequentPeriodCard()
+        else
+          ..._buildLongestShortest(),
+      ],
+    );
+  }
+}
+
+/// ‹ year › stepper, limited to the years that have flights.
+class _YearSelector extends StatelessWidget {
+  const _YearSelector({
+    required this.year,
+    required this.firstYear,
+    required this.onChanged,
+  });
+
+  final int year, firstYear;
+  final ValueChanged<int> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget arrow(IconData icon, int target, bool enabled) => InkWell(
+      borderRadius: BorderRadius.circular(10),
+      onTap: enabled ? () => onChanged(target) : null,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+        child: Icon(
+          icon,
+          size: 20,
+          color: enabled ? StatsColors.ink : const Color(0xFFC4C7D0),
+        ),
+      ),
+    );
+    return Align(
+      alignment: Alignment.centerRight,
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Material(
+          color: StatsColors.line,
+          borderRadius: BorderRadius.circular(10),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              _buildStatCategorySelector(),
-              const SizedBox(height: 16),
-              Container(
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(20),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withOpacity(0.04),
-                      blurRadius: 10,
-                      offset: const Offset(0, 2),
-                    ),
-                  ],
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.all(20.0),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Flexible(
-                            child: Text(
-                              tr(_selectedStatType.toString().split('.').last.substring(0, 1).toUpperCase() +
-                                  _selectedStatType.toString().split('.').last.substring(1)),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 24,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ),
-                          _buildSegmentedControl(
-                            showAverage: (_selectedStatType == StatType.distance)
-                                ? _showAverageDistance
-                                : (_selectedStatType == StatType.duration
-                                ? _showAverageDuration
-                                : _showAverageCount),
-                            onChanged: (value) {
-                              setState(() {
-                                if (_selectedStatType == StatType.distance) {
-                                  _showAverageDistance = value;
-                                } else if (_selectedStatType == StatType.duration) {
-                                  _showAverageDuration = value;
-                                } else {
-                                  _showAverageCount = value;
-                                }
-                              });
-                            },
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 20),
-                      Column(
-                        children: _buildStatsList(),
-                      ),
-                      const SizedBox(height: 30),
-                      Row(
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.all(8),
-                            decoration: BoxDecoration(
-                              color: Theme.of(context).primaryColor.withOpacity(0.1),
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            child: Icon(
-                              Icons.date_range,
-                              color: Theme.of(context).primaryColor,
-                              size: 18,
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Flexible(
-                            child: Text(
-                              tr('Custom Date Range'),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 18,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                      SizedBox(
-                        width: double.infinity,
-                        child: ElevatedButton(
-                          onPressed: _selectDateRange,
-                          style: ElevatedButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(vertical: 16),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            elevation: 0,
-                            backgroundColor: Theme.of(context).primaryColor.withOpacity(0.1),
-                            foregroundColor: Theme.of(context).primaryColor,
-                          ),
-                          child:  Text(
-                            tr('Select Date Range'),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      if (_customStartDate != null && _customEndDate != null)
-                        Container(
-                          padding: const EdgeInsets.all(16),
-                          decoration: BoxDecoration(
-                            color: Colors.grey.shade50,
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                children: [
-                                  Icon(
-                                    Icons.event,
-                                    size: 16,
-                                    color: Colors.grey.shade600,
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Flexible(
-                                    child: Text(
-                                      tr('${DateFormat('MMM d, y').format(_customStartDate!)} - ${DateFormat('MMM d, y').format(_customEndDate!)}'),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: 14,
-                                        fontWeight: FontWeight.w500,
-                                        color: Colors.grey.shade700,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 12),
-                              if (_selectedStatType == StatType.distance)
-                                FutureBuilder<Map<String, double>>(
-                                  future: _customDistanceStatsFuture,
-                                  builder: (context, snapshot) {
-                                    if (snapshot.connectionState == ConnectionState.waiting) {
-                                      return const Center(child: CircularProgressIndicator());
-                                    } else if (snapshot.hasError) {
-                                      return Text(
-                                        tr('Error loading data.'),
-                                        style: TextStyle(color: Colors.red.shade600),
-                                      );
-                                    } else if (snapshot.hasData) {
-                                      final value = _showAverageDistance
-                                          ? snapshot.data!['average']!
-                                          : snapshot.data!['total']!;
-                                      return Text(
-                                        tr('${_formatDistance(value)} km'),
-                                        style: TextStyle(
-                                          fontSize: 22,
-                                          fontWeight: FontWeight.bold,
-                                          color: Theme.of(context).primaryColor,
-                                        ),
-                                      );
-                                    } else {
-                                      return Text(
-                                        tr('No data for this date range.'),
-                                        style: TextStyle(color: Colors.grey.shade600),
-                                      );
-                                    }
-                                  },
-                                ),
-                              if (_selectedStatType == StatType.duration)
-                                FutureBuilder<Map<String, double>>(
-                                  future: _customDurationStatsFuture,
-                                  builder: (context, snapshot) {
-                                    if (snapshot.connectionState == ConnectionState.waiting) {
-                                      return const Center(child: CircularProgressIndicator());
-                                    } else if (snapshot.hasError) {
-                                      return Text(
-                                        tr('Error loading data.'),
-                                        style: TextStyle(color: Colors.red.shade600),
-                                      );
-                                    } else if (snapshot.hasData) {
-                                      final value = _showAverageDuration
-                                          ? snapshot.data!['average']!
-                                          : snapshot.data!['total']!;
-                                      final formattedValue = _formatDuration(value);
-                                      return Text(
-                                        tr(formattedValue),
-                                        style: TextStyle(
-                                          fontSize: 22,
-                                          fontWeight: FontWeight.bold,
-                                          color: Theme.of(context).primaryColor,
-                                        ),
-                                      );
-                                    } else {
-                                      return Text(
-                                        tr('No data for this date range.'),
-                                        style: TextStyle(color: Colors.grey.shade600),
-                                      );
-                                    }
-                                  },
-                                ),
-                              if (_selectedStatType == StatType.count)
-                                FutureBuilder<Map<String, double>>(
-                                  future: _customCountStatsFuture,
-                                  builder: (context, snapshot) {
-                                    if (snapshot.connectionState == ConnectionState.waiting) {
-                                      return const Center(child: CircularProgressIndicator());
-                                    } else if (snapshot.hasError) {
-                                      return Text(
-                                        tr('Error loading data.'),
-                                        style: TextStyle(color: Colors.red.shade600),
-                                      );
-                                    } else if (snapshot.hasData) {
-                                      final value =
-                                      _showAverageCount ? snapshot.data!['average']! : snapshot.data!['total']!;
-                                      final formattedValue = _formatCount(value, isAverage: _showAverageCount);
-                                      return Text(
-                                        tr('$formattedValue flights'),
-                                        style: TextStyle(
-                                          fontSize: 22,
-                                          fontWeight: FontWeight.bold,
-                                          color: Theme.of(context).primaryColor,
-                                        ),
-                                      );
-                                    } else {
-                                      return Text(
-                                        tr('No data for this date range.'),
-                                        style: TextStyle(color: Colors.grey.shade600),
-                                      );
-                                    }
-                                  },
-                                ),
-                            ],
-                          ),
-                        ),
-                    ],
-                  ),
+              arrow(Icons.chevron_left_rounded, year - 1, year > firstYear),
+              Text(
+                '$year',
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w900,
+                  color: StatsColors.ink,
                 ),
               ),
-              const SizedBox(height: 16),
-              if (_selectedStatType == StatType.distance)
-                Builder(
-                  builder: (context) {
-                    final future = _longestShortestDistanceFutures['All Time'];
-                    if (future == null) {
-                      return const SizedBox.shrink();
-                    }
-                    return _buildLongestShortestFlightCard(
-                      title: 'Longest & Shortest Flights',
-                      future: future,
-                      isCount: false,
-                    );
-                  },
-                ),
-              if (_selectedStatType == StatType.duration)
-                Builder(
-                  builder: (context) {
-                    final future = _longestShortestDurationFutures['All Time'];
-                    if (future == null) {
-                      return const SizedBox.shrink();
-                    }
-                    return _buildLongestShortestFlightCard(
-                      title: 'Longest & Shortest Flights',
-                      future: future,
-                      isCount: false,
-                    );
-                  },
-                ),
-              if (_selectedStatType == StatType.count) _buildMostFrequentPeriodCard(),
-              const SizedBox(height: 16),
-              _buildYearlyTrendCard(),
-              const SizedBox(height: 20),
+              arrow(
+                Icons.chevron_right_rounded,
+                year + 1,
+                year < DateTime.now().year,
+              ),
             ],
           ),
         ),

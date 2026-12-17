@@ -42,12 +42,12 @@ svg.inline { width: 16px; height: 16px; vertical-align: -3px; }
 h1 { font: 800 clamp(40px, 11vw, 64px)/0.95 var(--font-display); letter-spacing: -.02em; margin: 6px 0 4px; text-wrap: balance; }
 .hero-text p { margin: 0; font-weight: 500; }
 
-.glance { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 1px; margin: 0;
+.glance { display: grid; grid-template-columns: repeat(auto-fit, minmax(88px, 1fr)); gap: 1px; margin: 0;
   background: var(--line); border: 1px solid var(--line); border-radius: 16px; overflow: hidden; }
-.glance div { background: var(--surface); padding: 12px 14px; min-width: 0; }
-.glance dt { font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
-.glance dd { margin: 2px 0 0; font: 800 22px/1.2 var(--font-display); font-variant-numeric: tabular-nums; }
-.glance small { display: block; font-size: 12px; color: var(--muted); }
+.glance div { background: var(--surface); padding: 10px 11px; min-width: 0; }
+.glance dt { font-size: 10px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.glance dd { margin: 2px 0 0; font: 800 19px/1.2 var(--font-display); font-variant-numeric: tabular-nums; }
+.glance small { display: block; font-size: 11px; color: var(--muted); }
 .glance dd.status { font: 800 18px/1.2 var(--font-display); margin-top: 3px; }
 
 .money { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
@@ -422,8 +422,8 @@ section[aria-labelledby] { scroll-margin-top: 56px; }
 .souv .where { font-size: 13px; color: var(--muted); }
 .souv .tip { font-size: 13px; padding: 8px 10px; background: var(--accent-soft); border-radius: 10px; }
 
-.glance dd.safety { display: flex; align-items: center; gap: 5px; min-height: 1.2em; }
-.glance dd.safety i { width: 14px; height: 14px; border-radius: 50%; background: var(--line); flex: none; }
+.glance dd.safety { display: flex; align-items: center; gap: 4px; min-height: 1.2em; }
+.glance dd.safety i { width: 12px; height: 12px; border-radius: 50%; background: var(--line); flex: none; }
 .glance dd.safety i.on { background: var(--sc); }
 .safety.lv1 { --sc: #2ECC71; } .safety.lv2 { --sc: #F1C40F; } .safety.lv3 { --sc: #E67E22; }
 .safety.lv4 { --sc: #E74C3C; } .safety.lv5 { --sc: #2C2C2C; }
@@ -1154,9 +1154,8 @@ section[aria-labelledby] { scroll-margin-top: 56px; }
     <details class="sources"><summary>Sources for prices and hours</summary><ul></ul>
       <p class="muted">Taxi costs are estimates from straight-line distance and the metered fare. Map positions are approximate.</p></details>
   </section>
-  <section aria-labelledby="h-tours"><h2 id="h-tours">Tours &amp; activities</h2><div class="tiles two">
-          <a class="tile" href="https://www.getyourguide.com/s/?q=Jinan&amp;partner_id=EMZVISH&amp;utm_medium=online_publisher" target="_blank" rel="noopener sponsored"><b>GetYourGuide</b><span>Tours &amp; activities</span></a>
-          <a class="tile" href="https://www.klook.com/search/result/?query=Jinan" target="_blank" rel="noopener sponsored"><b>Klook</b><span>Tours &amp; activities</span></a>
+  <section aria-labelledby="h-tours"><h2 id="h-tours">Tours &amp; activities</h2><div class="tiles" style="grid-template-columns:1fr">
+          <a class="tile" href="https://www.getyourguide.com/jinan-l1245/?partner_id=EMZVISH&amp;utm_medium=online_publisher" target="_blank" rel="noopener sponsored"><b>GetYourGuide</b><span>Tours &amp; activities</span></a>
         </div></section>
   <section aria-labelledby="h-souvenirs"><h2 id="h-souvenirs">Souvenirs</h2><div class="souv"><article><span class="pic p10" aria-hidden="true"></span><div class="body"><h3>Zhangqiu Cast Iron Wok</h3><div class="price">CNY 200–600<small>1 piece, about 30 cm · estimate</small></div><p>A hand-forged iron wok from Zhangqiu, a town near Jinan known for its long tradition of metalwork in Shandong. Local cooks have valued these pans for generations.</p><div class="where">Where: Official Zhangqiu iron pot brand stores or department store kitchenware sections</div><div class="tip">Check the weight before you buy, since a wok this size is heavy, and factor that into your luggage.</div></div></article></div></section>
   <section aria-labelledby="h-flights"><h2 id="h-flights">Flights</h2><form id="flight-form" class="flight-form">

@@ -237,7 +237,7 @@ class _OttomanEmpireMapScreenState extends State<OttomanEmpireMapScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                   Text(tr('Legend'), style: TextStyle(fontWeight: FontWeight.bold)),
+                   Text(tr('Map Legend'), style: TextStyle(fontWeight: FontWeight.bold)),
                   const SizedBox(height: 8),
                   Row(children: [Container(width: 12, height: 12, decoration: BoxDecoration(color: Colors.red.withOpacity(0.5), shape: BoxShape.circle)), const SizedBox(width: 8),  Text(tr('Visited (Inside Empire)'))]),
                   const SizedBox(height: 4),

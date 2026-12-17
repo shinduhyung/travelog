@@ -9,6 +9,8 @@ import 'package:flutter/services.dart';
 import 'package:jidoapp/l10n/app_localizations.dart';
 import 'package:jidoapp/providers/auth_provider.dart' as custom_auth;
 import 'package:jidoapp/screens/calendar_screen.dart';
+import 'package:jidoapp/services/christmas_campaign.dart';
+import 'package:jidoapp/widgets/christmas/christmas_decor.dart';
 import 'package:jidoapp/screens/favorites_screen.dart';
 import 'package:jidoapp/screens/login_prompt_screen.dart';
 import 'package:jidoapp/screens/passport_screen.dart';
@@ -71,6 +73,7 @@ class MyHubBoard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     Localizations.maybeLocaleOf(context);
+    final xmas = ChristmasCampaign.themeActive;
     final tiles = <Widget>[
       for (final item in myHubItems)
         _ShortcutTile(
@@ -95,11 +98,14 @@ class MyHubBoard extends StatelessWidget {
         // 기존 My Trips 섹션 제목과 같은 형식
         Row(
           children: [
-            Container(
-              width: 4,
-              height: 20,
-              decoration: BoxDecoration(color: _darkMint, borderRadius: BorderRadius.circular(2)),
-            ),
+            if (xmas)
+              const HollySprig()
+            else
+              Container(
+                width: 4,
+                height: 20,
+                decoration: BoxDecoration(color: _darkMint, borderRadius: BorderRadius.circular(2)),
+              ),
             const SizedBox(width: 8),
             Text(
               tr('My Hub'),
@@ -108,8 +114,9 @@ class MyHubBoard extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 14),
-        Container(
-          padding: const EdgeInsets.fromLTRB(10, 16, 10, 14),
+        _snowCapped(xmas, Container(
+          // 눈이 아이콘을 덮지 않게 크리스마스에는 위를 조금 더 띄운다
+          padding: EdgeInsets.fromLTRB(10, xmas ? 22 : 16, 10, 14),
           decoration: BoxDecoration(
             color: Colors.white,
             borderRadius: BorderRadius.circular(24),
@@ -130,11 +137,13 @@ class MyHubBoard extends StatelessWidget {
               ],
             ],
           ),
-        ),
+        )),
       ],
     );
   }
 }
+
+Widget _snowCapped(bool xmas, Widget card) => xmas ? SnowCapped(child: card) : card;
 
 class _ShortcutTile extends StatelessWidget {
   final IconData icon;
@@ -156,7 +165,10 @@ class _ShortcutTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return GestureDetector(
-      onTap: onTap,
+      onTap: () {
+        if (isNew) NewTags.open('hub_$label');
+        onTap();
+      },
       behavior: HitTestBehavior.opaque,
       child: Column(
         children: [
@@ -179,7 +191,7 @@ class _ShortcutTile extends StatelessWidget {
             ),
             child: Icon(icon, color: filled ? Colors.white : color, size: 23),
           ),
-              if (isNew) const Positioned(top: -8, right: -14, child: NewTag()),
+              if (isNew) Positioned(top: -8, right: -14, child: NewTag('hub_$label')),
             ],
           ),
           const SizedBox(height: 7),

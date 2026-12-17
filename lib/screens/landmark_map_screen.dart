@@ -10,6 +10,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:jidoapp/l10n/app_localizations.dart';
 import 'package:flutter/services.dart';
+import 'package:country_flags/country_flags.dart';
 import 'package:flutter_colorpicker/flutter_colorpicker.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_rating_bar/flutter_rating_bar.dart';
@@ -23,8 +24,9 @@ import 'package:jidoapp/models/landmarks_model.dart';
 import 'package:jidoapp/models/visit_date_model.dart';
 import 'package:jidoapp/providers/country_provider.dart';
 import 'package:jidoapp/providers/landmarks_provider.dart';
-import 'package:jidoapp/widgets/landmark_info_card.dart';
-import 'package:jidoapp/widgets/my_match_badge.dart';
+import 'package:jidoapp/widgets/landmark_map_theme.dart';
+import 'package:jidoapp/widgets/landmark_map_view.dart';
+import 'package:jidoapp/widgets/landmark_detail_sheet.dart';
 
 // --- Enums and Models ---
 enum MapFilter { all, visited }
@@ -103,9 +105,12 @@ class _LandmarkMapScreenState extends State<LandmarkMapScreen> {
   Map<String, Color> _continentColors = {};
   Map<String, Color> _subregionColors = {};
 
+  late final LandmarkMapTheme _theme = LandmarkMapTheme.of(widget.title);
+  LandmarkListFilter _listFilter = LandmarkListFilter.all;
+
   // Toggles
   bool _showUnvisited = false;
-  bool _showWishlist = true;
+  bool _showWishlist = false;
 
   @override
   void initState() {
@@ -208,7 +213,7 @@ class _LandmarkMapScreenState extends State<LandmarkMapScreen> {
         _unknownRatingColor = Color(prefs.getInt('landmarkUnknownRatingColor') ?? Colors.grey.shade400.value);
 
         _showUnvisited = prefs.getBool('showLandmarkUnvisited') ?? false;
-        _showWishlist = prefs.getBool('showLandmarkWishlist') ?? true;
+        _showWishlist = prefs.getBool('showLandmarkWishlist') ?? false;
 
         final visitRangesJson = prefs.getString('landmarkByVisitRanges');
         if (visitRangesJson != null) {
@@ -402,509 +407,236 @@ class _LandmarkMapScreenState extends State<LandmarkMapScreen> {
     }
   }
 
-  Widget _buildBlurContainer({required Widget child, double borderRadius = 16.0}) {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(borderRadius),
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 10.0, sigmaY: 10.0),
-        child: Container(
-          decoration: BoxDecoration(
-            color: Colors.white.withOpacity(0.75),
-            borderRadius: BorderRadius.circular(borderRadius),
-            border: Border.all(color: Colors.white.withOpacity(0.4), width: 1.0),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withOpacity(0.05),
-                blurRadius: 10,
-                offset: const Offset(0, 4),
-              ),
-            ],
-          ),
-          child: child,
-        ),
-      ),
-    );
-  }
-
-  Widget _buildIconButton({required IconData icon, required VoidCallback onPressed, required String tooltip}) {
-    return IconButton(
-      icon: Icon(icon, size: 22, color: Colors.grey.shade800),
-      onPressed: onPressed,
-      tooltip: tr(tooltip),
-      visualDensity: VisualDensity.compact,
-      splashRadius: 20,
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     Localizations.maybeLocaleOf(context);
-    final countryProvider = Provider.of<CountryProvider>(context, listen: false);
-    Color? themeColor;
-
-    final countryFromTitle = countryProvider.allCountries.firstWhereOrNull((c) => c.name == widget.title);
-
-    if (countryFromTitle != null) {
-      themeColor = countryFromTitle.themeColor;
-    } else {
-      if (widget.allItems.isNotEmpty) {
-        var commonCountries = widget.allItems.first.countriesIsoA3.toSet();
-        for (var landmark in widget.allItems.skip(1)) {
-          commonCountries.retainWhere((iso) => landmark.countriesIsoA3.contains(iso));
-          if (commonCountries.isEmpty) break;
-        }
-
-        if (commonCountries.length == 1) {
-          final singleCountryIsoA3 = commonCountries.first;
-          try {
-            final country = countryProvider.allCountries.firstWhere((c) => c.isoA3 == singleCountryIsoA3);
-            themeColor = country.themeColor;
-          } catch (e) {
-            themeColor = null;
-          }
-        }
-      }
+    final theme = _theme;
+    final provider = context.watch<LandmarksProvider>();
+    final countries = context.read<CountryProvider>();
+    bool passes(Landmark item) => switch (_listFilter) {
+          LandmarkListFilter.all => true,
+          LandmarkListFilter.visited =>
+            provider.visitedLandmarks.contains(item.name),
+          LandmarkListFilter.wishlist =>
+            provider.wishlistedLandmarks.contains(item.name),
+        };
+    (String, String?) countryOf(Landmark item) {
+      if (item.countriesIsoA3.isEmpty) return ('', null);
+      final iso = item.countriesIsoA3.first;
+      final country =
+          countries.allCountries.firstWhereOrNull((c) => c.isoA3 == iso);
+      return (country?.name ?? iso, country?.isoA2);
     }
 
-    final finalThemeColor = themeColor ?? Theme.of(context).primaryColor;
+    final list = _visibleItems.where(passes).toList();
+    final selected = _selectedItem;
+    final visitedCount = widget.allItems
+        .where((item) => provider.visitedLandmarks.contains(item.name))
+        .length;
+    final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
 
     return Scaffold(
+      backgroundColor: theme.paper,
       body: SafeArea(
-        child: Column(
-          children: [
-            Expanded(flex: 3, child: _buildMap()),
-            Expanded(flex: 4, child: _buildChecklistSection(finalThemeColor)),
-          ],
+        child: LayoutBuilder(
+          builder: (context, constraints) => Stack(
+            children: [
+              Column(
+                children: [
+                  // The header folds away while typing so results stay visible.
+                  if (!keyboardOpen)
+                    LandmarkMapHeader(
+ theme: theme,
+                      title: widget.title,
+                      visited: visitedCount,
+                      total: widget.allItems.length,
+                      onSettings: _showColorSettingsDialog,
+                    ),
+                  Container(
+                    height: constraints.maxHeight * (keyboardOpen ? .2 : .3),
+                    margin: const EdgeInsets.fromLTRB(14, 8, 14, 8),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(color: theme.line),
+                    ),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(16),
+                      child: _buildThemedMap(provider, passes),
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    child: LandmarkMapFilterBar(
+ theme: theme,
+                      controller: _searchController,
+                      filter: _listFilter,
+                      onFilter: (value) => setState(() {
+                        _listFilter = value;
+                        _selectedItem = null;
+                      }),
+                    ),
+                  ),
+                  Expanded(
+                    child: ListView.builder(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      keyboardDismissBehavior:
+                          ScrollViewKeyboardDismissBehavior.onDrag,
+                      itemCount: list.length,
+                      itemBuilder: (context, index) {
+                        final item = list[index];
+                        final (country, isoA2) = countryOf(item);
+                        return LandmarkMapRow(
+                          theme: theme,
+                          name: item.name,
+                          photo: LandmarkMapPhoto(theme: theme, item: item),
+                          meta: tr(country),
+                          metaLeading: _flag(isoA2),
+                          visited:
+                              provider.visitedLandmarks.contains(item.name),
+                          wished:
+                              provider.wishlistedLandmarks.contains(item.name),
+                          onTap: () {
+                            FocusScope.of(context).unfocus();
+                            setState(() => _selectedItem = item);
+                          },
+                          onVisited: () =>
+                              provider.toggleVisitedStatus(item.name),
+                          onWish: () =>
+                              provider.toggleWishlistStatus(item.name),
+                        );
+                      },
+                    ),
+                  ),
+                ],
+              ),
+              if (selected != null)
+                Positioned(
+                  left: 12,
+                  right: 12,
+                  bottom: 12,
+                  child: Center(
+                    child: LandmarkMapCard(
+                      theme: theme,
+                      name: selected.name,
+                      photo: LandmarkMapPhoto(theme: theme, item: selected),
+                      meta: [
+                        tr(countryOf(selected).$1),
+                        if (selected.global_rank > 0)
+                          '#${selected.global_rank}',
+                      ].join(' · '),
+                      metaLeading: _flag(countryOf(selected).$2),
+                      overview: selected.overview == null
+                          ? ''
+                          : tr(selected.overview!),
+                      visited:
+                          provider.visitedLandmarks.contains(selected.name),
+                      wished:
+                          provider.wishlistedLandmarks.contains(selected.name),
+                      maxHeight: constraints.maxHeight - 90,
+                      onClose: () => setState(() => _selectedItem = null),
+                      onVisited: () =>
+                          provider.toggleVisitedStatus(selected.name),
+                      onWish: () =>
+                          provider.toggleWishlistStatus(selected.name),
+                      onDetails: () => showLandmarkDetailSheet(
+                          context, selected, theme.accent),
+                    ),
+                  ),
+                ),
+            ],
+          ),
         ),
       ),
     );
   }
 
-  Widget _buildMap() {
-    final landmarksProvider = context.watch<LandmarksProvider>();
+  Widget? _flag(String? isoA2) => isoA2 == null
+      ? null
+      : SizedBox(
+          width: 17, height: 12, child: CountryFlag.fromCountryCode(isoA2));
+
+  Widget _buildThemedMap(
+      LandmarksProvider provider, bool Function(Landmark) passes) {
+    final theme = _theme;
     final countryProvider = context.read<CountryProvider>();
+    final plain = <Marker>[];
+    final flagged = <Marker>[];
+    for (final item in widget.allItems) {
+      if (item.latitude == 0 && item.longitude == 0) continue;
+      if (!passes(item)) continue;
+      final visited = provider.visitedLandmarks.contains(item.name);
+      final wished = provider.wishlistedLandmarks.contains(item.name);
+      final marked = visited ||
+          (wished &&
+              (_showWishlist || _listFilter == LandmarkListFilter.wishlist));
+      if (!marked && !_showUnvisited) continue;
 
-    List<Landmark> itemsToShow;
-    if (_showUnvisited) {
-      itemsToShow = widget.allItems;
-    } else {
-      itemsToShow = widget.allItems.where((item) {
-        final isVisited = landmarksProvider.visitedLandmarks.contains(item.name);
-        final isWishlisted = landmarksProvider.wishlistedLandmarks.contains(item.name);
-
-        if (_colorMode == LandmarkColorMode.wishlist) return isWishlisted;
-        if (_showWishlist && isWishlisted) return true;
-
-        return isVisited;
-      }).toList();
+      var color = _getMarkerColor(item, provider, countryProvider);
+      // Unchanged default colours take the category's own.
+      if (visited && color.value == Colors.purple.value) {
+        color = theme.accent;
+      } else if (!visited && wished) {
+        color = theme.wish;
+      }
+      (marked ? flagged : plain).add(Marker(
+        width: 28,
+        height: 28,
+        point: LatLng(item.latitude, item.longitude),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => setState(() => _selectedItem = item),
+          child: Center(
+            child: Container(
+              width: marked ? 11 : 6,
+              height: marked ? 11 : 6,
+              decoration: BoxDecoration(
+                color: marked ? color : theme.muted,
+                shape: BoxShape.circle,
+                border:
+                    Border.all(color: Colors.white, width: marked ? 1.6 : .8),
+              ),
+            ),
+          ),
+        ),
+      ));
     }
 
-    return Stack(
+    return FlutterMap(
+      mapController: _mapController,
+      options: MapOptions(
+        initialCenter: const LatLng(40, 20),
+        initialZoom: 1.2,
+        onPositionChanged: _onMapChanged,
+        onMapReady: () {
+          if (mounted) {
+            setState(() => _isMapReady = true);
+            _filterVisibleItems();
+          }
+        },
+        onTap: (_, __) => setState(() => _selectedItem = null),
+        interactionOptions: const InteractionOptions(
+            flags: InteractiveFlag.all & ~InteractiveFlag.rotate),
+        backgroundColor: theme.sea,
+      ),
       children: [
-        FlutterMap(
-          mapController: _mapController,
-          options: MapOptions(
-            initialCenter: const LatLng(40, 0),
-            initialZoom: 0.8,
-            onPositionChanged: _onMapChanged,
-            onMapReady: () {
-              if (mounted) {
-                setState(() => _isMapReady = true);
-                _filterVisibleItems();
-              }
-            },
-            onTap: (_, __) => setState(() => _selectedItem = null),
-            cameraConstraint: CameraConstraint.unconstrained(),
-            backgroundColor: Colors.white,
-          ),
-          children: [
-            PolygonLayer(
-              polygons: countryProvider.allCountries.expand((country) {
-                return country.polygonsData.map((polygonData) => Polygon(
+        PolygonLayer(
+          polygons: countryProvider.allCountries.expand((country) {
+            return country.polygonsData.map((polygonData) => Polygon(
                   points: polygonData.first,
-                  holePointsList: polygonData.length > 1 ? polygonData.sublist(1) : null,
-                  color: Colors.grey.withOpacity(0.15),
-                  borderColor: Colors.white,
-                  borderStrokeWidth: 0.5,
+                  holePointsList:
+                      polygonData.length > 1 ? polygonData.sublist(1) : null,
+                  color: theme.land,
+                  borderColor: theme.sea,
+                  borderStrokeWidth: .7,
                   isFilled: true,
                 ));
-              }).toList(),
-            ),
-            MarkerLayer(
-              markers: itemsToShow.map((item) {
-                final markerColor = _getMarkerColor(item, landmarksProvider, countryProvider);
-                const IconData markerIcon = Icons.circle;
-
-                return Marker(
-                  width: 5,
-                  height: 5,
-                  point: LatLng(item.latitude, item.longitude),
-                  child: GestureDetector(
-                    onTap: () => setState(() => _selectedItem = item),
-                    child: Tooltip(
-                        message: item.name,
-                        child: Icon(
-                            markerIcon,
-                            color: markerColor,
-                            size: 5,
-                            shadows: const [Shadow(color: Colors.black54, blurRadius: 1.0)]
-                        )
-                    ),
-                  ),
-                );
-              }).toList(),
-            ),
-            if (_selectedItem != null)
-              MarkerLayer(
-                  markers: [
-                    Marker(
-                        point: LatLng(_selectedItem!.latitude, _selectedItem!.longitude),
-                        width: 200,
-                        height: 100, // [Modified] 50에서 100으로 높이 증가
-                        child: _buildInfoPopup(_selectedItem!)
-                    )
-                  ]
-              ),
-          ],
+          }).toList(),
         ),
-
-        // Buttons
-        Positioned(
-          top: 10,
-          right: 10,
-          child: _buildBlurContainer(
-            borderRadius: 30,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12.0, vertical: 6.0),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  _buildIconButton(
-                    icon: Icons.settings_rounded,
-                    onPressed: _showColorSettingsDialog,
-                    tooltip: tr('Settings'),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-
-        // Filter Chips
-        Positioned(
-          top: 8,
-          left: 8,
-          child: Card(
-            elevation: 2,
-            color: Theme.of(context).scaffoldBackgroundColor.withOpacity(0.9),
-            shape: const StadiumBorder(),
-            child: Padding(
-              padding: const EdgeInsets.all(4.0),
-              child: TextField(
-                controller: _searchController,
-                style: const TextStyle(fontSize: 12),
-                decoration:  InputDecoration(
-                  hintText: tr('Search...'),
-                  border: InputBorder.none,
-                  prefixIcon: Icon(Icons.search, size: 16),
-                  contentPadding: EdgeInsets.symmetric(vertical: 8, horizontal: 8),
-                  isDense: true,
-                ),
-              ),
-            ).constraints(height: 40, width: 150),
-          ),
-        ),
+        MarkerLayer(markers: [...plain, ...flagged]),
       ],
     );
   }
 
-  Widget _buildChecklistSection(Color themeColor) {
-    final provider = context.watch<LandmarksProvider>();
-
-    return Column(
-      children: [
-        // "Total: xx" removed from here
-        Expanded(
-          child: ListView.builder(
-            itemCount: _visibleItems.length,
-            itemBuilder: (context, index) {
-              final item = _visibleItems[index];
-              final isVisited = widget.visitedItems.contains(item.name);
-              final isWishlisted = provider.wishlistedLandmarks.contains(item.name);
-
-              return ListTile(
-                title: Text(item.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-                subtitle: Text(tr(item.countriesIsoA3.join(', ')), maxLines: 1, overflow: TextOverflow.ellipsis),
-                onTap: () => provider.toggleVisitedStatus(item.name),
-                trailing: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    IconButton(
-                        icon: const Icon(Icons.info_outline),
-                        onPressed: () => _showLandmarkDetailsModal(item, themeColor),
-                        tooltip: tr('Show Details')),
-                    IconButton(
-                      icon: Icon(
-                        isWishlisted ? Icons.favorite : Icons.favorite_border,
-                        color: isWishlisted ? Colors.red : Colors.grey,
-                      ),
-                      onPressed: () => provider.toggleWishlistStatus(item.name),
-                      tooltip: tr(isWishlisted ? 'Remove from wishlist' : 'Add to wishlist'),
-                    ),
-                    Checkbox(value: isVisited, onChanged: (bool? value) => provider.toggleVisitedStatus(item.name)),
-                  ],
-                ),
-              );
-            },
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildInfoPopup(Landmark item) {
-    final provider = context.read<LandmarksProvider>();
-    final visitCount = item.visitDates.length;
-    final isWishlisted = provider.wishlistedLandmarks.contains(item.name);
-    final themeColor = Theme.of(context).primaryColor;
-
-    return Card(
-      elevation: 6,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10), // [Modified] 패딩 조정
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    item.name,
-                    style: const TextStyle(fontWeight: FontWeight.bold, height: 1.2),
-                    maxLines: 2, // [Modified] 제목 2줄 고정
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  const SizedBox(height: 8), // [Modified] 이름과 방문 정보 사이 간격 확대
-                  Row(
-                    children: [
-                      Flexible(
-                        child: Text(
-                          "${tr('Visits: $visitCount')}${isWishlisted ? ' | ${tr('Wishlisted')}' : ''}",
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(fontSize: 10, color: Colors.grey[700]),
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      // [Added] 상세 정보 모달 연결 아이콘
-                      GestureDetector(
-                        onTap: () {
-                          _showLandmarkDetailsModal(item, themeColor);
-                          setState(() => _selectedItem = null);
-                        },
-                        child: Icon(Icons.info_outline, size: 14, color: themeColor),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-            IconButton(
-                icon: const Icon(Icons.close, size: 18),
-                padding: EdgeInsets.zero,
-                constraints: const BoxConstraints(),
-                onPressed: () => setState(() => _selectedItem = null)),
-          ],
-        ),
-      ),
-    );
-  }
-
-  // [Added] Details Modal
-  void _showLandmarkDetailsModal(Landmark landmark, Color fallbackThemeColor) {
-    if (landmark.latitude != 0 && landmark.longitude != 0) {
-      _mapController.move(LatLng(landmark.latitude, landmark.longitude), 5.0);
-    }
-
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      builder: (BuildContext sheetContext) {
-        final provider = sheetContext.watch<LandmarksProvider>();
-        final freshLandmark = provider.allLandmarks.firstWhere((l) => l.name == landmark.name);
-        final isVisited = provider.visitedLandmarks.contains(freshLandmark.name);
-        final countryNames = provider.getCountryNames(freshLandmark.countriesIsoA3);
-
-        Color? landmarkThemeColor;
-        if (freshLandmark.countriesIsoA3.length == 1) {
-          try {
-            final country = sheetContext.read<CountryProvider>().allCountries.firstWhere(
-                  (c) => c.isoA3 == freshLandmark.countriesIsoA3.first,
-            );
-            landmarkThemeColor = country.themeColor;
-          } catch (e) {
-            landmarkThemeColor = null;
-          }
-        }
-
-        final themeColor = landmarkThemeColor ?? fallbackThemeColor;
-        final headerTextColor = ThemeData.estimateBrightnessForColor(themeColor) == Brightness.dark
-            ? Colors.white
-            : Colors.black;
-
-        return FractionallySizedBox(
-          heightFactor: 0.85,
-          child: Column(
-            children: [
-              Container(
-                color: themeColor,
-                padding: EdgeInsets.only(top: MediaQuery.of(sheetContext).padding.top, left: 16, right: 8, bottom: 8),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        TextButton(
-                          onPressed: () => Navigator.pop(sheetContext),
-                          child: Text(tr('Cancel'), maxLines: 1, style: TextStyle(color: headerTextColor, fontWeight: FontWeight.bold)),
-                        ),
-                        MyMatchBadge.landmark(landmark: freshLandmark, onDark: headerTextColor == Colors.white),
-                        ElevatedButton(
-                          onPressed: () => Navigator.pop(sheetContext),
-                          child: Text(tr('Done'), maxLines: 1, style: TextStyle(fontWeight: FontWeight.bold, color: themeColor)),
-                          style: ElevatedButton.styleFrom(backgroundColor: headerTextColor),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    Row(
-                      children: [
-                        Flexible(
-                          child: Text(
-                            freshLandmark.name,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: Theme.of(sheetContext).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold, color: headerTextColor),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        if (isVisited) Icon(Icons.check_circle, color: headerTextColor, size: 20),
-                      ],
-                    ),
-                    
-                    Text(
-                      tr(countryNames),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(sheetContext).textTheme.titleSmall?.copyWith(color: headerTextColor.withOpacity(0.8)),
-                    ),
-                  ],
-                ),
-              ),
-              Expanded(
-                child: SingleChildScrollView(
-                  child: _buildLandmarkDetailsContent(sheetContext, freshLandmark, provider, themeColor),
-                ),
-              ),
-            ],
-          ),
-        );
-      },
-    );
-  }
-
-  // [Added] Details Content
-  Widget _buildLandmarkDetailsContent(BuildContext sheetContext, Landmark landmark, LandmarksProvider provider, Color themeColor) {
-    final isWishlisted = provider.wishlistedLandmarks.contains(landmark.name);
-
-    return Padding(
-      padding: const EdgeInsets.all(16.0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Flexible(child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Flexible(child: Text(tr('Wishlist:'), maxLines: 1, overflow: TextOverflow.ellipsis)),
-                  IconButton(
-                    visualDensity: VisualDensity.compact,
-                    padding: const EdgeInsets.symmetric(horizontal: 4),
-                    icon: Icon(
-                      isWishlisted ? Icons.favorite : Icons.favorite_border,
-                      color: isWishlisted ? Colors.red : Colors.grey,
-                    ),
-                    onPressed: () {
-                      sheetContext.read<LandmarksProvider>().toggleWishlistStatus(landmark.name);
-                    },
-                  ),
-                ],
-              )),
-              Flexible(child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Flexible(child: Text(tr('My Rating:'), maxLines: 1, overflow: TextOverflow.ellipsis)),
-                  const SizedBox(width: 8),
-                  RatingBar.builder(
-                    initialRating: landmark.rating ?? 0.0,
-                    minRating: 0.5,
-                    direction: Axis.horizontal,
-                    allowHalfRating: true,
-                    itemCount: 5,
-                    itemSize: 28.0,
-                    itemBuilder: (context, _) => const Icon(Icons.star, color: Colors.amber),
-                    onRatingUpdate: (rating) {
-                      sheetContext.read<LandmarksProvider>().updateLandmarkRating(landmark.name, rating);
-                    },
-                  ),
-                ],
-              )),
-            ],
-          ),
-          const Divider(height: 20),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Flexible(child: Text(tr('History (${landmark.visitDates.length} visits)'), maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(sheetContext).textTheme.titleSmall)),
-              OutlinedButton.icon(
-                icon: const Icon(Icons.add),
-                label:  Text(tr('Add Visit')),
-                onPressed: () => sheetContext.read<LandmarksProvider>().addVisitDate(landmark.name),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-
-          if (landmark.visitDates.isNotEmpty)
-            ...landmark.visitDates.asMap().entries.map((entry) {
-              return _LandmarkVisitEditorCard(
-                key: ValueKey('${landmark.name}_${entry.key}'),
-                landmarkName: landmark.name,
-                visitDate: entry.value,
-                index: entry.key,
-                onDelete: () => sheetContext.read<LandmarksProvider>().removeVisitDate(landmark.name, entry.key),
-              );
-            })
-          else
-             Center(child: Text(tr('No visits recorded.'))),
-
-          const Divider(height: 24),
-          LandmarkInfoCard(
-            overview: landmark.overview,
-            historySignificance: landmark.history_significance,
-            highlights: landmark.highlights,
-            themeColor: themeColor,
-          ),
-          const SizedBox(height: 40),
-        ],
-      ),
-    );
-  }
 
   // --- Color Settings Dialog ---
   void _showColorSettingsDialog() {

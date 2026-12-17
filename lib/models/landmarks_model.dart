@@ -1,5 +1,6 @@
 // lib/models/landmarks_model.dart
 
+import 'package:jidoapp/l10n/app_localizations.dart';
 import 'package:jidoapp/models/visit_date_model.dart';
 
 class LandmarkSubLocation {
@@ -279,3 +280,8 @@ class Landmark {
     return data;
   }
 }
+
+/// A landmark type as shown on screen. The "Gate" type is an arch or a city
+/// gate, so it must not share the translation of an airport's boarding gate.
+String landmarkTypeLabel(String attribute) =>
+    tr(attribute == 'Gate' ? 'Arches & Gates' : attribute);

@@ -22,7 +22,7 @@ RAW = HERE / "raw"
 RAW.mkdir(exist_ok=True)
 # LEO_SET=paint switches to the artwork queue (paint_prompts.json / paint_generated.json / paint_qa.json).
 SET = os.environ.get("LEO_SET", "")
-PRE = {"paint": "paint_", "souvenir": "souv_", "miss": "miss_"}.get(SET, "")
+PRE = {"paint": "paint_", "souvenir": "souv_", "miss": "miss_", "new": "new_"}.get(SET, "")
 if SET == "souvenir":  # souvenir set saves straight to Desktop/souvenir under the file name from the prompts
     RAW = Path.home() / "Desktop" / "souvenir"
     RAW.mkdir(exist_ok=True)

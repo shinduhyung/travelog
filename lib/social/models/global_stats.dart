@@ -10,7 +10,7 @@ enum StatMetric {
   countriesSouthAmerica('countries_south_america', '🦜', 'South America'),
   countriesOceania('countries_oceania', '🏝️', 'Oceania'),
   gawcCities('gawc_cities', '🏙️', 'GaWC cities'),
-  top250Landmarks('top250_landmarks', '🗼', 'Top 250 landmarks'),
+  top250Landmarks('top250_landmarks', '🗼', 'Top 350 landmarks'),
   unesco('unesco', '🏛️', 'UNESCO sites'),
   airports('airports', '🛬', 'Airports'),
   airlines('airlines', '🛩️', 'Airlines'),

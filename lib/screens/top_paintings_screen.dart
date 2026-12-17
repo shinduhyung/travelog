@@ -14,6 +14,7 @@ import 'package:jidoapp/models/visit_date_model.dart';
 import 'dart:io';
 import 'package:image_picker/image_picker.dart';
 import 'package:jidoapp/widgets/my_match_badge.dart';
+import 'package:jidoapp/widgets/landmark_detail_sheet.dart';
 
 class TopPaintingsScreen extends StatelessWidget {
   const TopPaintingsScreen({super.key});
@@ -155,7 +156,7 @@ class TopPaintingsScreen extends StatelessWidget {
                   return GestureDetector(
                     onTap: () {
                       if (landmark != null) {
-                        _showLandmarkDetailsModal(context, landmark, const Color(0xFFC06C84));
+                        showLandmarkDetailSheet(context, landmark, const Color(0xFFC06C84));
                       } else {
                         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr('$name details not found in database'))));
                       }
@@ -213,101 +214,6 @@ class TopPaintingsScreen extends StatelessWidget {
           ],
         ),
       ),
-    );
-  }
-
-  void _showLandmarkDetailsModal(BuildContext context, Landmark landmark, Color fallbackThemeColor) {
-    showModalBottomSheet(
-      context: context, isScrollControlled: true,
-      builder: (BuildContext sheetContext) {
-        final provider        = sheetContext.watch<LandmarksProvider>();
-        final countryProvider = sheetContext.read<CountryProvider>();
-        final freshLandmark   = provider.allLandmarks.firstWhere((l) => l.name == landmark.name);
-        final isVisited       = provider.visitedLandmarks.contains(freshLandmark.name);
-        final isWishlisted    = provider.wishlistedLandmarks.contains(freshLandmark.name);
-        final countryNames    = provider.getCountryNames(freshLandmark.countriesIsoA3);
-
-        String locationDisplay = countryNames;
-        if (freshLandmark.city != 'Unknown' && freshLandmark.city != 'Unknown City') {
-          locationDisplay = '${countryNames}, ${freshLandmark.city}';
-        }
-
-        Color? landmarkThemeColor;
-        if (freshLandmark.countriesIsoA3.length == 1) {
-          try {
-            final country = countryProvider.allCountries.firstWhere((c) => c.isoA3 == freshLandmark.countriesIsoA3.first);
-            landmarkThemeColor = country.themeColor;
-          } catch (_) {}
-        }
-
-        final themeColor      = landmarkThemeColor ?? fallbackThemeColor;
-        final headerTextColor = ThemeData.estimateBrightnessForColor(themeColor) == Brightness.dark ? Colors.white : Colors.black;
-
-        return FractionallySizedBox(heightFactor: 0.85,
-          child: Column(children: [
-            Container(color: themeColor,
-                padding: const EdgeInsets.only(top: 16, left: 16, right: 8, bottom: 12),
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                    TextButton(onPressed: () => Navigator.pop(sheetContext),
-                        child: Text(tr('Cancel'), style: TextStyle(color: headerTextColor, fontWeight: FontWeight.w600))),
-                    MyMatchBadge.landmark(landmark: freshLandmark, onDark: headerTextColor == Colors.white),
-                    ElevatedButton(onPressed: () => Navigator.pop(sheetContext),
-                        style: ElevatedButton.styleFrom(backgroundColor: headerTextColor),
-                        child: Text(tr('Done'), style: TextStyle(fontWeight: FontWeight.w600, color: themeColor))),
-                  ]),
-                  const SizedBox(height: 12),
-                  Row(children: [
-                    Expanded(child: Text(freshLandmark.name,
-                        style: Theme.of(sheetContext).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold, fontSize: 26, color: headerTextColor))),
-                    if (isVisited) Icon(Icons.check_circle, color: headerTextColor, size: 24),
-                  ]),
-                  
-                  const SizedBox(height: 6),
-                  Row(children: [
-                    Icon(Icons.location_on, size: 14, color: headerTextColor.withOpacity(0.8)),
-                    const SizedBox(width: 4),
-                    Expanded(child: Text(tr(locationDisplay),
-                        style: Theme.of(sheetContext).textTheme.titleSmall?.copyWith(color: headerTextColor.withOpacity(0.8), fontWeight: FontWeight.normal))),
-                  ]),
-                ])),
-            Expanded(child: SingleChildScrollView(child: Padding(
-              padding: const EdgeInsets.all(16.0),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                  Flexible(child: Row(mainAxisSize: MainAxisSize.min, children: [ Flexible(child: Text(tr('Wishlist:'), maxLines: 1, overflow: TextOverflow.ellipsis)),
-                    IconButton(visualDensity: VisualDensity.compact,
-                        icon: Icon(isWishlisted ? Icons.favorite : Icons.favorite_border, color: isWishlisted ? Colors.red : Colors.grey),
-                        onPressed: () => provider.toggleWishlistStatus(freshLandmark.name))])),
-                  Flexible(child: Row(mainAxisSize: MainAxisSize.min, children: [ Flexible(child: Text(tr('My Rating:'), maxLines: 1, overflow: TextOverflow.ellipsis)), const SizedBox(width: 8),
-                    RatingBar.builder(initialRating: freshLandmark.rating ?? 0.0, minRating: 0,
-                        direction: Axis.horizontal, allowHalfRating: true, itemCount: 5, itemSize: 28.0,
-                        itemBuilder: (context, _) => const Icon(Icons.star, color: Colors.amber),
-                        onRatingUpdate: (rating) => provider.updateLandmarkRating(freshLandmark.name, rating))])),
-                ]),
-                const Divider(height: 20),
-                Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                  Flexible(child: Text(tr('History (${freshLandmark.visitDates.length} entries)'), maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(sheetContext).textTheme.titleSmall)),
-                  OutlinedButton.icon(icon: const Icon(Icons.add), label:  Text(tr('Add Visit')),
-                      onPressed: () => provider.addVisitDate(freshLandmark.name)),
-                ]),
-                const SizedBox(height: 8),
-                if (freshLandmark.visitDates.isNotEmpty)
-                  ...freshLandmark.visitDates.asMap().entries.map((entry) => _LandmarkVisitEditorCard(
-                      key: ValueKey('${freshLandmark.name}_${entry.key}'),
-                      landmarkName: freshLandmark.name, visitDate: entry.value, index: entry.key,
-                      onDelete: () => provider.removeVisitDate(freshLandmark.name, entry.key),
-                      availableLocations: freshLandmark.locations))
-                else  Center(child: Text(tr('No visits recorded.'))),
-                const Divider(height: 24),
-                LandmarkInfoCard(overview: freshLandmark.overview, historySignificance: freshLandmark.history_significance,
-                    highlights: freshLandmark.highlights, themeColor: themeColor),
-                const SizedBox(height: 40),
-              ]),
-            ))),
-          ]),
-        );
-      },
     );
   }
 

@@ -1,410 +1,379 @@
-// lib/screens/top_museums_screen.dart
-
 import 'package:flutter/material.dart';
-import 'package:jidoapp/l10n/app_localizations.dart';
 import 'package:provider/provider.dart';
-import 'package:collection/collection.dart';
-import 'package:country_flags/country_flags.dart';
 
+import 'package:jidoapp/widgets/top_masthead.dart';
+import 'package:jidoapp/widgets/top_pick_share.dart';
+import 'package:jidoapp/l10n/app_localizations.dart';
 import 'package:jidoapp/models/landmarks_model.dart';
 import 'package:jidoapp/providers/landmarks_provider.dart';
-import 'package:jidoapp/providers/country_provider.dart';
-import 'package:jidoapp/widgets/landmark_info_card.dart';
-import 'package:flutter_rating_bar/flutter_rating_bar.dart';
-import 'package:jidoapp/models/visit_date_model.dart';
-import 'dart:io';
-import 'package:image_picker/image_picker.dart';
-import 'package:jidoapp/widgets/my_match_badge.dart';
+import 'package:jidoapp/utils/landmark_aliases.dart';
+import 'package:jidoapp/widgets/landmark_detail_sheet.dart';
 
-// top_picks_menu: color: const Color(0xFFB5838D)
-const Color _kTheme = Color(0xFF6B9B9E);
+const _background = Color(0xFF231C35);
+const _ink = Color(0xFFFFF1F3);
+const _muted = Color(0xFFD2BDDB);
+const _accent = Color(0xFFF4BDDA);
+const _line = Color(0xFF795E88);
 
-class TopMuseumsScreen extends StatelessWidget {
+class _Museum {
+  const _Museum(this.name, this.city, this.country);
+
+  final String name;
+  final String city;
+  final String country;
+
+  String get landmarkName => canonicalLandmarkName(name);
+}
+
+const _museums = [
+  _Museum('Louvre Museum', 'Paris', 'FR'),
+  _Museum('Metropolitan Museum of Art', 'New York', 'US'),
+  _Museum('British Museum', 'London', 'GB'),
+  _Museum('Hermitage Museum', 'St. Petersburg', 'RU'),
+  _Museum('Prado Museum', 'Madrid', 'ES'),
+  _Museum('The Museum of Modern Art', 'New York', 'US'),
+  _Museum('Pergamon Museum', 'Berlin', 'DE'),
+  _Museum('Uffizi Gallery', 'Florence', 'IT'),
+  _Museum("Musée d'Orsay", 'Paris', 'FR'),
+  _Museum('Rijksmuseum', 'Amsterdam', 'NL'),
+  _Museum('National Palace Museum', 'Taipei', 'TW'),
+  _Museum('National Gallery', 'London', 'GB'),
+  _Museum('Kunsthistorisches Museum', 'Vienna', 'AT'),
+  _Museum('National Gallery of Art', 'Washington D.C.', 'US'),
+  _Museum('National Museum of Anthropology', 'Mexico City', 'MX'),
+  _Museum(
+    'Smithsonian National Museum of Natural History',
+    'Washington D.C.',
+    'US',
+  ),
+  _Museum('Art Institute of Chicago', 'Chicago', 'US'),
+  _Museum('Tate Modern', 'London', 'GB'),
+  _Museum('Acropolis Museum', 'Athens', 'GR'),
+  _Museum('Victoria and Albert Museum', 'London', 'GB'),
+];
+
+class TopMuseumsScreen extends StatefulWidget {
   const TopMuseumsScreen({super.key});
 
-  static final List<Map<String, dynamic>> _top20Museums = [
-    {'rank': 1,  'name': 'Louvre Museum',                                        'city': 'Paris',         'iso': 'FR'},
-    {'rank': 2,  'name': 'Metropolitan Museum of Art',                           'city': 'New York',      'iso': 'US'},
-    {'rank': 3,  'name': 'British Museum',                                       'city': 'London',        'iso': 'GB'},
-    {'rank': 4,  'name': 'Hermitage Museum',                                     'city': 'St. Petersburg','iso': 'RU'},
-    {'rank': 5,  'name': 'Prado Museum',                                         'city': 'Madrid',        'iso': 'ES'},
-    {'rank': 6,  'name': 'The Museum of Modern Art',                             'city': 'New York',      'iso': 'US'},
-    {'rank': 7,  'name': 'Pergamon Museum',                                      'city': 'Berlin',        'iso': 'DE'},
-    {'rank': 8,  'name': 'Uffizi Gallery',                                       'city': 'Florence',      'iso': 'IT'},
-    {'rank': 9,  'name': "Musée d'Orsay",                                        'city': 'Paris',         'iso': 'FR'},
-    {'rank': 10, 'name': 'Rijksmuseum',                                          'city': 'Amsterdam',     'iso': 'NL'},
-    {'rank': 11, 'name': 'National Palace Museum',                               'city': 'Taipei',        'iso': 'TW'},
-    {'rank': 12, 'name': 'National Gallery',                                     'city': 'London',        'iso': 'GB'},
-    {'rank': 13, 'name': 'Kunsthistorisches Museum',                             'city': 'Vienna',        'iso': 'AT'},
-    {'rank': 14, 'name': 'National Gallery of Art',                              'city': 'Washington D.C.', 'iso': 'US'},
-    {'rank': 15, 'name': 'National Museum of Anthropology',                      'city': 'Mexico City',   'iso': 'MX'},
-    {'rank': 16, 'name': 'Smithsonian National Museum of Natural History',       'city': 'Washington D.C.', 'iso': 'US'},
-    {'rank': 17, 'name': 'Art Institute of Chicago',                             'city': 'Chicago',       'iso': 'US'},
-    {'rank': 18, 'name': 'Tate Modern',                                          'city': 'London',        'iso': 'GB'},
-    {'rank': 19, 'name': 'Acropolis Museum',                                     'city': 'Athens',        'iso': 'GR'},
-    {'rank': 20, 'name': 'Victoria and Albert Museum',                           'city': 'London',        'iso': 'GB'},
-  ];
+  @override
+  State<TopMuseumsScreen> createState() => _TopMuseumsScreenState();
+}
 
-  Color _getRankColor(int rank) {
-    if (rank == 1)   return const Color(0xFFFFD700);
-    if (rank <= 5)   return const Color(0xFFFFB300);
-    if (rank <= 10)  return const Color(0xFFFFA000);
-    if (rank <= 15)  return const Color(0xFF94A3B8);
-    return const Color(0xFF9CA3AF);
+class _TopMuseumsScreenState extends State<TopMuseumsScreen> {
+  final _adding = <String>{};
+
+  void _open(_Museum museum, Landmark? landmark) {
+    if (landmark != null) {
+      showLandmarkDetailSheet(context, landmark, const Color(0xFF6B9B9E));
+      return;
+    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(tr('${museum.name} details not found in database')),
+      ),
+    );
+  }
+
+  Future<void> _addVisit(Landmark landmark) async {
+    final provider = context.read<LandmarksProvider>();
+    if (provider.visitedLandmarks.contains(landmark.name) ||
+        !_adding.add(landmark.name))
+      return;
+    setState(() {});
+    try {
+      await provider.addVisitDate(landmark.name);
+    } finally {
+      _adding.remove(landmark.name);
+      if (mounted) setState(() {});
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     Localizations.maybeLocaleOf(context);
-    final landmarksProvider = context.watch<LandmarksProvider>();
-    final allLandmarks = landmarksProvider.allLandmarks;
+    final provider = context.watch<LandmarksProvider>();
+    final names = _museums.map((museum) => museum.landmarkName).toSet();
+    final landmarks = {
+      for (final landmark in provider.allLandmarks)
+        if (names.contains(landmark.name)) landmark.name: landmark,
+    };
+    final visits = provider.visitedLandmarks;
+    final visitedCount = names.where(visits.contains).length;
+
+    Widget list(BuildContext context, {bool picture = false}) =>
+        CustomScrollView(
+              shrinkWrap: picture,
+              primary: !picture,
+              slivers: [
+                SliverToBoxAdapter(
+                  child: TopMasthead(
+                    style: MastheadStyle.museums,
+                    title: tr('Top Museums'),
+                    visited: visitedCount,
+                    total: _museums.length,
+                    onShare: () => TopPickShare.share(
+                      context,
+                      name: 'museums',
+                      title: tr('Top Museums'),
+                      background: _background,
+                      builder: (context) => Column(
+                        children: [
+                          list(context, picture: true),
+                          const TopPickSignature(
+                            color: _muted,
+                            font: 'serif',
+                            rules: true,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                const SliverToBoxAdapter(
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 16),
+                    child: Divider(color: _line, height: 1),
+                  ),
+                ),
+                SliverPadding(
+                  padding: EdgeInsets.fromLTRB(13, 8, 13, picture ? 0 : 16),
+                  sliver: SliverList.builder(
+                    itemCount: _museums.length,
+                    itemBuilder: (context, index) {
+                      final museum = _museums[index];
+                      final landmark = landmarks[museum.landmarkName];
+                      final visited = visits.contains(museum.landmarkName);
+                      final busy = _adding.contains(museum.landmarkName);
+                      void open() => _open(museum, landmark);
+                      return _MuseumEntry(
+                        index: index,
+                        museum: museum,
+                        visited: visited,
+                        onOpen: open,
+                        onVisit: busy || landmark == null
+                            ? null
+                            : visited
+                            ? open
+                            : () => _addVisit(landmark),
+                      );
+                    },
+                  ),
+                ),
+              ],
+            );
 
     return Scaffold(
-      backgroundColor: const Color(0xFFF9FAFB),
+      backgroundColor: _background,
       body: SafeArea(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // ── 헤더 ──────────────────────────────────────────────────
-            Container(
-              color: Colors.white,
-              padding: const EdgeInsets.fromLTRB(24, 28, 24, 20),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: _kTheme.withOpacity(0.1),
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      child: Row(mainAxisSize: MainAxisSize.min, children: [
-                        Icon(Icons.museum_rounded, size: 12, color: _kTheme),
-                        const SizedBox(width: 4),
-                        Text(tr('Top Museums'), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: _kTheme)),
-                      ]),
-                    ),
-                  ]),
-                  const SizedBox(height: 12),
-                  RichText(text: TextSpan(children: [
-                     TextSpan(text: tr('Top '), style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900, color: Color(0xFF111827), letterSpacing: -1.0, height: 1.1)),
-                    TextSpan(text: tr('20'), style: TextStyle(fontSize: 34, fontWeight: FontWeight.w900, color: _kTheme, letterSpacing: -1.5, height: 1.0)),
-                     TextSpan(text: tr('\nGlobal Museums'), style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900, color: Color(0xFF111827), letterSpacing: -1.0, height: 1.1)),
-                  ])),
-                  const SizedBox(height: 6),
-                  Text(tr('The world\'s most famous museums'), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: Colors.grey[500], fontWeight: FontWeight.w500)),
-                ],
-              ),
-            ),
-            Container(height: 1, color: const Color(0xFFF3F4F6)),
-
-            // ── 리스트 ─────────────────────────────────────────────────
-            Expanded(
-              child: ListView.builder(
-                padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 10.0),
-                physics: const BouncingScrollPhysics(),
-                itemCount: _top20Museums.length,
-                itemBuilder: (context, index) {
-                  final data = _top20Museums[index];
-                  final name   = data['name'] as String;
-                  final city = data['city'] as String;
-                  final iso    = data['iso'] as String;
-                  final rank   = data['rank'] as int;
-                  final isVisited = landmarksProvider.visitedLandmarks.contains(name);
-                  final landmark  = allLandmarks.firstWhereOrNull((l) => l.name == name);
-                  final rankColor = _getRankColor(rank);
-
-                  return GestureDetector(
-                    onTap: () {
-                      if (landmark != null) {
-                        _showLandmarkDetailsModal(context, landmark, _kTheme);
-                      } else {
-                        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr('$name details not found in database'))));
-                      }
-                    },
-                    child: Container(
-                      margin: const EdgeInsets.only(bottom: 10.0),
-                      padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 14),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(16),
-                        border: isVisited
-                            ? Border.all(color: Colors.teal.withOpacity(0.5), width: 1.5)
-                            : Border.all(color: Colors.grey[200]!),
-                        boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.03), blurRadius: 8, offset: const Offset(0, 2))],
-                      ),
-                      child: Row(children: [
-                        // 랭크 숫자
-                        SizedBox(width: 46, child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.center, children: [
-                          Text(tr('$rank'), style: TextStyle(fontSize: rank >= 10 ? 22 : 24, fontWeight: FontWeight.w900, color: rankColor, letterSpacing: -1.0, height: 1.0)),
-                          const SizedBox(height: 3),
-                          Container(height: 2, width: 18, decoration: BoxDecoration(color: rankColor.withOpacity(0.3), borderRadius: BorderRadius.circular(1))),
-                        ])),
-                        const SizedBox(width: 10),
-                        // 국기
-                        ClipRRect(borderRadius: BorderRadius.circular(4), child: SizedBox(width: 32, height: 24, child: CountryFlag.fromCountryCode(iso))),
-                        const SizedBox(width: 14),
-                        // 이름 + 높이
-                        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                          Text(tr(name), style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Color(0xFF111827)), maxLines: 1, overflow: TextOverflow.ellipsis),
-                          const SizedBox(height: 3),
-                          Text(tr(city), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: _kTheme.withOpacity(0.85))),
-                        ])),
-                        // 방문 여부
-                        if (isVisited)
-                          Container(margin: const EdgeInsets.only(left: 12), padding: const EdgeInsets.all(4),
-                              decoration: const BoxDecoration(color: Colors.teal, shape: BoxShape.circle),
-                              child: const Icon(Icons.check, color: Colors.white, size: 16))
-                        else
-                          Container(margin: const EdgeInsets.only(left: 12), width: 24, height: 24,
-                              decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: Colors.grey[300]!))),
-                      ]),
-                    ),
-                  );
-                },
-              ),
-            ),
-          ],
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 985),
+            child: Builder(builder: list),
+          ),
         ),
       ),
     );
   }
-
-  void _showLandmarkDetailsModal(BuildContext context, Landmark landmark, Color fallbackThemeColor) {
-    showModalBottomSheet(
-      context: context, isScrollControlled: true,
-      builder: (BuildContext sheetContext) {
-        final provider = sheetContext.watch<LandmarksProvider>();
-        final countryProvider = sheetContext.read<CountryProvider>();
-        final freshLandmark = provider.allLandmarks.firstWhere((l) => l.name == landmark.name);
-        final isVisited    = provider.visitedLandmarks.contains(freshLandmark.name);
-        final isWishlisted = provider.wishlistedLandmarks.contains(freshLandmark.name);
-        final countryNames = provider.getCountryNames(freshLandmark.countriesIsoA3);
-        final visitedSubCount = provider.getVisitedSubLocationCount(freshLandmark.name);
-        final totalSubCount   = freshLandmark.locations?.length ?? 0;
-
-        String locationDisplay = countryNames;
-        if (freshLandmark.city != 'Unknown' && freshLandmark.city != 'Unknown City') {
-          locationDisplay = '$countryNames, ${freshLandmark.city}';
-        }
-
-        Color? landmarkThemeColor;
-        if (freshLandmark.countriesIsoA3.length == 1) {
-          try {
-            final country = countryProvider.allCountries.firstWhere((c) => c.isoA3 == freshLandmark.countriesIsoA3.first);
-            landmarkThemeColor = country.themeColor;
-          } catch (_) {}
-        }
-
-        final themeColor = landmarkThemeColor ?? fallbackThemeColor;
-        final headerTextColor = ThemeData.estimateBrightnessForColor(themeColor) == Brightness.dark ? Colors.white : Colors.black;
-
-        return FractionallySizedBox(
-          heightFactor: 0.85,
-          child: Column(children: [
-            Container(
-              color: themeColor,
-              padding: const EdgeInsets.only(top: 16, left: 16, right: 8, bottom: 12),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                  TextButton(onPressed: () => Navigator.pop(sheetContext),
-                      child: Text(tr('Cancel'), maxLines: 1, style: TextStyle(color: headerTextColor, fontWeight: FontWeight.w600))),
-                  MyMatchBadge.landmark(landmark: freshLandmark, onDark: headerTextColor == Colors.white),
-                  ElevatedButton(onPressed: () => Navigator.pop(sheetContext),
-                      style: ElevatedButton.styleFrom(backgroundColor: headerTextColor),
-                      child: Text(tr('Done'), maxLines: 1, style: TextStyle(fontWeight: FontWeight.w600, color: themeColor))),
-                ]),
-                const SizedBox(height: 12),
-                Row(children: [
-                  Expanded(child: Text(freshLandmark.name, style: Theme.of(sheetContext).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold, fontSize: 26, color: headerTextColor))),
-                  if (isVisited || visitedSubCount > 0) Icon(Icons.check_circle, color: headerTextColor, size: 24),
-                ]),
-                
-                const SizedBox(height: 6),
-                Row(children: [
-                  Icon(Icons.location_on, size: 14, color: headerTextColor.withOpacity(0.8)),
-                  const SizedBox(width: 4),
-                  Expanded(child: Text(tr(locationDisplay), maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(sheetContext).textTheme.titleSmall?.copyWith(color: headerTextColor.withOpacity(0.8), fontWeight: FontWeight.normal))),
-                ]),
-              ]),
-            ),
-            Expanded(child: SingleChildScrollView(child: Padding(
-              padding: const EdgeInsets.all(16.0),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                  Flexible(child: Row(mainAxisSize: MainAxisSize.min, children: [ Flexible(child: Text(tr('Wishlist:'), maxLines: 1, overflow: TextOverflow.ellipsis)), IconButton(visualDensity: VisualDensity.compact, icon: Icon(isWishlisted ? Icons.favorite : Icons.favorite_border, color: isWishlisted ? Colors.red : Colors.grey), onPressed: () => provider.toggleWishlistStatus(freshLandmark.name))])),
-                  Flexible(child: Row(mainAxisSize: MainAxisSize.min, children: [ Flexible(child: Text(tr('My Rating:'), maxLines: 1, overflow: TextOverflow.ellipsis)), const SizedBox(width: 8), RatingBar.builder(initialRating: freshLandmark.rating ?? 0.0, minRating: 0, direction: Axis.horizontal, allowHalfRating: true, itemCount: 5, itemSize: 28.0, itemBuilder: (context, _) => const Icon(Icons.star, color: Colors.amber), onRatingUpdate: (rating) => provider.updateLandmarkRating(freshLandmark.name, rating))])),
-                ]),
-                const Divider(height: 20),
-                if (totalSubCount > 1) ...[
-                  Text(tr('Components / Locations'), style: Theme.of(sheetContext).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
-                  const SizedBox(height: 4),
-                  Container(
-                    decoration: BoxDecoration(border: Border.all(color: Colors.grey.shade300), borderRadius: BorderRadius.circular(8)),
-                    child: Column(children: freshLandmark.locations!.map((loc) {
-                      final isLocVisited = provider.isSubLocationVisited(freshLandmark.name, loc.name);
-                      return CheckboxListTile(title: Text(loc.name, style: const TextStyle(fontSize: 14)), value: isLocVisited, activeColor: themeColor, dense: true, controlAffinity: ListTileControlAffinity.leading, onChanged: (_) => provider.toggleSubLocation(freshLandmark.name, loc.name));
-                    }).toList()),
-                  ),
-                  const Divider(height: 24),
-                ],
-                Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                  Flexible(child: Text(tr('History (${freshLandmark.visitDates.length} entries)'), maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(sheetContext).textTheme.titleSmall)),
-                  OutlinedButton.icon(icon: const Icon(Icons.add), label:  Text(tr('Add Visit')), onPressed: () => provider.addVisitDate(freshLandmark.name)),
-                ]),
-                const SizedBox(height: 8),
-                if (freshLandmark.visitDates.isNotEmpty)
-                  ...freshLandmark.visitDates.asMap().entries.map((entry) => _LandmarkVisitEditorCard(
-                    key: ValueKey('${freshLandmark.name}_${entry.key}'),
-                    landmarkName: freshLandmark.name, visitDate: entry.value, index: entry.key,
-                    onDelete: () => provider.removeVisitDate(freshLandmark.name, entry.key),
-                    availableLocations: freshLandmark.locations,
-                  ))
-                else  Center(child: Text(tr('No visits recorded.'))),
-                const Divider(height: 24),
-                LandmarkInfoCard(overview: freshLandmark.overview, historySignificance: freshLandmark.history_significance, highlights: freshLandmark.highlights, themeColor: themeColor),
-                const SizedBox(height: 40),
-              ]),
-            ))),
-          ]),
-        );
-      },
-    );
-  }
 }
 
-// ─── Visit Editor Card ────────────────────────────────────────────────────────
+class _MuseumEntry extends StatelessWidget {
+  const _MuseumEntry({
+    required this.index,
+    required this.museum,
+    required this.visited,
+    required this.onOpen,
+    required this.onVisit,
+  });
 
-class _LandmarkVisitEditorCard extends StatefulWidget {
-  final String landmarkName;
-  final VisitDate visitDate;
   final int index;
-  final VoidCallback onDelete;
-  final List<LandmarkSubLocation>? availableLocations;
-
-  const _LandmarkVisitEditorCard({super.key, required this.landmarkName, required this.visitDate, required this.index, required this.onDelete, this.availableLocations});
-
-  @override
-  State<_LandmarkVisitEditorCard> createState() => _LandmarkVisitEditorCardState();
-}
-
-class _LandmarkVisitEditorCardState extends State<_LandmarkVisitEditorCard> {
-  late final TextEditingController _titleController;
-  late final TextEditingController _memoController;
-  late List<String> _currentPhotos;
-  int? _year, _month, _day;
-  late String _displayTitle;
-  late String _displayMemo;
-  bool _isEditing = false;
-  final ExpansionTileController _expansionTileController = ExpansionTileController();
-
-  @override
-  void initState() {
-    super.initState();
-    _displayTitle = widget.visitDate.title;
-    _displayMemo  = widget.visitDate.memo ?? '';
-    _titleController = TextEditingController(text: _displayTitle);
-    _memoController  = TextEditingController(text: _displayMemo);
-    _currentPhotos = List.from(widget.visitDate.photos);
-    _year = widget.visitDate.year; _month = widget.visitDate.month; _day = widget.visitDate.day;
-    if (_displayTitle.isEmpty && _displayMemo.isEmpty && _currentPhotos.isEmpty) _isEditing = true;
-  }
-
-  @override void dispose() { _titleController.dispose(); _memoController.dispose(); super.dispose(); }
-
-  void _saveChanges() {
-    context.read<LandmarksProvider>().updateLandmarkVisit(widget.landmarkName, widget.index,
-        title: _titleController.text, memo: _memoController.text,
-        year: _year ?? -9999, month: _month ?? -9999, day: _day ?? -9999, photos: _currentPhotos);
-    setState(() { _displayTitle = _titleController.text; _displayMemo = _memoController.text; _isEditing = false; });
-  }
-
-  void _cancelEditing() {
-    setState(() {
-      _titleController.text = _displayTitle; _memoController.text = _displayMemo;
-      _year = widget.visitDate.year; _month = widget.visitDate.month; _day = widget.visitDate.day;
-      _currentPhotos = List.from(widget.visitDate.photos); _isEditing = false;
-    });
-  }
-
-  Future<void> _selectDate(BuildContext context) async {
-    final picked = await showDatePicker(context: context,
-        initialDate: DateTime(_year ?? DateTime.now().year, _month ?? 1, _day ?? 1),
-        firstDate: DateTime(1900), lastDate: DateTime(2100));
-    if (picked != null && mounted) setState(() { _year = picked.year; _month = picked.month; _day = picked.day; });
-  }
-
-  void _pickImage(ImageSource source) async {
-    final f = await ImagePicker().pickImage(source: source);
-    if (f != null && mounted) setState(() => _currentPhotos.add(f.path));
-  }
-
-  Widget _buildPhotoPreview(String path, int i) => Stack(clipBehavior: Clip.none, children: [
-    Container(width: 60, height: 60, margin: const EdgeInsets.only(right: 12),
-        decoration: BoxDecoration(borderRadius: BorderRadius.circular(8), boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.1), blurRadius: 4, offset: const Offset(0, 2))]),
-        child: ClipRRect(borderRadius: BorderRadius.circular(8), child: Image.file(File(path), fit: BoxFit.cover))),
-    if (_isEditing) Positioned(top: -6, right: 6,
-        child: GestureDetector(onTap: () => setState(() => _currentPhotos.removeAt(i)),
-            child: Container(decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle), child: const Icon(Icons.cancel, color: Colors.red, size: 22)))),
-  ]);
+  final _Museum museum;
+  final bool visited;
+  final VoidCallback onOpen;
+  final VoidCallback? onVisit;
 
   @override
   Widget build(BuildContext context) {
-    Localizations.maybeLocaleOf(context);
-    final themeColor = Theme.of(context).primaryColor;
-    return Card(elevation: 1, margin: const EdgeInsets.symmetric(vertical: 4),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      child: ExpansionTile(
-        controller: _expansionTileController, initiallyExpanded: _isEditing,
-        title: Text(tr(_displayTitle.isNotEmpty ? _displayTitle : 'Visit Record'), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15)),
-        subtitle: Text(tr('Date: $_year-$_month-$_day'), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: Colors.grey[600], fontSize: 13)),
-        trailing: IconButton(icon: const Icon(Icons.delete_outline, color: Colors.red, size: 22),
-            onPressed: () => showDialog(context: context, builder: (ctx) => AlertDialog(
-              title:  Text(tr('Delete Visit Record')), content:  Text(tr('Are you sure you want to delete this visit record?')),
-              actions: [TextButton(onPressed: () => Navigator.pop(ctx), child:  Text(tr('Cancel'))),
-                TextButton(onPressed: () { Navigator.pop(ctx); widget.onDelete(); }, child:  Text(tr('Delete'), style: TextStyle(color: Colors.red)))],
-            ))),
-        children: [Container(
-          padding: const EdgeInsets.all(16.0),
-          decoration: BoxDecoration(color: Colors.grey[50], borderRadius: const BorderRadius.only(bottomLeft: Radius.circular(12), bottomRight: Radius.circular(12))),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            if (_isEditing) ...[
-              Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                Flexible(child: Text(tr('Visit Date: $_year-$_month-$_day'), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14))),
-                TextButton.icon(icon: const Icon(Icons.edit_calendar, size: 18), label:  Text(tr('Edit Date')), onPressed: () => _selectDate(context), style: TextButton.styleFrom(visualDensity: VisualDensity.compact)),
-              ]),
-              const SizedBox(height: 12),
-              TextField(controller: _titleController, decoration: InputDecoration(labelText: tr('Title'), isDense: true, filled: true, fillColor: Colors.white, border: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide.none))),
-              const SizedBox(height: 12),
-              TextField(controller: _memoController, maxLines: 3, minLines: 1, decoration: InputDecoration(labelText: tr('Memo'), isDense: true, filled: true, fillColor: Colors.white, border: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide.none))),
-            ] else ...[
-              if (_displayMemo.isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: 12), child: Text(tr(_displayMemo), style: TextStyle(fontSize: 14, color: Colors.grey[800], height: 1.4))),
-            ],
-            const SizedBox(height: 12),
-            if (_currentPhotos.isNotEmpty || _isEditing)
-              Padding(padding: const EdgeInsets.only(top: 8),
-                  child: SingleChildScrollView(scrollDirection: Axis.horizontal, clipBehavior: Clip.none,
-                      child: Row(children: [
-                        if (_isEditing) Container(margin: const EdgeInsets.only(right: 12), decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(8), border: Border.all(color: Colors.grey.shade300)),
-                            child: IconButton(icon: const Icon(Icons.add_photo_alternate, color: Colors.grey), onPressed: () => _pickImage(ImageSource.gallery))),
-                        ..._currentPhotos.asMap().entries.map((e) => _buildPhotoPreview(e.value, e.key)).toList(),
-                      ]))),
-            const SizedBox(height: 20),
-            Row(mainAxisAlignment: MainAxisAlignment.end, children: [
-              if (_isEditing) ...[
-                TextButton(onPressed: _cancelEditing, child: Text(tr('Cancel'), style: TextStyle(color: Colors.grey[700], fontWeight: FontWeight.w600))),
-                const SizedBox(width: 8),
-                ElevatedButton.icon(onPressed: _saveChanges, icon: const Icon(Icons.save, size: 18), label:  Text(tr('Save')),
-                    style: ElevatedButton.styleFrom(backgroundColor: themeColor, foregroundColor: Colors.white, elevation: 0)),
-              ] else ...[
-                OutlinedButton.icon(onPressed: () => setState(() => _isEditing = true), icon: const Icon(Icons.edit, size: 16), label:  Text(tr('Edit Record')),
-                    style: OutlinedButton.styleFrom(foregroundColor: themeColor, side: BorderSide(color: themeColor.withOpacity(0.5)))),
-              ],
-            ]),
-          ]),
-        )],
+    final photoFirst = index.isEven;
+    final name = tr(museum.name);
+    final action = tr(visited ? 'Visited' : 'Add Visit');
+    final art = Expanded(
+      child: AspectRatio(
+        aspectRatio: 1.57,
+        child: Semantics(
+          button: true,
+          label: name,
+          child: Material(
+            color: const Color(0xFF392A4F),
+            borderRadius: BorderRadius.circular(9),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: onOpen,
+              // An unvisited gallery has its lights off.
+              child: ColorFiltered(
+                colorFilter: visited ? _kLightsOn : _kLightsOff,
+                child: Image.asset(
+                  'assets/top_museum_walk/${(index + 1).toString().padLeft(2, '0')}.webp',
+                  fit: BoxFit.cover,
+                  excludeFromSemantics: true,
+                  errorBuilder: (context, error, stack) =>
+                      const Icon(Icons.museum_outlined, color: _muted),
+                ),
+              ),
+            ),
+          ),
+        ),
       ),
     );
+    final caption = Expanded(
+      child: Column(
+        crossAxisAlignment: photoFirst
+            ? CrossAxisAlignment.start
+            : CrossAxisAlignment.end,
+        children: [
+          Text(
+            '${tr(museum.city)} / ${museum.country}',
+            textAlign: photoFirst ? TextAlign.start : TextAlign.end,
+            style: const TextStyle(
+              color: _muted,
+              fontSize: 10,
+              letterSpacing: .3,
+            ),
+          ),
+          const SizedBox(height: 4),
+          InkWell(
+            onTap: onOpen,
+            child: Text(
+              name,
+              textAlign: photoFirst ? TextAlign.start : TextAlign.end,
+              style: const TextStyle(
+                color: _ink,
+                fontFamily: 'serif',
+                fontSize: 19,
+                height: 1.04,
+                letterSpacing: -.48,
+              ),
+            ),
+          ),
+          const SizedBox(height: 6),
+          // The shared picture shows a tick for a visit, not a button.
+          if (TopPickCapture.of(context) && visited)
+            const Icon(Icons.check_circle_rounded, size: 18, color: _accent),
+          if (!TopPickCapture.of(context))
+          Semantics(
+            label: '$action · $name',
+            child: TextButton(
+              onPressed: onVisit,
+              style: TextButton.styleFrom(
+                minimumSize: const Size(44, 44),
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
+                foregroundColor: visited ? const Color(0xFF3B2035) : _ink,
+                backgroundColor: visited ? _accent : const Color(0xFF30223F),
+                disabledForegroundColor: _muted,
+                side: BorderSide(color: visited ? _accent : _line),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(5),
+                ),
+              ),
+              child: Text(
+                '${visited ? '✓' : '+'} $action',
+                style: const TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+
+    return Stack(
+      alignment: Alignment.center,
+      children: [
+        Positioned.fill(
+          child: CustomPaint(
+            painter: _GallerySpine(
+              first: index == 0,
+              last: index == _museums.length - 1,
+              visited: visited,
+            ),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 7),
+          child: Row(
+            textDirection: TextDirection.ltr,
+            children: [
+              if (photoFirst) art else caption,
+              const SizedBox(width: 21),
+              if (photoFirst) caption else art,
+            ],
+          ),
+        ),
+      ],
+    );
   }
+}
+
+const _kLightsOn = ColorFilter.mode(Colors.transparent, BlendMode.dst);
+
+/// Dim, nearly colourless, with a cold night tint.
+const _kLightsOff = ColorFilter.matrix([
+  .085, .140, .025, 0, 4, //
+  .050, .180, .025, 0, 4, //
+  .050, .140, .085, 0, 12, //
+  0, 0, 0, 1, 0,
+]);
+
+class _GallerySpine extends CustomPainter {
+  const _GallerySpine({
+    required this.first,
+    required this.last,
+    required this.visited,
+  });
+
+  final bool first;
+  final bool last;
+  final bool visited;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = size.center(Offset.zero);
+    canvas.drawLine(
+      Offset(center.dx, first ? center.dy : 0),
+      Offset(center.dx, last ? center.dy : size.height),
+      Paint()
+        ..color = _line
+        ..strokeWidth = .75,
+    );
+    if (visited) {
+      canvas.drawCircle(
+        center,
+        7,
+        Paint()
+          ..color = const Color(0x6AF4BDDA)
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4),
+      );
+    }
+    canvas.drawCircle(
+      center,
+      3.5,
+      Paint()..color = visited ? _accent : _background,
+    );
+    canvas.drawCircle(
+      center,
+      3.5,
+      Paint()
+        ..color = _accent
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = .8,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_GallerySpine oldDelegate) =>
+      first != oldDelegate.first ||
+      last != oldDelegate.last ||
+      visited != oldDelegate.visited;
 }

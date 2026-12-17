@@ -1,168 +1,331 @@
-// lib/screens/top_buildings_screen.dart
-
-import 'package:flutter/material.dart';
-import 'package:jidoapp/l10n/app_localizations.dart';
-import 'package:provider/provider.dart';
-import 'package:collection/collection.dart';
 import 'package:country_flags/country_flags.dart';
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
+import 'package:jidoapp/widgets/top_masthead.dart';
+import 'package:jidoapp/l10n/app_localizations.dart';
 import 'package:jidoapp/models/landmarks_model.dart';
 import 'package:jidoapp/providers/landmarks_provider.dart';
-import 'package:jidoapp/providers/country_provider.dart';
-import 'package:jidoapp/widgets/landmark_info_card.dart';
-import 'package:flutter_rating_bar/flutter_rating_bar.dart';
-import 'package:jidoapp/models/visit_date_model.dart';
-import 'dart:io';
-import 'package:image_picker/image_picker.dart';
-import 'package:jidoapp/widgets/my_match_badge.dart';
+import 'package:jidoapp/utils/landmark_aliases.dart';
+import 'package:jidoapp/widgets/building_elevation.dart';
+import 'package:jidoapp/widgets/landmark_detail_sheet.dart';
+import 'package:jidoapp/widgets/top_pick_share.dart';
 
-// top_picks_menu: color: const Color(0xFFB5838D)
-const Color _kTheme = Color(0xFFB5838D);
+const _background = Color(0xFF101622);
+const _text = Color(0xFFF4F4EF);
+const _muted = Color(0xFFB0BFD3);
+const _gold = Color(0xFFFFD888);
+const _scale = 900.0;
 
-class TopBuildingsScreen extends StatelessWidget {
+class _Building {
+  const _Building(this.name, this.height, this.country);
+
+  final String name;
+  final double height;
+  final String country;
+
+  String get landmarkName => canonicalLandmarkName(name);
+  String get heightLabel =>
+      '${height.toStringAsFixed(height % 1 == 0 ? 0 : 1)} m';
+}
+
+const _buildings = [
+  _Building('Burj Khalifa', 828, 'AE'),
+  _Building('Merdeka 118', 678.9, 'MY'),
+  _Building('Shanghai Tower', 632, 'CN'),
+  _Building('Abraj Al Bait', 601, 'SA'),
+  _Building('Ping An International Finance Centre', 599.1, 'CN'),
+  _Building('Lotte World Tower', 554.5, 'KR'),
+  _Building('One World Trade Center', 541.3, 'US'),
+  _Building('Guangzhou CTF Finance Centre', 530, 'CN'),
+  _Building('Tianjin CTF Finance Centre', 530, 'CN'),
+  _Building('China Zun', 527.7, 'CN'),
+  _Building('Taipei 101', 508, 'TW'),
+  _Building('Shanghai World Financial Center', 492, 'CN'),
+  _Building('International Commerce Centre', 484, 'HK'),
+  _Building('Wuhan Greenland Center', 475.6, 'CN'),
+  _Building('Central Park Tower', 472.4, 'US'),
+  _Building('Lakhta Center', 462, 'RU'),
+  _Building('Landmark 81', 461.2, 'VN'),
+  _Building('Chongqing International Land-Sea Center', 458, 'CN'),
+  _Building('The Exchange 106', 453.6, 'MY'),
+  _Building('Changsha IFS Tower T1', 452.1, 'CN'),
+];
+
+class TopBuildingsScreen extends StatefulWidget {
   const TopBuildingsScreen({super.key});
 
-  static final List<Map<String, dynamic>> _top20Buildings = [
-    {'rank': 1,  'name': 'Burj Khalifa',                              'height': '828 m',   'iso': 'AE'},
-    {'rank': 2,  'name': 'Merdeka 118',                               'height': '678.9 m', 'iso': 'MY'},
-    {'rank': 3,  'name': 'Shanghai Tower',                            'height': '632 m',   'iso': 'CN'},
-    {'rank': 4,  'name': 'Abraj Al Bait',                             'height': '601 m',   'iso': 'SA'},
-    {'rank': 5,  'name': 'Ping An International Finance Centre',      'height': '599.1 m', 'iso': 'CN'},
-    {'rank': 6,  'name': 'Lotte World Tower',                         'height': '554.5 m', 'iso': 'KR'},
-    {'rank': 7,  'name': 'One World Trade Center',                    'height': '541.3 m', 'iso': 'US'},
-    {'rank': 8,  'name': 'Guangzhou CTF Finance Centre',              'height': '530 m',   'iso': 'CN'},
-    {'rank': 9,  'name': 'Tianjin CTF Finance Centre',                'height': '530 m',   'iso': 'CN'},
-    {'rank': 10, 'name': 'China Zun',                                 'height': '527.7 m', 'iso': 'CN'},
-    {'rank': 11, 'name': 'Taipei 101',                                'height': '508 m',   'iso': 'TW'},
-    {'rank': 12, 'name': 'Shanghai World Financial Center',           'height': '492 m',   'iso': 'CN'},
-    {'rank': 13, 'name': 'International Commerce Centre',             'height': '484 m',   'iso': 'HK'},
-    {'rank': 14, 'name': 'Wuhan Greenland Center',                    'height': '475.6 m', 'iso': 'CN'},
-    {'rank': 15, 'name': 'Central Park Tower',                        'height': '472.4 m', 'iso': 'US'},
-    {'rank': 16, 'name': 'Lakhta Center',                             'height': '462 m',   'iso': 'RU'},
-    {'rank': 17, 'name': 'Landmark 81',                               'height': '461.2 m', 'iso': 'VN'},
-    {'rank': 18, 'name': 'Chongqing International Land-Sea Center',   'height': '458 m',   'iso': 'CN'},
-    {'rank': 19, 'name': 'The Exchange 106',                          'height': '453.6 m', 'iso': 'MY'},
-    {'rank': 20, 'name': 'Changsha IFS Tower T1',                     'height': '452.1 m', 'iso': 'CN'},
-  ];
+  @override
+  State<TopBuildingsScreen> createState() => _TopBuildingsScreenState();
+}
 
-  Color _getRankColor(int rank) {
-    if (rank == 1)   return const Color(0xFFFFD700);
-    if (rank <= 5)   return const Color(0xFFFFB300);
-    if (rank <= 10)  return const Color(0xFFFFA000);
-    if (rank <= 15)  return const Color(0xFF94A3B8);
-    return const Color(0xFF9CA3AF);
+class _TopBuildingsScreenState extends State<TopBuildingsScreen> {
+  int _page = 0;
+  final _adding = <String>{};
+  (String, bool)? _detailVisit;
+
+  Future<void> _openBuilding(_Building building, Landmark? landmark) async {
+    if (landmark == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(tr('${building.name} details not found in database')),
+        ),
+      );
+      return;
+    }
+    if (_detailVisit != null) return;
+    final provider = context.read<LandmarksProvider>();
+    setState(() {
+      _detailVisit = (
+        landmark.name,
+        provider.visitedLandmarks.contains(landmark.name),
+      );
+    });
+    try {
+      await showLandmarkDetailSheet(context, landmark, const Color(0xFFB5838D));
+    } finally {
+      if (mounted) setState(() => _detailVisit = null);
+    }
+  }
+
+  Future<void> _markVisited(Landmark landmark) async {
+    final provider = context.read<LandmarksProvider>();
+    if (provider.visitedLandmarks.contains(landmark.name) ||
+        !_adding.add(landmark.name))
+      return;
+    setState(() {});
+    try {
+      await provider.addVisitDate(landmark.name);
+    } finally {
+      _adding.remove(landmark.name);
+      if (mounted) setState(() {});
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     Localizations.maybeLocaleOf(context);
-    final landmarksProvider = context.watch<LandmarksProvider>();
-    final allLandmarks = landmarksProvider.allLandmarks;
+    final provider = context.watch<LandmarksProvider>();
+    final names = _buildings.map((building) => building.landmarkName).toSet();
+    final landmarks = {
+      for (final landmark in provider.allLandmarks)
+        if (names.contains(landmark.name)) landmark.name: landmark,
+    };
+    final visited = provider.visitedLandmarks;
+    final visitedCount = names.where(visited.contains).length;
+    final detailVisit = _detailVisit;
+    bool isLit(_Building building) => detailVisit?.$1 == building.landmarkName
+        ? detailVisit!.$2
+        : visited.contains(building.landmarkName);
+
+    Widget chart(int page) {
+      final first = page * 10;
+      return Builder(
+        builder: (context) => Padding(
+          padding: const EdgeInsets.fromLTRB(12, 2, 12, 10),
+          child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(17),
+                    border: Border.all(color: const Color(0xFF344259)),
+                    gradient: const LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomRight,
+                      colors: [
+                        Color(0xFF111A2B),
+                        Color(0xFF1A263D),
+                        Color(0xFF3C3B54),
+                      ],
+                    ),
+                  ),
+                  child: Column(
+                    children: [
+                      if (TopPickCapture.of(context))
+                        Padding(
+                          padding: const EdgeInsets.only(top: 9),
+                          child: Text(
+                            page == 0 ? '01–10' : '11–20',
+                            style: const TextStyle(
+                              color: _muted,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: 2,
+                            ),
+                          ),
+                        )
+                      else
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(12, 6, 12, 3),
+                        child: Wrap(
+                          alignment: WrapAlignment.center,
+                          spacing: 5,
+                          children: [
+                            for (var other = 0; other < 2; other++)
+                              Semantics(
+                                selected: other == page,
+                                child: TextButton(
+                                  onPressed: () => setState(() => _page = other),
+                                  style: TextButton.styleFrom(
+                                    foregroundColor: other == page
+                                        ? _background
+                                        : _muted,
+                                    backgroundColor: other == page
+                                        ? const Color(0xFFE1EAF5)
+                                        : const Color(0xFF192438),
+                                    minimumSize: const Size(64, 44),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(7),
+                                    ),
+                                  ),
+                                  child: Text(
+                                    other == 0 ? '01–10' : '11–20',
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                      LayoutBuilder(
+                        builder: (context, bounds) {
+                          const axisWidth = 27.0;
+                          const trailing = 8.0;
+                          final plotWidth =
+                              bounds.maxWidth - axisWidth - trailing;
+                          final height = (plotWidth * 1.04).clamp(234.0, 658.0);
+                          return Stack(
+                            children: [
+                              Positioned(
+                                top: 17,
+                                left: 0,
+                                right: trailing,
+                                height: height,
+                                child: const CustomPaint(
+                                  painter: _HeightAxis(axisWidth),
+                                ),
+                              ),
+                              Padding(
+                                padding: const EdgeInsets.only(
+                                  left: axisWidth,
+                                  right: trailing,
+                                ),
+                                child: Row(
+                                  textDirection: TextDirection.ltr,
+                                  children: [
+                                    for (
+                                      var index = first;
+                                      index < first + 10;
+                                      index++
+                                    )
+                                      Expanded(
+                                        child: _BuildingColumn(
+                                          key: ValueKey(index),
+                                          index: index,
+                                          building: _buildings[index],
+                                          height: height,
+                                          compact: plotWidth < 490,
+                                          exactHeight: plotWidth >= 405,
+                                          visited: isLit(_buildings[index]),
+                                          onOpen: () => _openBuilding(
+                                            _buildings[index],
+                                            landmarks[_buildings[index]
+                                                .landmarkName],
+                                          ),
+                                          onVisit: _visitAction(
+                                            _buildings[index],
+                                            landmarks,
+                                            visited,
+                                          ),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          );
+                        },
+                      ),
+                    ],
+                  ),
+                ),
+        ),
+      );
+    }
+
+    Widget row(int index) {
+      final building = _buildings[index];
+      return _BuildingRow(
+        rank: index + 1,
+        building: building,
+        visited: visited.contains(building.landmarkName),
+        onOpen: () =>
+            _openBuilding(building, landmarks[building.landmarkName]),
+        onVisit: _visitAction(building, landmarks, visited),
+      );
+    }
+
+    Widget masthead({Future<void> Function()? onShare}) => TopMasthead(
+      style: MastheadStyle.buildings,
+      title: tr('Tallest Buildings'),
+      visited: visitedCount,
+      total: _buildings.length,
+      onShare: onShare,
+    );
+
+    // The shared picture holds both charts and the list in two columns.
+    Widget picture(BuildContext context) => Column(
+      children: [
+        masthead(),
+        chart(0),
+        chart(1),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (final start in const [0, 10]) ...[
+                if (start > 0) const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    children: [
+                      for (var i = start; i < start + 10; i++) row(i),
+                    ],
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+        const TopPickSignature(color: _gold, rules: true),
+      ],
+    );
 
     return Scaffold(
-      backgroundColor: const Color(0xFFF9FAFB),
+      backgroundColor: _background,
       body: SafeArea(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // ── 헤더 ──────────────────────────────────────────────────
-            Container(
-              color: Colors.white,
-              padding: const EdgeInsets.fromLTRB(24, 28, 24, 20),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(children: [
-                    Flexible(child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: _kTheme.withOpacity(0.1),
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      child: Row(mainAxisSize: MainAxisSize.min, children: [
-                        Icon(Icons.apartment_rounded, size: 12, color: _kTheme),
-                        const SizedBox(width: 4),
-                        Flexible(child: Text(tr('Tallest Buildings'), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: _kTheme))),
-                      ]),
-                    )),
-                  ]),
-                  const SizedBox(height: 12),
-                  RichText(text: TextSpan(children: [
-                     TextSpan(text: tr('Top '), style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900, color: Color(0xFF111827), letterSpacing: -1.0, height: 1.1)),
-                    TextSpan(text: tr('20'), style: TextStyle(fontSize: 34, fontWeight: FontWeight.w900, color: _kTheme, letterSpacing: -1.5, height: 1.0)),
-                     TextSpan(text: tr('\nTallest Buildings'), style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900, color: Color(0xFF111827), letterSpacing: -1.0, height: 1.1)),
-                  ])),
-                  const SizedBox(height: 6),
-                  Text(tr('The world\'s highest skyscrapers'), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: Colors.grey[500], fontWeight: FontWeight.w500)),
-                ],
+        child: CustomScrollView(
+          slivers: [
+            SliverToBoxAdapter(
+              child: Builder(
+                builder: (context) => masthead(
+                  onShare: () => TopPickShare.share(
+                    context,
+                    name: 'buildings',
+                    title: tr('Tallest Buildings'),
+                    background: _background,
+                    width: 520,
+                    builder: picture,
+                  ),
+                ),
               ),
             ),
-            Container(height: 1, color: const Color(0xFFF3F4F6)),
-
-            // ── 리스트 ─────────────────────────────────────────────────
-            Expanded(
-              child: ListView.builder(
-                padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 10.0),
-                physics: const BouncingScrollPhysics(),
-                itemCount: _top20Buildings.length,
-                itemBuilder: (context, index) {
-                  final data = _top20Buildings[index];
-                  final name   = data['name'] as String;
-                  final height = data['height'] as String;
-                  final iso    = data['iso'] as String;
-                  final rank   = data['rank'] as int;
-                  final isVisited = landmarksProvider.visitedLandmarks.contains(name);
-                  final landmark  = allLandmarks.firstWhereOrNull((l) => l.name == name);
-                  final rankColor = _getRankColor(rank);
-
-                  return GestureDetector(
-                    onTap: () {
-                      if (landmark != null) {
-                        _showLandmarkDetailsModal(context, landmark, _kTheme);
-                      } else {
-                        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr('$name details not found in database'))));
-                      }
-                    },
-                    child: Container(
-                      margin: const EdgeInsets.only(bottom: 10.0),
-                      padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 14),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(16),
-                        border: isVisited
-                            ? Border.all(color: Colors.teal.withOpacity(0.5), width: 1.5)
-                            : Border.all(color: Colors.grey[200]!),
-                        boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.03), blurRadius: 8, offset: const Offset(0, 2))],
-                      ),
-                      child: Row(children: [
-                        // 랭크 숫자
-                        SizedBox(width: 46, child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.center, children: [
-                          Text(tr('$rank'), style: TextStyle(fontSize: rank >= 10 ? 22 : 24, fontWeight: FontWeight.w900, color: rankColor, letterSpacing: -1.0, height: 1.0)),
-                          const SizedBox(height: 3),
-                          Container(height: 2, width: 18, decoration: BoxDecoration(color: rankColor.withOpacity(0.3), borderRadius: BorderRadius.circular(1))),
-                        ])),
-                        const SizedBox(width: 10),
-                        // 국기
-                        ClipRRect(borderRadius: BorderRadius.circular(4), child: SizedBox(width: 32, height: 24, child: CountryFlag.fromCountryCode(iso))),
-                        const SizedBox(width: 14),
-                        // 이름 + 높이
-                        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                          Text(tr(name), style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Color(0xFF111827)), maxLines: 1, overflow: TextOverflow.ellipsis),
-                          const SizedBox(height: 3),
-                          Text(tr(height), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: _kTheme.withOpacity(0.85))),
-                        ])),
-                        // 방문 여부
-                        if (isVisited)
-                          Container(margin: const EdgeInsets.only(left: 12), padding: const EdgeInsets.all(4),
-                              decoration: const BoxDecoration(color: Colors.teal, shape: BoxShape.circle),
-                              child: const Icon(Icons.check, color: Colors.white, size: 16))
-                        else
-                          Container(margin: const EdgeInsets.only(left: 12), width: 24, height: 24,
-                              decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: Colors.grey[300]!))),
-                      ]),
-                    ),
-                  );
-                },
+            SliverToBoxAdapter(child: chart(_page)),
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(14, 0, 14, 16),
+              sliver: SliverList.builder(
+                itemCount: _buildings.length,
+                itemBuilder: (context, index) => row(index),
               ),
             ),
           ],
@@ -171,240 +334,281 @@ class TopBuildingsScreen extends StatelessWidget {
     );
   }
 
-  void _showLandmarkDetailsModal(BuildContext context, Landmark landmark, Color fallbackThemeColor) {
-    showModalBottomSheet(
-      context: context, isScrollControlled: true,
-      builder: (BuildContext sheetContext) {
-        final provider = sheetContext.watch<LandmarksProvider>();
-        final countryProvider = sheetContext.read<CountryProvider>();
-        final freshLandmark = provider.allLandmarks.firstWhere((l) => l.name == landmark.name);
-        final isVisited    = provider.visitedLandmarks.contains(freshLandmark.name);
-        final isWishlisted = provider.wishlistedLandmarks.contains(freshLandmark.name);
-        final countryNames = provider.getCountryNames(freshLandmark.countriesIsoA3);
-        final visitedSubCount = provider.getVisitedSubLocationCount(freshLandmark.name);
-        final totalSubCount   = freshLandmark.locations?.length ?? 0;
-
-        String locationDisplay = countryNames;
-        if (freshLandmark.city != 'Unknown' && freshLandmark.city != 'Unknown City') {
-          locationDisplay = '$countryNames, ${freshLandmark.city}';
-        }
-
-        Color? landmarkThemeColor;
-        if (freshLandmark.countriesIsoA3.length == 1) {
-          try {
-            final country = countryProvider.allCountries.firstWhere((c) => c.isoA3 == freshLandmark.countriesIsoA3.first);
-            landmarkThemeColor = country.themeColor;
-          } catch (_) {}
-        }
-
-        final themeColor = landmarkThemeColor ?? fallbackThemeColor;
-        final headerTextColor = ThemeData.estimateBrightnessForColor(themeColor) == Brightness.dark ? Colors.white : Colors.black;
-
-        return FractionallySizedBox(
-          heightFactor: 0.85,
-          child: Column(children: [
-            Container(
-              color: themeColor,
-              padding: const EdgeInsets.only(top: 16, left: 16, right: 8, bottom: 12),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                  TextButton(onPressed: () => Navigator.pop(sheetContext),
-                      child: Text(tr('Cancel'), style: TextStyle(color: headerTextColor, fontWeight: FontWeight.w600))),
-                  MyMatchBadge.landmark(landmark: freshLandmark, onDark: headerTextColor == Colors.white),
-                  ElevatedButton(onPressed: () => Navigator.pop(sheetContext),
-                      style: ElevatedButton.styleFrom(backgroundColor: headerTextColor),
-                      child: Text(tr('Done'), style: TextStyle(fontWeight: FontWeight.w600, color: themeColor))),
-                ]),
-                const SizedBox(height: 12),
-                Row(children: [
-                  Expanded(child: Text(freshLandmark.name, style: Theme.of(sheetContext).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold, fontSize: 26, color: headerTextColor))),
-                  if (isVisited || visitedSubCount > 0) Icon(Icons.check_circle, color: headerTextColor, size: 24),
-                ]),
-                
-                const SizedBox(height: 6),
-                Row(children: [
-                  Icon(Icons.location_on, size: 14, color: headerTextColor.withOpacity(0.8)),
-                  const SizedBox(width: 4),
-                  Expanded(child: Text(tr(locationDisplay), style: Theme.of(sheetContext).textTheme.titleSmall?.copyWith(color: headerTextColor.withOpacity(0.8), fontWeight: FontWeight.normal))),
-                ]),
-              ]),
-            ),
-            Expanded(child: SingleChildScrollView(child: Padding(
-              padding: const EdgeInsets.all(16.0),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                  Flexible(child: Row(mainAxisSize: MainAxisSize.min, children: [ Flexible(child: Text(tr('Wishlist:'), maxLines: 1, overflow: TextOverflow.ellipsis)), IconButton(visualDensity: VisualDensity.compact, icon: Icon(isWishlisted ? Icons.favorite : Icons.favorite_border, color: isWishlisted ? Colors.red : Colors.grey), onPressed: () => provider.toggleWishlistStatus(freshLandmark.name))])),
-                  Flexible(child: Row(mainAxisSize: MainAxisSize.min, children: [ Flexible(child: Text(tr('My Rating:'), maxLines: 1, overflow: TextOverflow.ellipsis)), const SizedBox(width: 8), RatingBar.builder(initialRating: freshLandmark.rating ?? 0.0, minRating: 0, direction: Axis.horizontal, allowHalfRating: true, itemCount: 5, itemSize: 28.0, itemBuilder: (context, _) => const Icon(Icons.star, color: Colors.amber), onRatingUpdate: (rating) => provider.updateLandmarkRating(freshLandmark.name, rating))])),
-                ]),
-                const Divider(height: 20),
-                if (totalSubCount > 1) ...[
-                  Text(tr('Components / Locations'), style: Theme.of(sheetContext).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
-                  const SizedBox(height: 4),
-                  Container(
-                    decoration: BoxDecoration(border: Border.all(color: Colors.grey.shade300), borderRadius: BorderRadius.circular(8)),
-                    child: Column(children: freshLandmark.locations!.map((loc) {
-                      final isLocVisited = provider.isSubLocationVisited(freshLandmark.name, loc.name);
-                      return CheckboxListTile(title: Text(loc.name, style: const TextStyle(fontSize: 14)), value: isLocVisited, activeColor: themeColor, dense: true, controlAffinity: ListTileControlAffinity.leading, onChanged: (_) => provider.toggleSubLocation(freshLandmark.name, loc.name));
-                    }).toList()),
-                  ),
-                  const Divider(height: 24),
-                ],
-                Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                  Flexible(child: Text(tr('History (${freshLandmark.visitDates.length} entries)'), maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(sheetContext).textTheme.titleSmall)),
-                  OutlinedButton.icon(icon: const Icon(Icons.add), label:  Text(tr('Add Visit')), onPressed: () => provider.addVisitDate(freshLandmark.name)),
-                ]),
-                const SizedBox(height: 8),
-                if (freshLandmark.visitDates.isNotEmpty)
-                  ...freshLandmark.visitDates.asMap().entries.map((entry) => _LandmarkVisitEditorCard(
-                    key: ValueKey('${freshLandmark.name}_${entry.key}'),
-                    landmarkName: freshLandmark.name, visitDate: entry.value, index: entry.key,
-                    onDelete: () => provider.removeVisitDate(freshLandmark.name, entry.key),
-                    availableLocations: freshLandmark.locations,
-                  ))
-                else  Center(child: Text(tr('No visits recorded.'))),
-                const Divider(height: 24),
-                LandmarkInfoCard(overview: freshLandmark.overview, historySignificance: freshLandmark.history_significance, highlights: freshLandmark.highlights, themeColor: themeColor),
-                const SizedBox(height: 40),
-              ]),
-            ))),
-          ]),
-        );
-      },
-    );
+  VoidCallback? _visitAction(
+    _Building building,
+    Map<String, Landmark> landmarks,
+    Set<String> visited,
+  ) {
+    final landmark = landmarks[building.landmarkName];
+    if (landmark == null || _adding.contains(landmark.name)) return null;
+    if (visited.contains(landmark.name))
+      return () => _openBuilding(building, landmark);
+    return () => _markVisited(landmark);
   }
 }
 
-// ─── Visit Editor Card ────────────────────────────────────────────────────────
+class _BuildingColumn extends StatelessWidget {
+  const _BuildingColumn({
+    super.key,
+    required this.index,
+    required this.building,
+    required this.height,
+    required this.compact,
+    required this.exactHeight,
+    required this.visited,
+    required this.onOpen,
+    required this.onVisit,
+  });
 
-class _LandmarkVisitEditorCard extends StatefulWidget {
-  final String landmarkName;
-  final VisitDate visitDate;
   final int index;
-  final VoidCallback onDelete;
-  final List<LandmarkSubLocation>? availableLocations;
-
-  const _LandmarkVisitEditorCard({super.key, required this.landmarkName, required this.visitDate, required this.index, required this.onDelete, this.availableLocations});
-
-  @override
-  State<_LandmarkVisitEditorCard> createState() => _LandmarkVisitEditorCardState();
-}
-
-class _LandmarkVisitEditorCardState extends State<_LandmarkVisitEditorCard> {
-  late final TextEditingController _titleController;
-  late final TextEditingController _memoController;
-  late List<String> _currentPhotos;
-  int? _year, _month, _day;
-  late String _displayTitle;
-  late String _displayMemo;
-  bool _isEditing = false;
-  final ExpansionTileController _expansionTileController = ExpansionTileController();
-
-  @override
-  void initState() {
-    super.initState();
-    _displayTitle = widget.visitDate.title;
-    _displayMemo  = widget.visitDate.memo ?? '';
-    _titleController = TextEditingController(text: _displayTitle);
-    _memoController  = TextEditingController(text: _displayMemo);
-    _currentPhotos = List.from(widget.visitDate.photos);
-    _year = widget.visitDate.year; _month = widget.visitDate.month; _day = widget.visitDate.day;
-    if (_displayTitle.isEmpty && _displayMemo.isEmpty && _currentPhotos.isEmpty) _isEditing = true;
-  }
-
-  @override void dispose() { _titleController.dispose(); _memoController.dispose(); super.dispose(); }
-
-  void _saveChanges() {
-    context.read<LandmarksProvider>().updateLandmarkVisit(widget.landmarkName, widget.index,
-        title: _titleController.text, memo: _memoController.text,
-        year: _year ?? -9999, month: _month ?? -9999, day: _day ?? -9999, photos: _currentPhotos);
-    setState(() { _displayTitle = _titleController.text; _displayMemo = _memoController.text; _isEditing = false; });
-  }
-
-  void _cancelEditing() {
-    setState(() {
-      _titleController.text = _displayTitle; _memoController.text = _displayMemo;
-      _year = widget.visitDate.year; _month = widget.visitDate.month; _day = widget.visitDate.day;
-      _currentPhotos = List.from(widget.visitDate.photos); _isEditing = false;
-    });
-  }
-
-  Future<void> _selectDate(BuildContext context) async {
-    final picked = await showDatePicker(context: context,
-        initialDate: DateTime(_year ?? DateTime.now().year, _month ?? 1, _day ?? 1),
-        firstDate: DateTime(1900), lastDate: DateTime(2100));
-    if (picked != null && mounted) setState(() { _year = picked.year; _month = picked.month; _day = picked.day; });
-  }
-
-  void _pickImage(ImageSource source) async {
-    final f = await ImagePicker().pickImage(source: source);
-    if (f != null && mounted) setState(() => _currentPhotos.add(f.path));
-  }
-
-  Widget _buildPhotoPreview(String path, int i) => Stack(clipBehavior: Clip.none, children: [
-    Container(width: 60, height: 60, margin: const EdgeInsets.only(right: 12),
-        decoration: BoxDecoration(borderRadius: BorderRadius.circular(8), boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.1), blurRadius: 4, offset: const Offset(0, 2))]),
-        child: ClipRRect(borderRadius: BorderRadius.circular(8), child: Image.file(File(path), fit: BoxFit.cover))),
-    if (_isEditing) Positioned(top: -6, right: 6,
-        child: GestureDetector(onTap: () => setState(() => _currentPhotos.removeAt(i)),
-            child: Container(decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle), child: const Icon(Icons.cancel, color: Colors.red, size: 22)))),
-  ]);
+  final _Building building;
+  final double height;
+  final bool compact;
+  final bool exactHeight;
+  final bool visited;
+  final VoidCallback onOpen;
+  final VoidCallback? onVisit;
 
   @override
   Widget build(BuildContext context) {
-    Localizations.maybeLocaleOf(context);
-    final themeColor = Theme.of(context).primaryColor;
-    return Card(elevation: 1, margin: const EdgeInsets.symmetric(vertical: 4),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      child: ExpansionTile(
-        controller: _expansionTileController, initiallyExpanded: _isEditing,
-        title: Text(tr(_displayTitle.isNotEmpty ? _displayTitle : 'Visit Record'), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15)),
-        subtitle: Text(tr('Date: $_year-$_month-$_day'), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: Colors.grey[600], fontSize: 13)),
-        trailing: IconButton(icon: const Icon(Icons.delete_outline, color: Colors.red, size: 22),
-            onPressed: () => showDialog(context: context, builder: (ctx) => AlertDialog(
-              title:  Text(tr('Delete Visit Record')), content:  Text(tr('Are you sure you want to delete this visit record?')),
-              actions: [TextButton(onPressed: () => Navigator.pop(ctx), child:  Text(tr('Cancel'))),
-                TextButton(onPressed: () { Navigator.pop(ctx); widget.onDelete(); }, child:  Text(tr('Delete'), style: TextStyle(color: Colors.red)))],
-            ))),
-        children: [Container(
-          padding: const EdgeInsets.all(16.0),
-          decoration: BoxDecoration(color: Colors.grey[50], borderRadius: const BorderRadius.only(bottomLeft: Radius.circular(12), bottomRight: Radius.circular(12))),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            if (_isEditing) ...[
-              Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                Flexible(child: Text(tr('Visit Date: $_year-$_month-$_day'), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14))),
-                TextButton.icon(icon: const Icon(Icons.edit_calendar, size: 18), label:  Text(tr('Edit Date')), onPressed: () => _selectDate(context), style: TextButton.styleFrom(visualDensity: VisualDensity.compact)),
-              ]),
-              const SizedBox(height: 12),
-              TextField(controller: _titleController, decoration: InputDecoration(labelText: tr('Title'), isDense: true, filled: true, fillColor: Colors.white, border: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide.none))),
-              const SizedBox(height: 12),
-              TextField(controller: _memoController, maxLines: 3, minLines: 1, decoration: InputDecoration(labelText: tr('Memo'), isDense: true, filled: true, fillColor: Colors.white, border: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide.none))),
-            ] else ...[
-              if (_displayMemo.isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: 12), child: Text(tr(_displayMemo), style: TextStyle(fontSize: 14, color: Colors.grey[800], height: 1.4))),
-            ],
-            const SizedBox(height: 12),
-            if (_currentPhotos.isNotEmpty || _isEditing)
-              Padding(padding: const EdgeInsets.only(top: 8),
-                  child: SingleChildScrollView(scrollDirection: Axis.horizontal, clipBehavior: Clip.none,
-                      child: Row(children: [
-                        if (_isEditing) Container(margin: const EdgeInsets.only(right: 12), decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(8), border: Border.all(color: Colors.grey.shade300)),
-                            child: IconButton(icon: const Icon(Icons.add_photo_alternate, color: Colors.grey), onPressed: () => _pickImage(ImageSource.gallery))),
-                        ..._currentPhotos.asMap().entries.map((e) => _buildPhotoPreview(e.value, e.key)).toList(),
-                      ]))),
-            const SizedBox(height: 20),
-            Row(mainAxisAlignment: MainAxisAlignment.end, children: [
-              if (_isEditing) ...[
-                TextButton(onPressed: _cancelEditing, child: Text(tr('Cancel'), style: TextStyle(color: Colors.grey[700], fontWeight: FontWeight.w600))),
-                const SizedBox(width: 8),
-                ElevatedButton.icon(onPressed: _saveChanges, icon: const Icon(Icons.save, size: 18), label:  Text(tr('Save')),
-                    style: ElevatedButton.styleFrom(backgroundColor: themeColor, foregroundColor: Colors.white, elevation: 0)),
-              ] else ...[
-                OutlinedButton.icon(onPressed: () => setState(() => _isEditing = true), icon: const Icon(Icons.edit, size: 16), label:  Text(tr('Edit Record')),
-                    style: OutlinedButton.styleFrom(foregroundColor: themeColor, side: BorderSide(color: themeColor.withOpacity(0.5)))),
-              ],
-            ]),
-          ]),
-        )],
+    final roof = height * building.height / _scale;
+    return Column(
+      children: [
+        Semantics(
+          button: true,
+          label: '${tr(building.name)}, ${building.heightLabel}',
+          child: ExcludeSemantics(
+            child: GestureDetector(
+              onTap: onOpen,
+              behavior: HitTestBehavior.opaque,
+              child: SizedBox(
+                height: height + 17,
+                child: Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    Positioned.fill(
+                      top: 17,
+                      left: -5,
+                      right: -5,
+                      child: BuildingElevation(
+                        index: index,
+                        heightRatio: building.height / _scale,
+                        visited: visited,
+                      ),
+                    ),
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      bottom: roof + 4,
+                      child: Text(
+                        exactHeight
+                            ? building.heightLabel
+                            : '${building.height.round()}',
+                        maxLines: 1,
+                        textAlign: TextAlign.center,
+                        textScaler: TextScaler.noScaling,
+                        style: TextStyle(
+                          color: visited ? _gold : _text,
+                          fontSize: compact ? 8.5 : 11,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 5),
+        Text(
+          '#${(index + 1).toString().padLeft(2, '0')}',
+          textScaler: TextScaler.noScaling,
+          style: const TextStyle(color: _muted, fontSize: 9),
+        ),
+        if (!compact)
+          SizedBox(
+            height: 37,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 3),
+              child: Text(
+                tr(building.name),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  color: _text,
+                  fontSize: 10,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ),
+        _VisitButton(building: building, visited: visited, onPressed: onVisit),
+      ],
+    );
+  }
+}
+
+class _VisitButton extends StatelessWidget {
+  const _VisitButton({
+    required this.building,
+    required this.visited,
+    required this.onPressed,
+  });
+
+  final _Building building;
+  final bool visited;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final action = tr(visited ? 'Visited' : 'Add Visit');
+    if (!visited && TopPickCapture.of(context)) {
+      return const SizedBox(width: 44, height: 44);
+    }
+    return Semantics(
+      button: true,
+      enabled: onPressed != null,
+      label: '$action · ${tr(building.name)}',
+      child: InkWell(
+        onTap: onPressed,
+        borderRadius: BorderRadius.circular(20),
+        child: SizedBox(
+          width: 44,
+          height: 44,
+          child: Center(
+            child: Icon(
+              visited
+                  ? Icons.check_circle_rounded
+                  : Icons.add_circle_outline_rounded,
+              color: visited
+                  ? _gold
+                  : onPressed != null
+                  ? _muted
+                  : const Color(0xFF566273),
+              size: 19,
+            ),
+          ),
+        ),
       ),
     );
   }
+}
+
+class _BuildingRow extends StatelessWidget {
+  const _BuildingRow({
+    required this.rank,
+    required this.building,
+    required this.visited,
+    required this.onOpen,
+    required this.onVisit,
+  });
+
+  final int rank;
+  final _Building building;
+  final bool visited;
+  final VoidCallback onOpen;
+  final VoidCallback? onVisit;
+
+  @override
+  Widget build(BuildContext context) => DecoratedBox(
+    decoration: const BoxDecoration(
+      border: Border(bottom: BorderSide(color: Color(0xFF283347))),
+    ),
+    child: Row(
+      children: [
+        Expanded(
+          child: InkWell(
+            onTap: onOpen,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 4),
+              child: Row(
+                children: [
+                  SizedBox(
+                    width: 30,
+                    child: Text(
+                      '$rank',
+                      style: const TextStyle(color: _muted, fontSize: 12),
+                    ),
+                  ),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(3),
+                    child: SizedBox(
+                      width: 23,
+                      height: 16,
+                      child: CountryFlag.fromCountryCode(building.country),
+                    ),
+                  ),
+                  const SizedBox(width: 9),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          tr(building.name),
+                          style: const TextStyle(
+                            color: _text,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        Text(
+                          building.heightLabel,
+                          style: const TextStyle(color: _muted, fontSize: 11),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        _VisitButton(building: building, visited: visited, onPressed: onVisit),
+      ],
+    ),
+  );
+}
+
+class _HeightAxis extends CustomPainter {
+  const _HeightAxis(this.left);
+
+  final double left;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final stroke = Paint()..strokeWidth = .7;
+    for (var meters = 0; meters <= _scale; meters += 150) {
+      final y = size.height * (1 - meters / _scale);
+      stroke.color = meters == 0
+          ? const Color(0xFFA9BBD1)
+          : const Color(0xFF46536A);
+      if (meters == 0) {
+        canvas.drawLine(Offset(left, y), Offset(size.width, y), stroke);
+      } else {
+        for (double x = left; x < size.width; x += 5) {
+          canvas.drawLine(
+            Offset(x, y),
+            Offset((x + 2.5).clamp(x, size.width), y),
+            stroke,
+          );
+        }
+      }
+      final label = TextPainter(
+        text: TextSpan(
+          text: '$meters',
+          style: const TextStyle(
+            color: _muted,
+            fontSize: 8,
+            fontWeight: FontWeight.w500,
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      label.paint(canvas, Offset(left - label.width - 4, y - label.height / 2));
+    }
+  }
+
+  @override
+  bool shouldRepaint(_HeightAxis oldDelegate) => left != oldDelegate.left;
 }

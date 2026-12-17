@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'dart:convert';
 import 'package:jidoapp/models/unesco_model.dart';
+import 'package:jidoapp/models/unesco_renames.dart';
 import 'package:jidoapp/models/visit_date_model.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -73,23 +74,18 @@ class UnescoProvider with ChangeNotifier {
 
             if (data.containsKey('unesco_visited_sites')) {
               final serverVisited = List<String>.from(data['unesco_visited_sites']);
-              _visitedSites.addAll(serverVisited);
+              _visitedSites.addAll(serverVisited.map(canonicalUnescoName));
             }
             if (data.containsKey('unesco_wishlisted_sites')) {
               final serverWishlisted = List<String>.from(data['unesco_wishlisted_sites']);
-              _wishlistedSites.addAll(serverWishlisted);
+              _wishlistedSites.addAll(serverWishlisted.map(canonicalUnescoName));
             }
             if (data.containsKey('unesco_sub_locations')) {
               final decoded = json.decode(data['unesco_sub_locations']) as Map<String, dynamic>;
-              decoded.forEach((key, value) {
-                if (!_visitedSubLocations.containsKey(key)) {
-                  _visitedSubLocations[key] = {};
-                }
-                _visitedSubLocations[key]!.addAll(Set<String>.from(value));
-              });
+              _mergeSubLocations(decoded);
             }
             if (data.containsKey('unesco_ratings')) {
-              final ratingsMap = Map<String, dynamic>.from(json.decode(data['unesco_ratings']));
+              final ratingsMap = canonicalUnescoKeys(Map<String, dynamic>.from(json.decode(data['unesco_ratings'])));
               for (var site in _allSites) {
                 if (ratingsMap.containsKey(site.name)) {
                   site.rating = (ratingsMap[site.name] as num).toDouble();
@@ -97,7 +93,7 @@ class UnescoProvider with ChangeNotifier {
               }
             }
             if (data.containsKey('unesco_history')) {
-              final historyMap = Map<String, dynamic>.from(json.decode(data['unesco_history']));
+              final historyMap = _canonicalHistory(data['unesco_history']);
               for (var site in _allSites) {
                 if (historyMap.containsKey(site.name)) {
                   final List<dynamic> serverVisits = historyMap[site.name];
@@ -128,29 +124,51 @@ class UnescoProvider with ChangeNotifier {
     }
   }
 
+  // 세부 장소는 유산 이름이 키이고, 세부 장소가 없는 유산은 값도 유산 이름이다.
+  void _mergeSubLocations(Map<String, dynamic> decoded) {
+    decoded.forEach((key, value) {
+      _visitedSubLocations
+          .putIfAbsent(canonicalUnescoName(key), () => {})
+          .addAll(Set<String>.from(value).map(canonicalUnescoName));
+    });
+  }
+
+  Map<String, dynamic> _canonicalHistory(String encoded) {
+    final history = canonicalUnescoKeys<dynamic>(
+      Map<String, dynamic>.from(json.decode(encoded)),
+      merge: (current, old) => [...current as List, ...old as List],
+    );
+    for (final visits in history.values) {
+      for (final visit in visits as List) {
+        final details = (visit as Map)['visitedDetails'];
+        if (details is List) {
+          visit['visitedDetails'] = [
+            for (final d in details) canonicalUnescoName(d.toString())
+          ];
+        }
+      }
+    }
+    return history;
+  }
+
   void _loadFromLocal(SharedPreferences prefs) {
-    final visited = prefs.getStringList('visited_unesco_sites');
+    final visited = prefs.getStringList('visited_unesco_sites')?.map(canonicalUnescoName);
     if (visited != null) _visitedSites.addAll(visited);
 
-    final wishlisted = prefs.getStringList('wishlisted_unesco_sites');
+    final wishlisted = prefs.getStringList('wishlisted_unesco_sites')?.map(canonicalUnescoName);
     if (wishlisted != null) _wishlistedSites.addAll(wishlisted);
 
     final subData = prefs.getString('visited_unesco_sub_locations');
     if (subData != null) {
       try {
         final decoded = json.decode(subData) as Map<String, dynamic>;
-        decoded.forEach((key, value) {
-          if (!_visitedSubLocations.containsKey(key)) {
-            _visitedSubLocations[key] = {};
-          }
-          _visitedSubLocations[key]!.addAll(Set<String>.from(value));
-        });
+        _mergeSubLocations(decoded);
       } catch (e) {}
     }
 
     final ratingsJson = prefs.getString('unesco_site_ratings');
     if (ratingsJson != null) {
-      final ratingsMap = Map<String, dynamic>.from(json.decode(ratingsJson));
+      final ratingsMap = canonicalUnescoKeys(Map<String, dynamic>.from(json.decode(ratingsJson)));
       for (var site in _allSites) {
         if (ratingsMap.containsKey(site.name)) {
           site.rating = (ratingsMap[site.name] as num).toDouble();
@@ -160,7 +178,7 @@ class UnescoProvider with ChangeNotifier {
 
     final historyJson = prefs.getString('unesco_site_visit_history');
     if (historyJson != null) {
-      final historyMap = Map<String, dynamic>.from(json.decode(historyJson));
+      final historyMap = _canonicalHistory(historyJson);
       for (var site in _allSites) {
         if (historyMap.containsKey(site.name)) {
           site.visitDates = (historyMap[site.name] as List)

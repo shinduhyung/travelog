@@ -69,11 +69,14 @@ def norm(text):
 def texts():
     seen = {}
     newest_first = reversed(load_json(ROOT / 'assets/all_landmarks.json'))
-    for item in newest_first:
+    heritage = load_json(ROOT / 'assets/unesco_landmarks.json')
+    for item in [*newest_first, *heritage]:
         for field in ('overview', 'history_significance', 'highlights'):
             value = item.get(field)
             if isinstance(value, str) and value.strip():
                 seen.setdefault(value, item['name'])
+    for item in heritage:  # site names are shown through tr() too
+        seen.setdefault(item['name'], item['name'])
     return seen
 
 

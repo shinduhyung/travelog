@@ -74,6 +74,7 @@ class SubscriptionSheet extends StatefulWidget {
     return showModalBottomSheet(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: Colors.transparent,
       builder: (_) => SubscriptionSheet(triggerContext: triggerContext),
     ).whenComplete(() {
@@ -232,13 +233,13 @@ class _SubscriptionSheetState extends State<SubscriptionSheet> {
         color: Colors.white,
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
-      padding: EdgeInsets.fromLTRB(
-        24,
-        20,
-        24,
-        MediaQuery.of(context).padding.bottom + 24,
-      ),
       child: SingleChildScrollView(
+        padding: EdgeInsets.fromLTRB(
+          24,
+          12,
+          24,
+          MediaQuery.of(context).padding.bottom + 16,
+        ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -329,7 +330,7 @@ class _SubscriptionSheetState extends State<SubscriptionSheet> {
             TextButton(
               onPressed: sub.isLoading ? null : () => _openPromoCode(context),
               child: Text(
-                'Have a promo code?',
+                tr('Have a promo code?'),
                 style: TextStyle(
                   fontSize: 13,
                   fontWeight: FontWeight.w600,
@@ -640,8 +641,8 @@ class _PromoCodeSheetState extends State<_PromoCodeSheet> {
               ),
             ),
             const SizedBox(height: 14),
-            const Text(
-              'Have a promo code?',
+            Text(
+              tr('Have a promo code?'),
               style: TextStyle(
                 fontSize: 22,
                 fontWeight: FontWeight.bold,
@@ -650,7 +651,7 @@ class _PromoCodeSheetState extends State<_PromoCodeSheet> {
             ),
             const SizedBox(height: 6),
             Text(
-              'Enter it below to redeem your offer.',
+              tr('Enter it below to redeem your offer.'),
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 14, color: Colors.grey[600]),
             ),
@@ -669,7 +670,7 @@ class _PromoCodeSheetState extends State<_PromoCodeSheet> {
                 color: Color(0xFF1A1A2E),
               ),
               decoration: InputDecoration(
-                hintText: 'PROMO CODE',
+                hintText: tr('PROMO CODE'),
                 hintStyle: TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.w600,
@@ -701,7 +702,7 @@ class _PromoCodeSheetState extends State<_PromoCodeSheet> {
             TextButton(
               onPressed: () => Navigator.of(context).pop(),
               child: Text(
-                'Cancel',
+                tr('Cancel'),
                 style: TextStyle(fontSize: 13, color: Colors.grey[500]),
               ),
             ),
@@ -737,26 +738,23 @@ class _BenefitRow extends StatelessWidget {
       height: 1.3,
     );
 
-    final word = highlightWord;
-    if (word == null || !label.contains(word)) {
-      return Text(tr(label), style: baseStyle);
-    }
+    // Translate the whole sentence: pieces of it have no translation of their
+    // own. The highlight is applied where the translated word appears in it.
+    final text = tr(label);
+    final word = highlightWord == null ? null : tr(highlightWord!);
+    final idx = word == null ? -1 : text.indexOf(word);
+    if (idx < 0) return Text(text, style: baseStyle);
 
-    final idx = label.indexOf(word);
-    final before = label.substring(0, idx);
-    final match = label.substring(idx, idx + word.length);
-    final after = label.substring(idx + word.length);
-
-    return RichText(
-      text: TextSpan(
+    return Text.rich(
+      TextSpan(
         style: baseStyle,
         children: [
-          TextSpan(text: tr(before)),
+          TextSpan(text: text.substring(0, idx)),
           TextSpan(
-            text: tr(match),
+            text: word,
             style: TextStyle(color: color, fontWeight: FontWeight.w800),
           ),
-          TextSpan(text: tr(after)),
+          TextSpan(text: text.substring(idx + word!.length)),
         ],
       ),
     );

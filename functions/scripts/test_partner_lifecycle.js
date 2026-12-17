@@ -96,13 +96,19 @@ const ok = (m) => { n++; console.log("  ok:", m); };
 
   // ── 페이지 렌더 ──
   const d = (k) => new Date(Date.UTC(2026, 10, 9 - k));
-  const html = renderPartnerPage({ partner: { name: "Acme", codes: ["ACME90"], rewardPerTrial: 1, rewardPerConversion: 4, minPayout: 10 }, now: d(0), events: [
+  const html = renderPartnerPage({ partner: { name: "Acme", codes: ["ACME90"], rewardPerTrial: 1, rewardPerConversion: 3, minPayout: 10 }, now: d(0), events: [
     { code: "ACME90", platform: "android", status: "paid", startedAt: d(1), regionCode: "KR" },
     { code: "ACME90", platform: "ios", status: "trial", startedAt: d(0), regionCode: "KOR" },
     { code: "ACME90", platform: "android", status: "trial", trialCanceled: true, startedAt: d(2), regionCode: "US" },
     { code: "ACME90", platform: "android", status: "expired", startedAt: d(3), regionCode: "US" }] });
-  assert.match(html, /\$8\.00/); ok("page: 확정 수익 = 4건x$1 + 전환 1건x$4 = $8.00");
-  assert.match(html, /\+ \$4\.00 if active trials convert/); ok("page: 진행 중 체험 1건 -> 예상 +$4.00");
+  assert.match(html, /\$7\.00/); ok("page: 확정 수익 = 4건x$1 + 전환 1건x$3 = $7.00");
+  assert.match(html, /\+ \$3\.00 if active trials convert/); ok("page: 진행 중 체험 1건 -> 예상 +$3.00");
   assert.match(html, />Cancelled</); assert.match(html, /App Store/); assert.match(html, /Google Play/); ok("page: 상태 표시와 스토어 표시");
+  {
+    const h = renderPartnerPage({ partner: { name: "A", codes: [] }, events: [
+      { code: "o", platform: "ios", regionCode: "KOR", startedAt: new Date(), status: "trial" },
+      { code: "c", platform: "android", regionCode: "GB", startedAt: new Date(), status: "trial" }] });
+    assert.match(h, /South Korea/); assert.match(h, /United Kingdom/); ok("page: 애플 3글자·구글 2글자 국가 코드 모두 이름 표시");
+  }
   console.log("\nALL " + n + " CHECKS PASSED");
 })().catch((e) => { console.error("FAILED:", e.message); process.exit(1); });

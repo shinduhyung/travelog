@@ -56,7 +56,7 @@ Describe only physical things. Never mention people, visitors, crowds, silhouett
 def ask(row):
     body = json.dumps({"model": "claude-haiku-5-5", "max_tokens": 2000, "output_config": {"effort": "low"},
                        "messages": [{"role": "user", "content": ASK.format(name=row["name"], city=row["city"],
-                                     attrs=", ".join(row["attributes"] or []), overview=row["overview"][:400])}]}).encode()
+                                     attrs=", ".join(row["attributes"] or []), overview=row["overview"][:row.get("notes_max", 400)])}]}).encode()
     req = urllib.request.Request("https://api.anthropic.com/v1/messages", data=body, headers={
         "x-api-key": KEY, "anthropic-version": "2023-06-01", "content-type": "application/json"})
     for _ in range(3):

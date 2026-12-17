@@ -65,7 +65,7 @@ class GeoData {
 
   late final int totalCountries = continentTotals.values.fold(0, (a, b) => a + b);
 
-  /// Travelog "Top 250" 랜드마크 (1위부터)
+  /// Travelog "Top 350" 랜드마크 (1위부터)
   late final List<LandmarkMeta> topLandmarks = (landmarks.values.where((l) => l.rank > 0).toList()
     ..sort((a, b) => a.rank.compareTo(b.rank)));
 }

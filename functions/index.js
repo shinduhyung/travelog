@@ -3,6 +3,7 @@ const { onDocumentCreated } = require("firebase-functions/v2/firestore");
 const admin = require("firebase-admin");
 const path = require("path");
 const { google } = require("googleapis");
+const { isFreeOrder } = require('./free_order_check');
 
 admin.initializeApp();
 exports.discoverCountryTwin = require('./discover/country_twin').discoverCountryTwin;
@@ -10,6 +11,7 @@ Object.assign(exports, require('./discover/friend_requests'));
 Object.assign(exports, require('./discover/polls'));
 // 제휴업체용 쿠폰 사용 집계 (Play 실시간 알림 → partner_events → 업체 전용 페이지) — functions/partner_system.js
 Object.assign(exports, require('./partner_system'));
+exports.partnerAdmin = require('./partner_admin').partnerAdmin; // 앱 주인용 업체별·전체 실적 페이지
 // 2026 크리스마스 평생권 할인 (대상 확인 + 1회 푸시) — functions/christmas_sale.js
 const christmasSale = require('./christmas_sale');
 exports.christmasSaleStatus = christmasSale.christmasSaleStatus;
@@ -109,16 +111,18 @@ async function fetchAndroidOrderInfo(orderId) {
     const country = data.buyerAddress?.buyerCountry ?? null;
     const total = data.total; // {currencyCode, units, nanos}
     let amountStr = null;
+    let totalMicros = null; // 실제 결제 총액 (무료 체험이면 0)
     if (total) {
       const units = parseFloat(total.units ?? '0');
       const nanos = (total.nanos ?? 0) / 1e9;
       const amount = units + nanos;
+      totalMicros = Math.round(amount * 1e6);
       amountStr = `${total.currencyCode} ${amount.toLocaleString('en-US', { maximumFractionDigits: 2 })}`;
     }
-    return { country, amountStr, createTime };
+    return { country, amountStr, createTime, totalMicros };
   } catch (e) {
     console.error(`[Play] orders.get error (${orderId}):`, e.message ?? e);
-    return { country: null, amountStr: null, createTime: null };
+    return { country: null, amountStr: null, createTime: null, totalMicros: null };
   }
 }
 
@@ -289,7 +293,8 @@ async function sendDailyQuizPush({ db, messaging, tokens, dateStr, storagePath, 
 }
 
 exports.notifyNewSubscription = onDocumentCreated(
-  "orders/{orderId}",
+  // 무료 체험 여부 확인을 위해 애플 알림을 최대 45초 기다리므로 기본 60초보다 길게 둔다.
+  { document: "orders/{orderId}", timeoutSeconds: 120 },
   async (event) => {
     const db = admin.firestore();
     const messaging = admin.messaging();
@@ -325,11 +330,23 @@ exports.notifyNewSubscription = onDocumentCreated(
         upd.purchaseTime = admin.firestore.Timestamp.fromDate(androidInfo.createTime);
         upd.recordedAt = order.purchaseTime ?? admin.firestore.FieldValue.serverTimestamp();
       }
+      // 늦게 기록된 주문도 0원이면 무료 표시를 붙인다 (이미 지난 결제라 애플 알림을 기다리지 않는다).
+      if (await isFreeOrder(db, { platform, orderId, order, androidTotalMicros: androidInfo?.totalMicros ?? null }, { waitMs: 0 })) {
+        upd.isPromoOverride = true;
+      }
       await event.data.ref.update(upd);
       console.log(`Late-recorded order ${orderId} (real ${realTime.toISOString()}): no notification`);
       return;
     }
-    // 대시보드(PC) 폭죽은 이 필드로 트리거된다 — 늦은 기록은 위에서 걸러져 이 값이 없다.
+    // 무료 체험 시작처럼 실제 결제액이 0원인 주문은 푸시도 폭죽도 없이 끝낸다.
+    // 앱이 정가로 저장해 두므로 무료 표시(대시보드 🎁)를 붙여 매출에 0원으로 잡히게 한다.
+    if (await isFreeOrder(db, { platform, orderId, order, androidTotalMicros: androidInfo?.totalMicros ?? null })) {
+      await event.data.ref.update({ isPromoOverride: true });
+      console.log(`Skipping notification for free order (trial/promo): ${orderId}`);
+      return;
+    }
+    // 대시보드(PC) 폭죽은 이 필드로 트리거된다 — 늦은 기록과 0원 주문은 위에서 걸러져 이 값이 없다.
+    // 갱신에도 찍히며(목록 새로 고침용), 갱신 폭죽은 대시보드 쪽에서 막는다.
     await event.data.ref.update({ liveAt: admin.firestore.FieldValue.serverTimestamp() });
 
     // 재결제(갱신)는 대시보드 구독 목록에만 남기고 푸시는 보내지 않는다.

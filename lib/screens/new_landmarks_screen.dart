@@ -321,7 +321,7 @@ class _NewLandmarksScreenState extends State<NewLandmarksScreen> {
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    landmark.attributes.map(tr).join(' · '),
+                    landmark.attributes.map(landmarkTypeLabel).join(' · '),
                     style: const TextStyle(fontSize: 12.5, color: _muted),
                   ),
                 ],

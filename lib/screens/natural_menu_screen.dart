@@ -3,6 +3,7 @@
 import 'package:flutter/material.dart';
 import 'package:jidoapp/l10n/app_localizations.dart';
 import 'package:jidoapp/screens/landmarks_list_screen.dart';
+import 'package:jidoapp/widgets/explore_art.dart';
 
 class NaturalMenuScreen extends StatelessWidget {
   const NaturalMenuScreen({super.key});
@@ -11,21 +12,21 @@ class NaturalMenuScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     Localizations.maybeLocaleOf(context);
     final categories = [
-      {'title': 'Seas', 'imagePath': 'assets/explore_icons/seas.png', 'attributes': ['Sea']},
-      {'title': 'Beaches', 'imagePath': 'assets/explore_icons/beaches.png', 'attributes': ['Beach']},
-      {'title': 'Rivers', 'imagePath': 'assets/explore_icons/rivers.png', 'attributes': ['River']},
-      {'title': 'Lakes', 'imagePath': 'assets/explore_icons/lakes.png', 'attributes': ['Lake']},
-      {'title': 'Waterfalls', 'imagePath': 'assets/explore_icons/falls.png', 'attributes': ['Falls']},
-      {'title': 'Islands', 'imagePath': 'assets/explore_icons/islands.png', 'attributes': ['Island']},
-      {'title': 'Mountains', 'imagePath': 'assets/explore_icons/mountains.png', 'attributes': ['Mountain']},
-      {'title': 'Deserts', 'imagePath': 'assets/explore_icons/deserts.png', 'attributes': ['Desert']},
-      {'title': 'Volcanic & Lava', 'imagePath': 'assets/explore_icons/volcanoes.png', 'attributes': ['Volcano']},
-      {'title': 'Canyons & Cliffs', 'imagePath': 'assets/explore_icons/canyons.png', 'attributes': ['Canyon']},
-      {'title': 'Caves & Underground', 'imagePath': 'assets/explore_icons/caves.png', 'attributes': ['Cave']},
-      {'title': 'Geothermal', 'imagePath': 'assets/explore_icons/geothermal.png', 'attributes': ['Geothermal']},
-      {'title': 'Glaciers', 'imagePath': 'assets/explore_icons/glaciers.png', 'attributes': ['Glacier']},
-      {'title': 'Forests & Jungles', 'imagePath': 'assets/explore_icons/forests.png', 'attributes': ['Jungle']},
-      {'title': 'Unique Landscapes', 'imagePath': 'assets/explore_icons/unique_landscapes.png', 'attributes': ['Unique Landscape']},
+      {'title': 'Seas', 'imagePath': 'assets/explore_art/seas.webp', 'attributes': ['Sea']},
+      {'title': 'Beaches', 'imagePath': 'assets/explore_art/beaches.webp', 'attributes': ['Beach']},
+      {'title': 'Rivers', 'imagePath': 'assets/explore_art/rivers.webp', 'attributes': ['River']},
+      {'title': 'Lakes', 'imagePath': 'assets/explore_art/lakes.webp', 'attributes': ['Lake']},
+      {'title': 'Waterfalls', 'imagePath': 'assets/explore_art/falls.webp', 'attributes': ['Falls']},
+      {'title': 'Islands', 'imagePath': 'assets/explore_art/islands.webp', 'attributes': ['Island']},
+      {'title': 'Mountains', 'imagePath': 'assets/explore_art/mountains.webp', 'attributes': ['Mountain']},
+      {'title': 'Deserts', 'imagePath': 'assets/explore_art/deserts.webp', 'attributes': ['Desert']},
+      {'title': 'Volcanic & Lava', 'imagePath': 'assets/explore_art/volcanoes.webp', 'attributes': ['Volcano']},
+      {'title': 'Canyons & Cliffs', 'imagePath': 'assets/explore_art/canyons.webp', 'attributes': ['Canyon']},
+      {'title': 'Caves & Underground', 'imagePath': 'assets/explore_art/caves.webp', 'attributes': ['Cave']},
+      {'title': 'Geothermal', 'imagePath': 'assets/explore_art/geothermal.webp', 'attributes': ['Geothermal']},
+      {'title': 'Glaciers', 'imagePath': 'assets/explore_art/glaciers.webp', 'attributes': ['Glacier']},
+      {'title': 'Forests & Jungles', 'imagePath': 'assets/explore_art/forests.webp', 'attributes': ['Jungle']},
+      {'title': 'Unique Landscapes', 'imagePath': 'assets/explore_art/unique_landscapes.webp', 'attributes': ['Unique Landscape']},
     ];
 
     return Scaffold(
@@ -37,13 +38,41 @@ class NaturalMenuScreen extends StatelessWidget {
             // Header
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 24, 20, 16),
-              child:  Text(
-                tr('Natural Wonders'),
-                style: TextStyle(
-                  fontSize: 32,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: -1.2,
-                ),
+              child: Row(
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(16),
+                    child: const SizedBox(width: 56, height: 56, child: ExploreArtView(ExploreArt.natural)),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child: Text(
+                            tr('Natural Wonders'),
+                            maxLines: 1,
+                            style: const TextStyle(
+                              fontSize: 30,
+                              fontWeight: FontWeight.w900,
+                              letterSpacing: -1,
+                              color: Color(0xFF155A52),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Container(
+                          width: 44,
+                          height: 4,
+                          decoration: BoxDecoration(color: const Color(0xFF155A52), borderRadius: BorderRadius.circular(2)),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ),
             ),
 
@@ -116,9 +145,9 @@ class NaturalMenuScreen extends StatelessWidget {
                       end: Alignment.bottomCenter,
                       colors: [
                         Colors.transparent,
-                        Colors.black.withOpacity(0.7),
+                        Colors.black.withOpacity(0.45),
                       ],
-                      stops: const [0.3, 1.0],
+                      stops: const [0.6, 1.0],
                     ),
                   ),
                 ),

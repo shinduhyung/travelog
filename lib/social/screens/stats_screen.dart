@@ -184,7 +184,7 @@ class _MyStatsTabState extends State<_MyStatsTab> with AutomaticKeepAliveClientM
             const SizedBox(height: 12),
             _TileRow(children: [
               _StatTile(ctx: ctx, metric: StatMetric.gawcCities, title: tr('Cities'), note: tr('of 189')),
-              _StatTile(ctx: ctx, metric: StatMetric.top250Landmarks, title: tr('Landmarks'), note: tr('of 250')),
+              _StatTile(ctx: ctx, metric: StatMetric.top250Landmarks, title: tr('Landmarks'), note: tr('of 350')),
             ]),
             const SizedBox(height: 12),
             _TileRow(children: [

@@ -1,27 +1,40 @@
 // lib/screens/flight_hub_screen.dart
+//
+// The totals, the three travel screens, then one ticket for every statistics
+// screen.
 
+import 'package:jidoapp/widgets/new_tag.dart';
 import 'package:flutter/material.dart';
-import 'package:jidoapp/l10n/app_localizations.dart';
 import 'package:flutter/services.dart';
+import 'package:intl/intl.dart' show NumberFormat;
+import 'package:jidoapp/l10n/app_localizations.dart';
 import 'package:provider/provider.dart';
-import 'dart:math' as math;
-import 'dart:ui' as ui; // PathMetric 사용을 위해 추가
 
-import 'package:jidoapp/screens/flight_log_list_screen.dart';
-import 'package:jidoapp/providers/auth_provider.dart';
-import 'package:jidoapp/screens/login_prompt_screen.dart';
-import 'package:jidoapp/screens/flight_connection_screen.dart';
-import 'package:jidoapp/screens/flight_route_map_screen.dart';
+import 'package:jidoapp/models/airport_model.dart';
 import 'package:jidoapp/providers/airline_provider.dart';
 import 'package:jidoapp/providers/airport_provider.dart';
+import 'package:jidoapp/providers/auth_provider.dart';
+import 'package:jidoapp/screens/add_flight_log_screen.dart';
+import 'package:jidoapp/screens/flight_connection_screen.dart';
+import 'package:jidoapp/screens/flight_log_list_screen.dart';
+import 'package:jidoapp/screens/flight_route_map_screen.dart';
+import 'package:jidoapp/screens/login_prompt_screen.dart';
+import 'package:jidoapp/widgets/flight_design/flight_parts.dart';
 
 // Statistics Screens
-import 'package:jidoapp/screens/flight_overview_stats_screen.dart';
 import 'package:jidoapp/screens/aircraft_stats_screen.dart';
-import 'package:jidoapp/screens/flight_transfer_stats_screen.dart';
 import 'package:jidoapp/screens/flight_frequency_stats_screen.dart';
+import 'package:jidoapp/screens/flight_overview_stats_screen.dart';
+import 'package:jidoapp/screens/flight_transfer_stats_screen.dart';
 import 'package:jidoapp/screens/purchase_stats_screen.dart';
 import 'package:jidoapp/screens/seat_class_stats_screen.dart';
+
+const _ink = Color(0xFF1F2430);
+const _grey = Color(0xFF80848F);
+const _purple = Color(0xFF5B2BC9);
+const _blue = Color(0xFF3B7BF6);
+const _orange = Color(0xFFF07B3F);
+const _pink = Color(0xFFE5487F);
 
 class FlightHubScreen extends StatelessWidget {
   const FlightHubScreen({super.key});
@@ -29,1375 +42,458 @@ class FlightHubScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     Localizations.maybeLocaleOf(context);
-    SystemChrome.setSystemUIOverlayStyle(SystemUiOverlayStyle.dark);
+    final airlines = context.watch<AirlineProvider>();
+    final airports = {
+      for (final a in context.watch<AirportProvider>().allAirports)
+        a.iataCode: a,
+    };
+    final stats = _HubStats.of(airlines, airports);
 
-    final airlineProvider = Provider.of<AirlineProvider>(context);
-    final airportProvider = Provider.of<AirportProvider>(context);
-
-    // 실제 데이터 계산
-    final totalFlights = airlineProvider.allFlightLogs
-        .where((log) => !log.isCanceled)
-        .fold<int>(0, (sum, log) => sum + log.times);
-    final uniqueAircraft = airlineProvider.allFlightLogs
-        .where((log) => !log.isCanceled && log.aircraft != null)
-        .map((log) => log.aircraft)
-        .toSet()
-        .length;
-    final transferCount = airlineProvider.flightConnections.fold<int>(
-        0,
-            (sum, conn) =>
-        sum + conn.connections.where((c) => c.type == 'Transfer').length);
-    final uniqueRoutes = airlineProvider.allFlightLogs
-        .where((log) => !log.isCanceled)
-        .map((log) => '${log.departureIata}-${log.arrivalIata}')
-        .toSet()
-        .length;
-    final totalSpent = airlineProvider.purchases
-        .where((p) => !p.isMileage && p.price != null)
-        .fold<double>(0, (sum, p) => sum + p.price!);
-    final premiumFlights = airlineProvider.allFlightLogs
-        .where((log) =>
-    !log.isCanceled &&
-        log.seatClass != null &&
-        (log.seatClass!.toLowerCase().contains('business') ||
-            log.seatClass!.toLowerCase().contains('first')))
-        .fold<int>(0, (sum, log) => sum + log.times);
-
-    // 금액 포맷팅
-    String formatMoney(double amount) {
-      if (amount >= 1000000) {
-        return '${(amount / 1000000).toStringAsFixed(1)}M';
-      } else if (amount >= 1000) {
-        return '${(amount / 1000).toStringAsFixed(0)}K';
-      }
-      return amount.toStringAsFixed(0);
-    }
-
-    return Scaffold(
-      backgroundColor: const Color(0xFFF5F5F7),
-      body: SafeArea(
-        child: CustomScrollView(
-          physics: const BouncingScrollPhysics(),
-          slivers: [
-            // 헤더
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(24, 20, 24, 0),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              FittedBox(
-                                fit: BoxFit.scaleDown,
-                                alignment: Alignment.centerLeft,
-                                child: Text(
-                                  tr('Flight Hub'),
-                                  maxLines: 1,
-                                  style: TextStyle(
-                                    fontSize: 36,
-                                    fontWeight: FontWeight.w900,
-                                    color: Colors.black,
-                                    height: 1.0,
-                                    letterSpacing: -1.2,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(height: 8),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 12, vertical: 6),
-                                decoration: BoxDecoration(
-                                  color: Colors.black,
-                                  borderRadius: BorderRadius.circular(20),
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Container(
-                                      width: 6,
-                                      height: 6,
-                                      decoration: BoxDecoration(
-                                        color: Colors.green,
-                                        shape: BoxShape.circle,
-                                      ),
-                                    ),
-                                    const SizedBox(width: 6),
-                                    Flexible(
-                                      child: Text(
-                                        tr('All systems active'),
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(
-                                          fontSize: 12,
-                                          color: Colors.white,
-                                          fontWeight: FontWeight.w600,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        Container(
-                          padding: const EdgeInsets.all(14),
-                          decoration: BoxDecoration(
-                            color: Colors.black,
-                            shape: BoxShape.circle,
-                          ),
-                          child:
-                          Icon(Icons.person, color: Colors.white, size: 24),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ),
-
-            const SliverToBoxAdapter(child: SizedBox(height: 32)),
-
-            // Quick Actions
-            SliverToBoxAdapter(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 24),
-                    child: Text(
-                      tr('Quick Access'),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 22,
-                        fontWeight: FontWeight.w800,
-                        color: Colors.black87,
-                        letterSpacing: -0.5,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 20),
-                  // Flight Logs - 큰 강조 카드
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 24),
-                    child: _buildFeaturedFlightLogsCard(
-                      context,
-                      totalFlights: totalFlights,
-                      screen: const FlightLogListScreen(),
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  // Route Map & Connections - 2개 나란히 (높이 통일)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 24),
-                    child: SizedBox(
-                      height: 160, // 두 카드의 높이를 강제로 통일
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Expanded(
-                            child: _buildRouteMapCard(
-                              context,
-                              screen: const FlightRouteMapScreen(),
-                            ),
-                          ),
-                          const SizedBox(width: 14),
-                          Expanded(
-                            child: _buildCompactCard(
-                              context,
-                              title: 'Connections',
-                              subtitle:
-                              '${airlineProvider.flightConnections.length} Itineraries',
-                              icon: Icons.connecting_airports_rounded,
-                              color: Color(0xFFEC4899),
-                              screen: const FlightConnectionScreen(),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-
-            const SliverToBoxAdapter(child: SizedBox(height: 40)),
-
-            // Analytics Grid
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 24),
-                child: Text(
-                  tr('Flight Analytics'),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 22,
-                    fontWeight: FontWeight.w800,
-                    color: Colors.black87,
-                    letterSpacing: -0.5,
-                  ),
-                ),
-              ),
-            ),
-
-            const SliverToBoxAdapter(child: SizedBox(height: 20)),
-
-            // Overview
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 24),
-                child: _GatedAnalyticsWrapper(
-                  destination: const FlightOverviewStatsScreen(),
-                  child: _buildOverviewCard(
-                    context,
-                    totalFlights: totalFlights,
-                    uniqueRoutes: uniqueRoutes,
-                    screen: const FlightOverviewStatsScreen(),
-                  ),
-                ),
-              ),
-            ),
-
-            const SliverToBoxAdapter(child: SizedBox(height: 12)),
-
-            // 2x2 Grid
-            SliverPadding(
-              padding: const EdgeInsets.symmetric(horizontal: 24),
-              sliver: SliverGrid(
-                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: 2,
-                  mainAxisSpacing: 12,
-                  crossAxisSpacing: 12,
-                  childAspectRatio: 1.1,
-                ),
-                delegate: SliverChildListDelegate([
-                  _GatedAnalyticsWrapper(
-                    destination: const AircraftStatsScreen(),
-                    child: _buildCompactAnalyticsCard(
-                      context,
-                      title: 'Aircraft',
-                      count: '$uniqueAircraft',
-                      unit: 'types',
-                      icon: Icons.airplanemode_active,
-                      color: Color(0xFF11998E),
-                      screen: const AircraftStatsScreen(),
-                    ),
-                  ),
-                  _GatedAnalyticsWrapper(
-                    destination: const FlightTransferStatsScreen(),
-                    child: _buildCompactAnalyticsCard(
-                      context,
-                      title: 'Transfer',
-                      count: '$transferCount',
-                      unit: 'stops',
-                      icon: Icons.swap_horiz,
-                      color: Color(0xFFFA709A),
-                      screen: const FlightTransferStatsScreen(),
-                    ),
-                  ),
-                  _GatedAnalyticsWrapper(
-                    destination: const FlightFrequencyStatsScreen(),
-                    child: _buildCompactAnalyticsCard(
-                      context,
-                      title: 'Frequency',
-                      count: '$uniqueRoutes',
-                      unit: 'routes',
-                      icon: Icons.repeat,
-                      color: Color(0xFFFEE140),
-                      screen: const FlightFrequencyStatsScreen(),
-                    ),
-                  ),
-                  _GatedAnalyticsWrapper(
-                    destination: const PurchaseStatsScreen(),
-                    child: _buildCompactAnalyticsCard(
-                      context,
-                      title: 'Purchase',
-                      count: totalSpent > 0 ? '\$${formatMoney(totalSpent)}' : '0',
-                      unit: 'spent',
-                      icon: Icons.credit_card,
-                      color: Color(0xFFFA8BFF),
-                      screen: const PurchaseStatsScreen(),
-                    ),
-                  ),
-                ]),
-              ),
-            ),
-
-            const SliverToBoxAdapter(child: SizedBox(height: 12)),
-
-            // Seat Class
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 24),
-                child: _GatedAnalyticsWrapper(
-                  destination: const SeatClassStatsScreen(),
-                  child: _buildWideAnalyticsCard(
-                    context,
-                    title: 'Premium Cabins',
-                    subtitle: '$premiumFlights Business & First Class flights',
-                    icon: Icons.airline_seat_flat,
-                    iconBg: Color(0xFFFF6B6B),
-                    screen: const SeatClassStatsScreen(),
-                  ),
-                ),
-              ),
-            ),
-
-            const SliverToBoxAdapter(child: SizedBox(height: 40)),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildFeaturedFlightLogsCard(
-      BuildContext context, {
-        required int totalFlights,
-        required Widget screen,
-      }) {
-    return GestureDetector(
-      onTap: () =>
-          Navigator.push(context, MaterialPageRoute(builder: (_) => screen)),
-      child: Container(
-        padding: const EdgeInsets.all(28),
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            colors: [Color(0xFF6366F1), Color(0xFF8B5CF6)],
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.dark,
+      child: Scaffold(
+        backgroundColor: const Color(0xFFF4F5F8),
+        body: SafeArea(
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(16, 6, 16, 32),
+            children: [
+              _header(context),
+              const SizedBox(height: 18),
+              _totals(stats),
+              const SizedBox(height: 18),
+              _travel(context),
+              const SizedBox(height: 6),
+              ..._tickets(stats),
+            ],
           ),
-          borderRadius: BorderRadius.circular(24),
-          boxShadow: [
-            BoxShadow(
-              color: Color(0xFF6366F1).withOpacity(0.4),
-              blurRadius: 20,
-              offset: Offset(0, 8),
-            ),
-          ],
-        ),
-        child: Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: Colors.white.withOpacity(0.2),
-                borderRadius: BorderRadius.circular(18),
-              ),
-              child: Icon(Icons.flight_takeoff_rounded,
-                  color: Colors.white, size: 36),
-            ),
-            const SizedBox(width: 20),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    tr('Flight Logs'),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 24,
-                      fontWeight: FontWeight.w800,
-                      color: Colors.white,
-                      letterSpacing: -0.5,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    tr('View all your flights'),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 14,
-                      color: Colors.white.withOpacity(0.9),
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                Text(
-                  tr('$totalFlights'),
-                  style: TextStyle(
-                    fontSize: 36,
-                    fontWeight: FontWeight.w900,
-                    color: Colors.white,
-                    height: 1.0,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  tr('flights'),
-                  style: TextStyle(
-                    fontSize: 13,
-                    color: Colors.white.withOpacity(0.85),
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ],
-            ),
-          ],
         ),
       ),
     );
   }
 
-  Widget _buildCompactCard(
-      BuildContext context, {
-        required String title,
-        required String subtitle,
-        required IconData icon,
-        required Color color,
-        required Widget screen,
-      }) {
-    return GestureDetector(
-      onTap: () =>
-          Navigator.push(context, MaterialPageRoute(builder: (_) => screen)),
-      child: Container(
-        // height: double.infinity를 주어 부모 SizedBox(height:160)을 꽉 채우게 함
-        height: double.infinity,
-        padding: const EdgeInsets.all(20),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: Colors.grey.shade200, width: 1),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withOpacity(0.03),
-              blurRadius: 10,
-              offset: Offset(0, 4),
-            ),
-          ],
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          // 내용물이 위아래로 적절히 배치되도록 변경
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: color.withOpacity(0.1),
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  child: Icon(icon, color: color, size: 26),
-                ),
-              ],
-            ),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  tr(title),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 17,
-                    fontWeight: FontWeight.w700,
-                    color: Colors.black87,
-                    letterSpacing: -0.3,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  tr(subtitle),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 13,
-                    color: Colors.grey.shade600,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+  static void _open(BuildContext context, Widget screen) =>
+      Navigator.push(context, MaterialPageRoute(builder: (_) => screen));
 
-  Widget _buildRouteMapCard(
-      BuildContext context, {
-        required Widget screen,
-      }) {
-    return GestureDetector(
-      onTap: () =>
-          Navigator.push(context, MaterialPageRoute(builder: (_) => screen)),
-      child: Container(
-        // height 지정 제거 (부모에서 제어)
-        height: double.infinity,
-        decoration: BoxDecoration(
-          // 더 깊이감 있는 지도로 변경
-          gradient: LinearGradient(
-            colors: [Color(0xFF1E293B), Color(0xFF0F172A)],
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
+  Widget _header(BuildContext context) => Row(
+    children: [
+      const BackButton(color: _ink),
+      Expanded(
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Text(
+            tr('Flight Hub'),
+            maxLines: 1,
+            style: const TextStyle(
+              fontSize: 24,
+              fontWeight: FontWeight.w900,
+              color: _ink,
+              letterSpacing: -.5,
+            ),
           ),
-          borderRadius: BorderRadius.circular(18),
-          boxShadow: [
-            BoxShadow(
-              color: Color(0xFF0F172A).withOpacity(0.3),
-              blurRadius: 12,
-              offset: Offset(0, 4),
-            ),
-          ],
-        ),
-        child: Stack(
-          children: [
-            // 배경 장식용 지구본 아이콘
-            Positioned(
-              right: -30,
-              top: -20,
-              child: Icon(
-                Icons.public,
-                size: 140,
-                color: Colors.white.withOpacity(0.05),
-              ),
-            ),
-            // 지도 경로 패턴 (커스텀 페인터)
-            Positioned.fill(
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(18),
-                child: CustomPaint(
-                  painter: _MapPatternPainter(),
-                ),
-              ),
-            ),
-            // 내용
-            Padding(
-              padding: const EdgeInsets.all(20),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: Colors.white.withOpacity(0.15),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(
-                        color: Colors.white.withOpacity(0.1),
-                        width: 1,
-                      ),
-                    ),
-                    child: Icon(Icons.map_rounded,
-                        color: Colors.blue.shade200, size: 22),
-                  ),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        tr('Route Map'),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 20,
-                          fontWeight: FontWeight.w700,
-                          color: Colors.white,
-                          letterSpacing: -0.3,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        tr('Explore World'),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: Colors.white.withOpacity(0.6),
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ],
         ),
       ),
-    );
-  }
-
-  Widget _buildOldRouteMapCard(
-      BuildContext context, {
-        required int airportCount,
-        required Widget screen,
-      }) {
-    return GestureDetector(
-      onTap: () =>
-          Navigator.push(context, MaterialPageRoute(builder: (_) => screen)),
-      child: Container(
-        height: 160,
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            colors: [Color(0xFF0EA5E9), Color(0xFF06B6D4)],
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-          ),
-          borderRadius: BorderRadius.circular(24),
-          boxShadow: [
-            BoxShadow(
-              color: Color(0xFF06B6D4).withOpacity(0.3),
-              blurRadius: 20,
-              offset: Offset(0, 8),
-            ),
-          ],
-        ),
-        child: Stack(
-          children: [
-            // 배경 패턴
-            Positioned.fill(
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(24),
-                child: CustomPaint(
-                  painter: _MapPatternPainter(),
-                ),
-              ),
-            ),
-            // 내용
-            Padding(
-              padding: const EdgeInsets.all(24),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Row(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(10),
-                        decoration: BoxDecoration(
-                          color: Colors.white.withOpacity(0.2),
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: Icon(Icons.map_rounded,
-                            color: Colors.white, size: 24),
-                      ),
-                    ],
-                  ),
-                  Flexible(
-                    child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    alignment: Alignment.bottomLeft,
-                    child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        tr('Explore Route Map'),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 24,
-                          fontWeight: FontWeight.w800,
-                          color: Colors.white,
-                          letterSpacing: -0.5,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        tr('View your global flight network'),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 14,
-                          color: Colors.white.withOpacity(0.9),
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                    ],
-                  ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
+      IconButton.filled(
+        key: const ValueKey('fhub-add'),
+        tooltip: tr('Add flight'),
+        style: IconButton.styleFrom(backgroundColor: const Color(0xFF6D4AE0)),
+        icon: const Icon(Icons.add, color: Colors.white),
+        onPressed: () => _open(context, const AddFlightLogScreen()),
       ),
-    );
-  }
+    ],
+  );
 
-  Widget _buildOverviewCard(
-      BuildContext context, {
-        required int totalFlights,
-        required int uniqueRoutes,
-        required Widget screen,
-      }) {
-    return GestureDetector(
-      onTap: () =>
-          Navigator.push(context, MaterialPageRoute(builder: (_) => screen)),
-      child: Container(
-        padding: const EdgeInsets.all(24),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: Colors.grey.shade200, width: 1),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withOpacity(0.04),
-              blurRadius: 12,
-              offset: Offset(0, 4),
-            ),
-          ],
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+  /// The three big numbers, straight on the background.
+  Widget _totals(_HubStats s) {
+    final number = NumberFormat('#,###');
+    Widget figure(IconData icon, Color color, int value, String label) =>
+        Column(
           children: [
-            Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: Color(0xFF667EEA).withOpacity(0.1),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Icon(Icons.analytics_rounded,
-                      color: Color(0xFF667EEA), size: 22),
-                ),
-                const SizedBox(width: 12),
-                Flexible(
-                  child: Text(
-                    tr('Flight Overview'),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w700,
-                      color: Colors.black87,
-                      letterSpacing: -0.3,
-                    ),
-                  ),
-                ),
-                const Spacer(),
-                Icon(Icons.arrow_forward_ios,
-                    color: Colors.grey.shade400, size: 16),
-              ],
-            ),
-            const SizedBox(height: 20),
-            Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        tr('$totalFlights'),
-                        style: TextStyle(
-                          fontSize: 28,
-                          fontWeight: FontWeight.w900,
-                          color: Colors.black87,
-                          height: 1.0,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        tr('Total Flights'),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 13,
-                          color: Colors.grey.shade600,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                Container(
-                  width: 1,
-                  height: 40,
-                  color: Colors.grey.shade300,
-                ),
-                const SizedBox(width: 20),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        tr('$uniqueRoutes'),
-                        style: TextStyle(
-                          fontSize: 28,
-                          fontWeight: FontWeight.w900,
-                          color: Colors.black87,
-                          height: 1.0,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        tr('Unique Routes'),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 13,
-                          color: Colors.grey.shade600,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildOldOverviewCard(
-      BuildContext context, {
-        required int totalFlights,
-        required int uniqueRoutes,
-        required Widget screen,
-      }) {
-    return GestureDetector(
-      onTap: () =>
-          Navigator.push(context, MaterialPageRoute(builder: (_) => screen)),
-      child: Container(
-        padding: const EdgeInsets.all(24),
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            colors: [Color(0xFF667EEA), Color(0xFF764BA2)],
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-          ),
-          borderRadius: BorderRadius.circular(20),
-          boxShadow: [
-            BoxShadow(
-              color: Color(0xFF667EEA).withOpacity(0.3),
-              blurRadius: 16,
-              offset: Offset(0, 6),
-            ),
-          ],
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: Colors.white.withOpacity(0.2),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Icon(Icons.analytics_rounded,
-                      color: Colors.white, size: 24),
-                ),
-                const Spacer(),
-                Icon(Icons.arrow_forward_ios,
-                    color: Colors.white.withOpacity(0.8), size: 18),
-              ],
-            ),
-            const SizedBox(height: 20),
-            Text(
-              tr('Flight Overview'),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 22,
-                fontWeight: FontWeight.w700,
-                color: Colors.white,
-                letterSpacing: -0.3,
-              ),
-            ),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        tr('$totalFlights'),
-                        style: TextStyle(
-                          fontSize: 32,
-                          fontWeight: FontWeight.w900,
-                          color: Colors.white,
-                          height: 1.0,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        tr('Total Flights'),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 13,
-                          color: Colors.white.withOpacity(0.85),
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                Container(
-                  width: 1,
-                  height: 40,
-                  color: Colors.white.withOpacity(0.3),
-                ),
-                const SizedBox(width: 20),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        tr('$uniqueRoutes'),
-                        style: TextStyle(
-                          fontSize: 32,
-                          fontWeight: FontWeight.w900,
-                          color: Colors.white,
-                          height: 1.0,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        tr('Unique Routes'),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 13,
-                          color: Colors.white.withOpacity(0.85),
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildFeaturedCard(
-      BuildContext context, {
-        required String title,
-        required String subtitle,
-        required IconData icon,
-        required Color color,
-        required Widget screen,
-      }) {
-    return GestureDetector(
-      onTap: () =>
-          Navigator.push(context, MaterialPageRoute(builder: (_) => screen)),
-      child: Container(
-        width: double.infinity,
-        padding: const EdgeInsets.all(24),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: Colors.grey.shade200, width: 1),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withOpacity(0.04),
-              blurRadius: 12,
-              offset: Offset(0, 4),
-            ),
-          ],
-        ),
-        child: Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: color.withOpacity(0.1),
-                borderRadius: BorderRadius.circular(16),
-              ),
-              child: Icon(icon, color: color, size: 32),
-            ),
-            const SizedBox(width: 20),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    tr(title),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.w700,
-                      color: Colors.black87,
-                      letterSpacing: -0.4,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    tr(subtitle),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 14,
-                      color: Colors.grey.shade600,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            Icon(Icons.arrow_forward_ios,
-                size: 18, color: Colors.grey.shade400),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildQuickActionCard(
-      BuildContext context, {
-        required String title,
-        required String subtitle,
-        required IconData icon,
-        required Color color,
-        required Widget screen,
-      }) {
-    return GestureDetector(
-      onTap: () =>
-          Navigator.push(context, MaterialPageRoute(builder: (_) => screen)),
-      child: Container(
-        padding: const EdgeInsets.all(20),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: Colors.grey.shade200, width: 1),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withOpacity(0.03),
-              blurRadius: 10,
-              offset: Offset(0, 4),
-            ),
-          ],
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: color.withOpacity(0.1),
-                borderRadius: BorderRadius.circular(14),
-              ),
-              child: Icon(icon, color: color, size: 26),
-            ),
-            const SizedBox(height: 18),
-            Text(
-              tr(title),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 17,
-                fontWeight: FontWeight.w700,
-                color: Colors.black87,
-                letterSpacing: -0.3,
-              ),
-            ),
+            Icon(icon, color: color, size: 20),
             const SizedBox(height: 4),
-            Text(
-              tr(subtitle),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 13,
-                color: Colors.grey.shade600,
-                fontWeight: FontWeight.w500,
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                number.format(value),
+                maxLines: 1,
+                style: const TextStyle(
+                  fontSize: 32,
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: -1,
+                  color: _ink,
+                ),
               ),
             ),
+            Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 12, color: _grey),
+            ),
           ],
+        );
+    return Row(
+      key: const ValueKey('fhub-totals'),
+      children: [
+        Expanded(
+          flex: 2,
+          child: figure(
+            Icons.airplanemode_active,
+            _purple,
+            s.flights,
+            tr('Flights'),
+          ),
         ),
-      ),
+        Expanded(
+          flex: 3,
+          child: figure(Icons.public, _blue, s.kilometres, tr('Kilometres')),
+        ),
+        Expanded(
+          flex: 2,
+          child: figure(Icons.schedule, _orange, s.hours, tr('Hours')),
+        ),
+      ],
     );
   }
 
-  Widget _buildWideAnalyticsCard(
-      BuildContext context, {
-        required String title,
-        required String subtitle,
-        required IconData icon,
-        required Color iconBg,
-        required Widget screen,
-      }) {
-    return GestureDetector(
-      onTap: () =>
-          Navigator.push(context, MaterialPageRoute(builder: (_) => screen)),
-      child: Container(
-        padding: const EdgeInsets.all(20),
-        decoration: BoxDecoration(
+  Widget _travel(BuildContext context) {
+    Widget newIf(bool isNew, Widget child) =>
+        isNew ? NewTagged(id: 'flight_logs', top: -7, right: -4, child: child) : child;
+    Widget button(
+      String key,
+      IconData icon,
+      Color color,
+      String label,
+      Widget screen, {
+      bool isNew = false,
+    }) => Expanded(
+      child: newIf(
+        isNew,
+        Material(
           color: Colors.white,
           borderRadius: BorderRadius.circular(16),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withOpacity(0.04),
-              blurRadius: 10,
-              offset: Offset(0, 2),
-            ),
-          ],
-        ),
-        child: Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: iconBg.withOpacity(0.15),
-                borderRadius: BorderRadius.circular(14),
-              ),
-              child: Icon(icon, color: iconBg, size: 28),
-            ),
-            const SizedBox(width: 16),
-            Expanded(
+          child: InkWell(
+            key: ValueKey(key),
+            borderRadius: BorderRadius.circular(16),
+            onTap: () {
+              if (isNew) NewTags.open('flight_logs');
+              _open(context, screen);
+            },
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 6),
               child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    tr(title),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 17,
-                      fontWeight: FontWeight.w700,
-                      color: Colors.black87,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    tr(subtitle),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 13,
-                      color: Colors.grey.shade600,
-                      fontWeight: FontWeight.w500,
+                  Icon(icon, color: color, size: 24),
+                  const SizedBox(height: 6),
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w800,
+                        color: _ink,
+                      ),
                     ),
                   ),
                 ],
               ),
             ),
-            Icon(Icons.arrow_forward_ios,
-                size: 16, color: Colors.grey.shade400),
-          ],
+          ),
         ),
       ),
+    );
+    return Row(
+      children: [
+        button(
+          'fhub-logs',
+          Icons.airplane_ticket_outlined,
+          _purple,
+          tr('Flight Logs'),
+          const FlightLogListScreen(),
+          isNew: true,
+        ),
+        const SizedBox(width: 10),
+        button(
+          'fhub-map',
+          Icons.public,
+          _blue,
+          tr('Route Map'),
+          const FlightRouteMapScreen(),
+        ),
+        const SizedBox(width: 10),
+        button(
+          'fhub-connections',
+          Icons.connecting_airports_rounded,
+          _pink,
+          tr('Connections'),
+          const FlightConnectionScreen(),
+        ),
+      ],
     );
   }
 
-  Widget _buildCompactAnalyticsCard(
-      BuildContext context, {
-        required String title,
-        required String count,
-        required String unit,
-        required IconData icon,
-        required Color color,
-        required Widget screen,
-      }) {
-    return GestureDetector(
-      onTap: () =>
-          Navigator.push(context, MaterialPageRoute(builder: (_) => screen)),
-      child: Container(
-        padding: const EdgeInsets.all(20),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(16),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withOpacity(0.04),
-              blurRadius: 10,
-              offset: Offset(0, 2),
-            ),
-          ],
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Row(
-              children: [
-                Icon(icon, color: color, size: 24),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    tr(title),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w700,
-                      color: Colors.black87,
-                      letterSpacing: -0.2,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  tr(count),
-                  style: TextStyle(
-                    fontSize: 32,
-                    fontWeight: FontWeight.w900,
-                    color: Colors.black87,
-                    height: 1.0,
-                    letterSpacing: -1,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  tr(unit),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 13,
-                    color: Colors.grey.shade500,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
+  List<Widget> _tickets(_HubStats s) => [
+    _Ticket(
+      id: 'overview',
+      color: const Color(0xFF4B57C9),
+      icon: Icons.explore,
+      title: tr('Flight Overview'),
+      detail: tr('${s.uniqueRoutes} unique routes'),
+      value: '${s.flights}',
+      screen: const FlightOverviewStatsScreen(),
+    ),
+    _Ticket(
+      id: 'aircraft',
+      color: const Color(0xFF12998A),
+      icon: Icons.airplanemode_active,
+      title: tr('Aircraft'),
+      detail: s.topAircraft == null ? '' : tr('Most: ${s.topAircraft}'),
+      value: '${s.aircraftTypes}',
+      screen: const AircraftStatsScreen(),
+    ),
+    _Ticket(
+      id: 'transfer',
+      color: _orange,
+      icon: Icons.swap_horiz,
+      title: tr('Transfer'),
+      detail: s.longestTransfer == null
+          ? ''
+          : tr('Longest ${s.longestTransfer}'),
+      value: '${s.transfers}',
+      screen: const FlightTransferStatsScreen(),
+    ),
+    _Ticket(
+      id: 'frequency',
+      color: const Color(0xFF8B5CF6),
+      icon: Icons.repeat,
+      title: tr('Frequency'),
+      detail: s.topRoute ?? '',
+      value: '${s.uniqueRoutes}',
+      screen: const FlightFrequencyStatsScreen(),
+    ),
+    _Ticket(
+      id: 'purchase',
+      color: const Color(0xFFC8951E),
+      icon: Icons.credit_card,
+      title: tr('Purchase'),
+      detail: s.averagePrice == null
+          ? ''
+          : tr('Avg \$${_money(s.averagePrice!)}'),
+      value: s.spent > 0 ? '\$${_money(s.spent)}' : '0',
+      screen: const PurchaseStatsScreen(),
+    ),
+    _Ticket(
+      id: 'cabins',
+      color: _pink,
+      icon: Icons.airline_seat_flat,
+      title: tr('Premium Cabins'),
+      detail: tr('Business & First'),
+      value: '${s.premium}',
+      screen: const SeatClassStatsScreen(),
+    ),
+  ];
+
+  static String _money(double amount) {
+    if (amount >= 1000000) return '${(amount / 1000000).toStringAsFixed(1)}M';
+    if (amount >= 1000) return '${(amount / 1000).toStringAsFixed(1)}K';
+    return amount.toStringAsFixed(0);
   }
 }
 
-// ⭐️ Analytics 카드를 로그인 없이 탭 시 LoginPromptScreen을 띄우는 래퍼
-class _GatedAnalyticsWrapper extends StatelessWidget {
-  final Widget child;
-  final Widget destination;
+class _HubStats {
+  int flights = 0, kilometres = 0, hours = 0;
+  int uniqueRoutes = 0, aircraftTypes = 0, transfers = 0, premium = 0;
+  double spent = 0;
+  double? averagePrice;
+  String? topAircraft, topRoute, longestTransfer;
 
-  const _GatedAnalyticsWrapper({
-    required this.child,
-    required this.destination,
+  static _HubStats of(AirlineProvider data, Map<String, Airport> airports) {
+    final s = _HubStats();
+    final logs = data.allFlightLogs.where((log) => !log.isCanceled).toList();
+    final totals = FlightTotals.of(logs, airports);
+    s.flights = totals.flights;
+    s.kilometres = totals.kilometres;
+    s.hours = totals.hours;
+
+    final aircraft = <String, int>{};
+    final routes = <String>{};
+    // Both directions of a pair count together for the busiest route.
+    final pairs = <String, int>{};
+    for (final log in logs) {
+      routes.add('${log.departureIata}-${log.arrivalIata}');
+      final ends = [log.departureIata ?? '', log.arrivalIata ?? '']..sort();
+      if (ends.every((e) => e.isNotEmpty)) {
+        final key = ends.map(flagIata).join(' ↔ ');
+        pairs[key] = (pairs[key] ?? 0) + log.times;
+      }
+      final type = log.aircraft;
+      if (type != null && type.isNotEmpty) {
+        aircraft[type] = (aircraft[type] ?? 0) + log.times;
+      }
+      final seat = log.seatClass?.toLowerCase() ?? '';
+      if (seat.contains('business') || seat.contains('first')) {
+        s.premium += log.times;
+      }
+    }
+    s.uniqueRoutes = routes.length;
+    s.aircraftTypes = aircraft.length;
+    MapEntry<String, int>? most(Map<String, int> counts) => counts.entries.fold(
+      null,
+      (a, b) => a == null || b.value > a.value ? b : a,
+    );
+    s.topAircraft = most(aircraft)?.key;
+    final route = most(pairs);
+    if (route != null) s.topRoute = '${route.key} ×${route.value}';
+
+    var longest = 0;
+    for (final itinerary in data.flightConnections) {
+      for (final stop in itinerary.connections) {
+        if (stop.type != 'Transfer') continue;
+        s.transfers++;
+        final minutes = FlightTotals.minutesOf(stop.duration);
+        if (minutes > longest) {
+          longest = minutes;
+          s.longestTransfer = '${minutes ~/ 60}h ${minutes % 60}m';
+        }
+      }
+    }
+
+    var priced = 0;
+    for (final p in data.purchases) {
+      if (p.isMileage || p.price == null) continue;
+      s.spent += p.price!;
+      priced++;
+    }
+    if (priced > 0) s.averagePrice = s.spent / priced;
+    return s;
+  }
+}
+
+/// One statistics screen. Opening it needs a signed-in user.
+class _Ticket extends StatelessWidget {
+  const _Ticket({
+    required this.id,
+    required this.color,
+    required this.icon,
+    required this.title,
+    required this.detail,
+    required this.value,
+    required this.screen,
   });
 
-  @override
-  Widget build(BuildContext context) {
-    Localizations.maybeLocaleOf(context);
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: () {
-        final auth = Provider.of<AuthProvider>(context, listen: false);
-        if (auth.user == null) {
-          showModalBottomSheet(
-            context: context,
-            isScrollControlled: true,
-            backgroundColor: Colors.transparent,
-            builder: (_) => const LoginPromptScreen(),
-          );
-          return;
-        }
-        Navigator.push(context, MaterialPageRoute(builder: (_) => destination));
-      },
-      child: AbsorbPointer(child: child),
-    );
+  final String id, title, detail, value;
+  final Color color;
+  final IconData icon;
+  final Widget screen;
+
+  void _tap(BuildContext context) {
+    if (context.read<AuthProvider>().user == null) {
+      showModalBottomSheet(
+        context: context,
+        isScrollControlled: true,
+        backgroundColor: Colors.transparent,
+        builder: (_) => const LoginPromptScreen(),
+      );
+      return;
+    }
+    Navigator.push(context, MaterialPageRoute(builder: (_) => screen));
   }
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: 9),
+    child: Material(
+      color: Colors.white,
+      clipBehavior: Clip.antiAlias,
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        key: ValueKey('fhub-$id'),
+        onTap: () => _tap(context),
+        child: IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Container(
+                width: 52,
+                color: color,
+                child: Icon(icon, color: Colors.white, size: 22),
+              ),
+              Expanded(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 72),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 10,
+                    ),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          title,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w800,
+                            color: _ink,
+                          ),
+                        ),
+                        if (detail.isNotEmpty)
+                          Text(
+                            detail,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 12, color: _grey),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              const CustomPaint(size: Size(2, 0), painter: _Perforation()),
+              SizedBox(
+                width: 92,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  child: Center(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        value,
+                        style: const TextStyle(
+                          fontSize: 22,
+                          fontWeight: FontWeight.w900,
+                          color: _ink,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
 }
-class _MapPatternPainter extends CustomPainter {
+
+/// The dashed tear line before the stub.
+class _Perforation extends CustomPainter {
+  const _Perforation();
+
   @override
   void paint(Canvas canvas, Size size) {
-    // 1. 공항(점) 그리기
-    final dotPaint = Paint()
-      ..color = Colors.white.withOpacity(0.3)
-      ..style = PaintingStyle.fill;
-
-    final points = [
-      Offset(size.width * 0.2, size.height * 0.4),
-      Offset(size.width * 0.5, size.height * 0.2),
-      Offset(size.width * 0.8, size.height * 0.5),
-      Offset(size.width * 0.3, size.height * 0.7),
-      Offset(size.width * 0.7, size.height * 0.8),
-    ];
-
-    for (var point in points) {
-      canvas.drawCircle(point, 3, dotPaint);
+    final paint = Paint()..color = const Color(0xFFDDDDDD);
+    for (var y = 3.0; y < size.height - 3; y += 9) {
+      canvas.drawRect(Rect.fromLTWH(0, y, size.width, 5), paint);
     }
-
-    // 2. 비행 경로 (점선 곡선) 그리기
-    final pathPaint = Paint()
-      ..color = Colors.white.withOpacity(0.2)
-      ..strokeWidth = 1.5
-      ..style = PaintingStyle.stroke;
-
-    // 점선을 그리는 함수 (간단 구현)
-    void drawDashedPath(Path sourcePath) {
-      const double dashWidth = 4.0;
-      const double dashSpace = 4.0;
-      double distance = 0.0;
-      // ui.PathMetric으로 수정
-      for (final ui.PathMetric metric in sourcePath.computeMetrics()) {
-        while (distance < metric.length) {
-          canvas.drawPath(
-            metric.extractPath(distance, distance + dashWidth),
-            pathPaint,
-          );
-          distance += dashWidth + dashSpace;
-        }
-      }
-    }
-
-    // 경로 1
-    final path1 = Path();
-    path1.moveTo(points[0].dx, points[0].dy);
-    path1.quadraticBezierTo(
-      size.width * 0.35,
-      size.height * 0.1,
-      points[1].dx,
-      points[1].dy,
-    );
-    drawDashedPath(path1);
-
-    // 경로 2
-    final path2 = Path();
-    path2.moveTo(points[1].dx, points[1].dy);
-    path2.quadraticBezierTo(
-      size.width * 0.65,
-      size.height * 0.2,
-      points[2].dx,
-      points[2].dy,
-    );
-    drawDashedPath(path2);
-
-    // 경로 3
-    final path3 = Path();
-    path3.moveTo(points[0].dx, points[0].dy);
-    path3.quadraticBezierTo(
-      size.width * 0.25,
-      size.height * 0.8,
-      points[3].dx,
-      points[3].dy,
-    );
-    drawDashedPath(path3);
-
-    // 경로 4
-    final path4 = Path();
-    path4.moveTo(points[3].dx, points[3].dy);
-    path4.quadraticBezierTo(
-      size.width * 0.5,
-      size.height * 0.9,
-      points[4].dx,
-      points[4].dy,
-    );
-    drawDashedPath(path4);
   }
 
   @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+  bool shouldRepaint(_Perforation oldDelegate) => false;
 }

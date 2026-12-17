@@ -1,3 +1,7 @@
+import 'package:jidoapp/widgets/new_tag.dart';
+import 'package:share_plus/share_plus.dart';
+import 'package:path_provider/path_provider.dart';
+import 'dart:io';
 // lib/screens/countries_map_screen.dart
 
 import 'package:jidoapp/widgets/direct_add_coach.dart';
@@ -10,10 +14,11 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:jidoapp/models/country_model.dart';
 import 'package:jidoapp/widgets/visited_world_map_layer.dart';
-// TODO(old-map): 고지도 모드를 되살릴 때 주석 해제
-// import 'package:jidoapp/widgets/old_map_view.dart';
+import 'package:jidoapp/widgets/themed_map_view.dart';
+import 'package:jidoapp/widgets/visited_globe.dart';
 import 'package:jidoapp/providers/country_provider.dart';
 import 'package:jidoapp/screens/country_selection_screen.dart';
+import 'package:jidoapp/screens/country_detail_screen.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -120,9 +125,14 @@ class _CountriesMapScreenState extends State<CountriesMapScreen> {
   final MapController _mapController = MapController();
   bool _useWhiteBorders = false;
   bool _showRegions = false;
-  // TODO(old-map): 고지도 모드를 되살릴 때 주석 해제
-  // bool _oldMapTheme = false;
-  // static const _oldMapInk = Color(0xFFB3261E);
+
+  // --- 지도 테마 (세계 지도에서만) ---
+  static const _mapThemeKey = mapThemePrefKey;
+  MapTheme? _savedMapTheme;
+  Set<String>? _countriesOnTheme; // 테마 지도에 그려진 나라. 불러오기 전엔 null
+  String? _tappedIso;
+  bool get _canUseThemes => widget.region == null && !_isHighlightMode;
+  MapTheme? get _mapTheme => _canUseThemes && !_showRegions ? _savedMapTheme : null;
 
   // --- 색상 설정 관련 상태 변수 ---
   late CountriesColorMode _colorMode;
@@ -302,6 +312,8 @@ class _CountriesMapScreenState extends State<CountriesMapScreen> {
     if (mounted) {
       setState(() {
         _useWhiteBorders = prefs.getBool('useWhiteBorders') ?? false;
+        _savedMapTheme = MapTheme.usable(prefs.getString(_mapThemeKey));
+        _readThemeSettings(prefs, _savedMapTheme);
       });
     }
   }
@@ -589,40 +601,376 @@ class _CountriesMapScreenState extends State<CountriesMapScreen> {
     );
   }
 
-  // TODO(old-map): ⇄ 버튼에서 지도 모드(국가/지역/고지도)를 고르는 시트. 되살릴 때 주석 해제.
-  // void _showMapModeSheet() {
-  //   // 0: 국가 색칠, 1: 주(지역) 색칠, 2: 고지도(이드리시)
-  //   final modes = <(IconData, String, String, bool)>[
-  //     (Icons.public_rounded, tr('Visited countries'), tr('Color the countries you have visited'), !_showRegions && !_oldMapTheme),
-  //     (Icons.grid_view_rounded, tr('Visited regions'), tr('Color the regions you have visited'), _showRegions && !_oldMapTheme),
-  //     (Icons.auto_stories_rounded, tr('Idrisi map (1154)'), tr('Your countries on a medieval Islamic world map'), _oldMapTheme),
-  //   ];
-  //   showModalBottomSheet<void>(
-  //     context: context,
-  //     showDragHandle: true,
-  //     builder: (sheetContext) => SafeArea(
-  //       child: Column(
-  //         mainAxisSize: MainAxisSize.min,
-  //         children: [
-  //           for (var i = 0; i < modes.length; i++)
-  //             ListTile(
-  //               leading: Icon(modes[i].$1),
-  //               title: Text(modes[i].$2),
-  //               subtitle: Text(modes[i].$3),
-  //               trailing: modes[i].$4 ? const Icon(Icons.check_rounded, color: Colors.teal) : null,
-  //               onTap: () {
-  //                 Navigator.of(sheetContext).pop();
-  //                 setState(() {
-  //                   _oldMapTheme = i == 2;
-  //                   _showRegions = i == 1;
-  //                 });
-  //               },
-  //             ),
-  //         ],
-  //       ),
-  //     ),
-  //   );
-  // }
+  Future<void> _setMapTheme(MapTheme? theme) async {
+    final prefs0 = await SharedPreferences.getInstance();
+    setState(() {
+      if (theme?.id != _savedMapTheme?.id) _countriesOnTheme = null;
+      _savedMapTheme = theme;
+      if (theme?.isGlobe ?? false) _countriesOnTheme = null;
+      _readThemeSettings(prefs0, theme);
+      _tappedIso = null;
+      _showRegions = false;
+    });
+    final prefs = await SharedPreferences.getInstance();
+    if (theme == null) {
+      await prefs.remove(_mapThemeKey);
+    } else {
+      await prefs.setString(_mapThemeKey, theme.id);
+    }
+  }
+
+  /// 테마 지도에서 칠할 나라: 방문, 거주, 고향.
+  Set<String> _themeVisited(CountryProvider provider) => {
+    for (final country in provider.allCountries)
+      if ((provider.visitDetails[country.name]?.isVisited ?? false) ||
+          (provider.visitDetails[country.name]?.hasLived ?? false) ||
+          provider.homeCountryIsoA3 == country.isoA3)
+        country.isoA3,
+  };
+
+  /// 테마 지도 아래쪽 카드: 누른 나라(국기, 이름, 방문 여부) 또는 이 지도에서의 진행률.
+  Widget _buildThemeInfo(CountryProvider provider, MapTheme theme) {
+    final visited = _themeVisited(provider);
+    final onMap = theme.isGlobe ? {for (final c in provider.allCountries) c.isoA3} : _countriesOnTheme;
+    final dark = Colors.black.withOpacity(0.72);
+    Widget card(Widget child) => ClipRRect(
+      borderRadius: BorderRadius.circular(18),
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+          decoration: BoxDecoration(
+            color: dark,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: Colors.white.withOpacity(0.12)),
+          ),
+          child: child,
+        ),
+      ),
+    );
+    final white = GoogleFonts.poppins(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w600);
+    final dim = GoogleFonts.poppins(color: Colors.white70, fontSize: 12);
+
+    if (_tappedIso case final iso?) {
+      final match = provider.allCountries.where((c) => c.isoA3 == iso);
+      if (match.isNotEmpty) {
+        final country = match.first;
+        final been = visited.contains(iso);
+        return card(Row(
+          children: [
+            Text(_flagEmoji(country.isoA2), style: const TextStyle(fontSize: 34)),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(AppLocale.instance.countryName(country.name), style: white, maxLines: 1, overflow: TextOverflow.ellipsis),
+                ],
+              ),
+            ),
+            // + 화면처럼: 방문 표시 / CountryDex
+            IconButton(
+              icon: Icon(
+                been ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
+                color: been ? const Color(0xFF5EE0A0) : Colors.white70,
+                size: 26,
+              ),
+              tooltip: tr(been ? 'Visited' : 'Mark as visited'),
+              onPressed: () => _toggleVisitedFromMap(provider, country, !been),
+            ),
+            IconButton(
+              icon: const Icon(Icons.book, color: Colors.white70, size: 22),
+              tooltip: tr('Details'),
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => CountryDetailScreen(country: country)),
+              ),
+            ),
+            IconButton(
+              icon: const Icon(Icons.close_rounded, color: Colors.white54, size: 20),
+              onPressed: () => setState(() => _tappedIso = null),
+              tooltip: tr('Close'),
+            ),
+          ],
+        ));
+      }
+    }
+    if (onMap == null) return const SizedBox.shrink();
+    final total = onMap.length;
+    final done = visited.intersection(onMap).length;
+    final missing = visited.length - done;
+    final title = theme.isOld ? '${tr(theme.name)} · ${theme.year}' : tr(theme.name);
+    return card(Row(
+      children: [
+        SizedBox(
+          width: 46,
+          height: 46,
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              CircularProgressIndicator(
+                value: total == 0 ? 0 : done / total,
+                strokeWidth: 4,
+                backgroundColor: Colors.white.withOpacity(0.15),
+                valueColor: const AlwaysStoppedAnimation(Color(0xFF5EE0A0)),
+              ),
+              Text(total == 0 ? '0%' : '${(done * 100 / total).round()}%',
+                  style: GoogleFonts.poppins(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700)),
+            ],
+          ),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(title, style: white, maxLines: 2, overflow: TextOverflow.ellipsis),
+              if (theme.about case final about?) ...[
+                const SizedBox(height: 3),
+                Text(tr(about), style: dim.copyWith(color: Colors.white70, fontSize: 11.5, height: 1.3)),
+                const SizedBox(height: 4),
+              ] else
+                const SizedBox(height: 2),
+              Text(tr('{0} / {1} countries on this map').replaceAll('{0}', '$done').replaceAll('{1}', '$total'), style: dim, maxLines: 1, overflow: TextOverflow.ellipsis),
+              if (missing > 0)
+                Text(tr('{0} of your countries are not on it').replaceAll('{0}', '$missing'),
+                    style: dim.copyWith(color: Colors.white54, fontSize: 11), maxLines: 1, overflow: TextOverflow.ellipsis),
+            ],
+          ),
+        ),
+        const SizedBox(width: 4),
+      ],
+    ));
+  }
+
+  /// 지도 카드의 방문 버튼. 방문 기록이 있는 나라를 빼면 + 화면과 같은 확인을 거친다.
+  Future<void> _toggleVisitedFromMap(CountryProvider provider, Country country, bool visit) async {
+    if (visit) {
+      provider.setVisitedStatus(country.name, true);
+      return;
+    }
+    final records = provider.visitDetails[country.name]?.visitDateRanges.length ?? 0;
+    if (records > 0) {
+      final confirm = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          title: Text(tr('Confirm Removal'), style: GoogleFonts.poppins(fontWeight: FontWeight.bold)),
+          content: Text(tr('Are you sure you want to remove all $records visit records for ${country.name}?'),
+              style: GoogleFonts.poppins(color: Colors.black54)),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context, false), child: Text(tr('Cancel'))),
+            TextButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: Text(tr('Yes, Remove'), style: const TextStyle(color: Colors.redAccent, fontWeight: FontWeight.bold)),
+            ),
+          ],
+        ),
+      );
+      if (confirm != true) return;
+      provider.clearVisitHistory(country.name);
+    }
+    provider.setVisitedStatus(country.name, false);
+  }
+
+  static String _flagEmoji(String isoA2) {
+    if (isoA2.length != 2) return '🏳️';
+    const base = 0x1F1E6 - 0x41;
+    final c = isoA2.toUpperCase().codeUnits;
+    return String.fromCharCode(base + c[0]) + String.fromCharCode(base + c[1]);
+  }
+
+  final _themeMapKey = GlobalKey<ThemedMapViewState>();
+  final _globeKey = GlobalKey<VisitedGlobeState>();
+
+  /// 지구본이 처음 바라볼 곳: 고향, 없으면 아시아 쪽.
+  (double, double)? _globeCentre(CountryProvider provider) {
+    final home = provider.allCountries.where((c) => c.isoA3 == provider.homeCountryIsoA3);
+    if (home.isEmpty || home.first.polygonsData.isEmpty) return null;
+    var best = home.first.polygonsData.first.first;
+    for (final p in home.first.polygonsData) {
+      if (p.first.length > best.length) best = p.first;
+    }
+    var la = 0.0, lo = 0.0;
+    for (final q in best) {
+      la += q.latitude;
+      lo += q.longitude;
+    }
+    return (la / best.length, lo / best.length);
+  }
+
+  // 테마 지도 색칠: 'default'(테마 색), 'continent'(대륙별), 'single'(한 가지 색)
+  // 색·국경선 설정은 지도마다 따로: 키 뒤에 테마 id를 붙인다.
+  static const _themeColorModeKey = 'mapThemeColorMode';
+  static const _themeColorKey = 'mapThemeColor';
+  static const _themeBordersKey = 'mapThemeBorders';
+  String _themeColorMode = 'default';
+  Color _themeColor = const Color(0xFFE5484D);
+  bool _themeBorders = true;
+
+  void _readThemeSettings(SharedPreferences prefs, MapTheme? theme) {
+    final id = theme?.id ?? '';
+    _themeColorMode = prefs.getString('${_themeColorModeKey}_$id') ?? 'default';
+    _themeColor = Color(prefs.getInt('${_themeColorKey}_$id') ?? 0xFFE5484D);
+    _themeBorders = prefs.getBool('${_themeBordersKey}_$id') ?? true;
+  }
+
+  Map<String, Color> _themeTints(CountryProvider provider, Set<String> visited) {
+    if (_themeColorMode == 'default') return const {};
+    final tints = <String, Color>{};
+    for (final c in provider.allCountries) {
+      if (!visited.contains(c.isoA3)) continue;
+      final color = _themeColorMode == 'single' ? _themeColor : provider.continentColors[c.continent];
+      if (color != null) tints[c.isoA3] = color;
+    }
+    return tints;
+  }
+
+  Future<void> _saveThemeColors() async {
+    final prefs = await SharedPreferences.getInstance();
+    final id = _mapTheme?.id ?? '';
+    await prefs.setString('${_themeColorModeKey}_$id', _themeColorMode);
+    await prefs.setInt('${_themeColorKey}_$id', _themeColor.toARGB32());
+    await prefs.setBool('${_themeBordersKey}_$id', _themeBorders);
+  }
+
+  void _showThemeColorSheet() {
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      backgroundColor: Colors.white,
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (context, setSheet) {
+          void pick(String mode) {
+            setState(() => _themeColorMode = mode);
+            setSheet(() {});
+            _saveThemeColors();
+          }
+
+          Widget option(String mode, IconData icon, String title, String subtitle, {Widget? trailing}) => ListTile(
+            leading: Icon(icon, color: _themeColorMode == mode ? Colors.teal : Colors.grey.shade600),
+            title: Text(tr(title), style: GoogleFonts.poppins(fontWeight: FontWeight.w600, fontSize: 15)),
+            subtitle: Text(tr(subtitle), style: GoogleFonts.poppins(fontSize: 12)),
+            trailing: trailing ?? (_themeColorMode == mode ? const Icon(Icons.check_rounded, color: Colors.teal) : null),
+            onTap: () => pick(mode),
+          );
+
+          return SafeArea(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                  child: Text(tr('Map colors'), style: GoogleFonts.poppins(fontSize: 18, fontWeight: FontWeight.w700)),
+                ),
+                option('default', Icons.auto_awesome_outlined, 'Theme default', 'The colors this map was designed with'),
+                option('continent', Icons.public_rounded, 'By continent', 'Each continent in its own color'),
+                option(
+                  'single',
+                  Icons.format_color_fill_rounded,
+                  'One color',
+                  'Paint every visited country the same',
+                  trailing: GestureDetector(
+                    onTap: () => showDialog<void>(
+                      context: context,
+                      builder: (dialogContext) => AlertDialog(
+                        title: Text(tr('Pick a color'), style: GoogleFonts.poppins(fontWeight: FontWeight.bold)),
+                        content: SingleChildScrollView(
+                          child: ColorPicker(
+                            pickerColor: _themeColor,
+                            onColorChanged: (color) {
+                              setState(() {
+                                _themeColor = color;
+                                _themeColorMode = 'single';
+                              });
+                              setSheet(() {});
+                            },
+                            enableAlpha: false,
+                            paletteType: PaletteType.hsvWithHue,
+                          ),
+                        ),
+                        actions: [
+                          ElevatedButton(
+                            onPressed: () {
+                              _saveThemeColors();
+                              Navigator.of(dialogContext).pop();
+                            },
+                            child: Text(tr('Select')),
+                          ),
+                        ],
+                      ),
+                    ),
+                    child: Container(
+                      width: 30,
+                      height: 30,
+                      decoration: BoxDecoration(
+                        color: _themeColor,
+                        shape: BoxShape.circle,
+                        border: Border.all(color: _themeColorMode == 'single' ? Colors.teal : Colors.grey.shade300, width: 3),
+                      ),
+                    ),
+                  ),
+                ),
+                const Divider(height: 20),
+                SwitchListTile(
+                  secondary: Icon(Icons.border_all_rounded, color: _themeBorders ? Colors.teal : Colors.grey.shade600),
+                  title: Text(tr('Country borders'), style: GoogleFonts.poppins(fontWeight: FontWeight.w600, fontSize: 15)),
+                  subtitle: Text(tr('Show the lines between countries'), style: GoogleFonts.poppins(fontSize: 12)),
+                  value: _themeBorders,
+                  activeThumbColor: Colors.teal,
+                  onChanged: (v) {
+                    setState(() => _themeBorders = v);
+                    setSheet(() {});
+                    _saveThemeColors();
+                  },
+                ),
+                const SizedBox(height: 12),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+  bool _sharingTheme = false;
+  bool _backOpenedPicker = false;
+
+  Future<void> _shareTheme(CountryProvider provider, MapTheme theme) async {
+    if (_sharingTheme) return;
+    final onMap = theme.isGlobe ? {for (final c in provider.allCountries) c.isoA3} : _countriesOnTheme;
+    final visited = _themeVisited(provider);
+    final done = onMap == null ? visited.length : visited.intersection(onMap).length;
+    final title = theme.isOld ? '${tr(theme.name)} (${theme.year})' : tr(theme.name);
+    final box = context.findRenderObject() as RenderBox?;
+    setState(() => _sharingTheme = true);
+    try {
+      final card = ShareCard(
+        kicker: theme.isOld ? '${tr('Historic map')} · ${theme.year}' : tr('My travel map'),
+        title: tr(theme.name),
+        about: theme.about == null ? null : tr(theme.about!),
+        done: done,
+        total: onMap?.length ?? 0,
+        dark: !theme.isOld,
+        style: ShareStyle.of(theme.id, old: theme.isOld),
+      );
+      final png = theme.isGlobe ? await _globeKey.currentState?.exportPng(card) : await _themeMapKey.currentState?.exportPng(card);
+      if (png == null) return;
+      final dir = await getTemporaryDirectory();
+      final file = await File('${dir.path}/travelog_${theme.id}.png').writeAsBytes(png);
+      await Share.shareXFiles(
+        [XFile(file.path)],
+        text: '$title · Travelog',
+        sharePositionOrigin: box == null ? null : box.localToGlobal(Offset.zero) & box.size,
+      );
+    } catch (e) {
+      debugPrint('Theme share failed: $e');
+    } finally {
+      if (mounted) setState(() => _sharingTheme = false);
+    }
+  }
 
   Widget _buildBlurContainer({required Widget child, double borderRadius = 16.0}) {
     return ClipRRect(
@@ -654,40 +1002,72 @@ class _CountriesMapScreenState extends State<CountriesMapScreen> {
     final seamlessBackgroundColor = const Color(0xfff5f5f5);
     final provider = Provider.of<CountryProvider>(context);
 
-    return Scaffold(
+    return PopScope(
+      // 테마 지도를 보다가 뒤로: 지도 선택 창으로. 거기서 닫고 한 번 더 뒤로면 화면을 나간다.
+      canPop: _mapTheme == null || _backOpenedPicker,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        _backOpenedPicker = true;
+        showMapThemePicker(context, selected: _mapTheme, onSelected: (theme) {
+          _backOpenedPicker = false;
+          _setMapTheme(theme);
+        }).whenComplete(() {
+          if (mounted) setState(() {});
+        });
+      },
+      child: Scaffold(
       backgroundColor: seamlessBackgroundColor,
       body: provider.isLoading
           ? Center(child: CircularProgressIndicator(color: Colors.teal.shade300))
           : Stack(
         children: [
-          // TODO(old-map): 되살릴 때 아래 블록을 주석 해제하고, 바로 뒤의 `FlutterMap(` 앞에 `else`를 붙인다.
-          // if (_oldMapTheme)
-          //   Builder(builder: (context) {
-          //     final byIso = {for (final c in provider.allCountries) c.isoA3: c};
-          //     final highlightMap = _isHighlightMode
-          //         ? {for (final g in _currentHighlightGroups) for (final c in g.countryCodes) c: g}
-          //         : const <String, HighlightGroup>{};
-          //     return OldMapView(
-          //       colorFor: (iso) {
-          //         final country = byIso[iso];
-          //         if (country == null) return null;
-          //         if (widget.region != null && country.continent != widget.region) return null;
-          //         // 고지도에서는 국가별로 색을 나누지 않고 한 가지 잉크색만 쓴다.
-          //         if (_isHighlightMode) return highlightMap.containsKey(iso) ? _oldMapInk : null;
-          //         final d = provider.visitDetails[country.name];
-          //         final active = (d?.isVisited ?? false) ||
-          //             (d?.hasLived ?? false) ||
-          //             provider.homeCountryIsoA3 == iso;
-          //         return active ? _oldMapInk : null;
-          //       },
-          //     );
-          //   })
-          // else
+          if (_mapTheme case final theme? when theme.isGlobe)
+            Positioned.fill(
+              child: VisitedGlobe(
+                key: _globeKey,
+                countries: provider.allCountries,
+                visited: _themeVisited(provider),
+                tints: _themeTints(provider, _themeVisited(provider)),
+                borders: _themeBorders,
+                selectedIso: _tappedIso,
+                centre: _globeCentre(provider),
+                overlayPadding: EdgeInsets.only(
+                  top: MediaQuery.of(context).padding.top + 64,
+                  bottom: MediaQuery.of(context).padding.bottom + 130,
+                ),
+                onTapCountry: (iso) => setState(() => _tappedIso = iso),
+              ),
+            )
+          else if (_mapTheme case final theme?)
+            Positioned.fill(
+              child: ThemedMapView(
+                key: _themeMapKey,
+                theme: theme,
+                visited: _themeVisited(provider),
+                tints: _themeTints(provider, _themeVisited(provider)),
+                borders: _themeBorders,
+                selectedIso: _tappedIso,
+                overlayPadding: EdgeInsets.only(
+                  top: MediaQuery.of(context).padding.top + 64,
+                  bottom: MediaQuery.of(context).padding.bottom + 96,
+                ),
+                onCountriesLoaded: (codes) => setState(() => _countriesOnTheme = codes),
+                onTapCountry: (iso) => setState(() => _tappedIso = iso),
+              ),
+            )
+          else
           FlutterMap(
             mapController: _mapController,
-            options: const MapOptions(
+            options: MapOptions(
+              // 테마 지도에서 돌아와 새로 만들어질 때도 세계(또는 대륙)에 맞춰 연다(기본값은 키이우 확대).
+              initialCameraFit: CameraFit.bounds(
+                bounds: widget.region == null
+                    ? LatLngBounds(const LatLng(-85, -180), const LatLng(85, 180))
+                    : _continentData[widget.region]!['bounds'] as LatLngBounds,
+                padding: const EdgeInsets.all(25.0),
+              ),
               backgroundColor: Colors.transparent,
-              interactionOptions: InteractionOptions(
+              interactionOptions: const InteractionOptions(
                 flags: InteractiveFlag.drag | InteractiveFlag.pinchZoom | InteractiveFlag.doubleTapZoom,
               ),
             ),
@@ -753,10 +1133,14 @@ class _CountriesMapScreenState extends State<CountriesMapScreen> {
           Positioned(
             bottom: MediaQuery.of(context).padding.bottom + 24,
             left: 16,
-            // TODO(old-map): 되살릴 때 `_oldMapTheme ? const SizedBox.shrink() :`를 child 맨 앞에 추가(고지도에서는 범례 숨김)
             child: ConstrainedBox(
               constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width - 32),
-              child: _isHighlightMode
+              child: _mapTheme != null
+                  ? SizedBox(
+                      width: MediaQuery.of(context).size.width - 32 - 72,
+                      child: _buildThemeInfo(provider, _mapTheme!),
+                    )
+                  : _isHighlightMode
                   ? _buildHighlightLegend(_currentHighlightGroups)
                   : (_showLegend ? _buildLegendWidget() : const SizedBox.shrink()),
             ),
@@ -775,8 +1159,7 @@ class _CountriesMapScreenState extends State<CountriesMapScreen> {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      // TODO(old-map): 되살릴 때 조건 맨 앞에 `!_oldMapTheme &&` 추가(고지도에서는 Show All 스위치 숨김)
-                      if (!_isHighlightMode && (_colorMode == CountriesColorMode.byContinent || _colorMode == CountriesColorMode.bySubregion))
+                      if (_mapTheme == null && !_isHighlightMode && (_colorMode == CountriesColorMode.byContinent || _colorMode == CountriesColorMode.bySubregion))
                         Flexible(
                           child: Padding(
                           padding: const EdgeInsets.only(left: 4, right: 12.0),
@@ -805,16 +1188,32 @@ class _CountriesMapScreenState extends State<CountriesMapScreen> {
                         ),
                         ),
 
-                      Container(width: 1, height: 20, color: Colors.grey.withOpacity(0.3), margin: const EdgeInsets.symmetric(horizontal: 4)),
+                      if (_mapTheme == null) Container(width: 1, height: 20, color: Colors.grey.withOpacity(0.3), margin: const EdgeInsets.symmetric(horizontal: 4)),
 
-                      // TODO(old-map): 되살릴 때 아래 버튼을 다음으로 교체하고 _showMapModeSheet 주석 해제
-                      // _buildIconButton(
-                      //   icon: Icons.swap_horiz_rounded,
-                      //   selected: _showRegions || _oldMapTheme,
-                      //   onPressed: _showMapModeSheet,
-                      //   tooltip: tr('Map style'),
-                      // ),
-                      _buildIconButton(
+                      if (_canUseThemes)
+                        NewTagged(
+                          id: 'countries_map_design',
+                          top: -6,
+                          right: -8,
+                          child: _buildIconButton(
+                            icon: Icons.palette_outlined,
+                            selected: _mapTheme != null,
+                            onPressed: () {
+                              NewTags.open('countries_map_design');
+                              showMapThemePicker(context, selected: _mapTheme, onSelected: _setMapTheme);
+                            },
+                            tooltip: tr('Map themes'),
+                          ),
+                        ),
+                      if (_mapTheme case final theme?) ...[
+                        _buildIconButton(
+                          icon: Icons.ios_share_rounded,
+                          onPressed: () => _shareTheme(provider, theme),
+                          tooltip: tr('Share'),
+                        ),
+                      ],
+                      // 테마 지도에는 세부 지역 보기가 없으므로 전환 버튼을 숨긴다.
+                      if (_mapTheme == null) _buildIconButton(
                         icon: Icons.swap_horiz_rounded,
                         selected: _showRegions,
                         onPressed: () => setState(() => _showRegions = !_showRegions),
@@ -822,10 +1221,13 @@ class _CountriesMapScreenState extends State<CountriesMapScreen> {
                       ),
                       _buildIconButton(
                         icon: Icons.settings_rounded,
-                        onPressed: _isHighlightMode ? _showHighlightColorSettingsDialog : _showColorSettingsDialog,
+                        selected: _mapTheme != null && _themeColorMode != 'default',
+                        onPressed: _mapTheme != null
+                            ? _showThemeColorSheet
+                            : _isHighlightMode ? _showHighlightColorSettingsDialog : _showColorSettingsDialog,
                         tooltip: tr('Settings'),
                       ),
-                      if (!_isHighlightMode)
+                      if (_mapTheme == null && !_isHighlightMode)
                         _buildIconButton(
                           icon: _showLegend ? Icons.visibility_off_rounded : Icons.visibility_rounded,
                           onPressed: () => setState(() => _showLegend = !_showLegend),
@@ -854,7 +1256,7 @@ class _CountriesMapScreenState extends State<CountriesMapScreen> {
         onPressed: provider.isLoading ? null : () => _openAddSheet(provider),
         child: const Icon(Icons.add_rounded, size: 28),
       ),
-    );
+    ));
   }
 
   final GlobalKey _addButtonKey = GlobalKey(debugLabel: 'map_add_button');
@@ -906,6 +1308,8 @@ class _CountriesMapScreenState extends State<CountriesMapScreen> {
                     name: 'country_selection',
                     child: CountrySelectionScreen(
                       allCountries: countriesForSelection,
+                      mapCountries: _mapTheme == null ? null : _countriesOnTheme,
+                      mapName: _mapTheme == null ? null : tr(_mapTheme!.name),
                       groupBy: widget.region == null ? GroupBy.continent : GroupBy.subregion,
                       scrollController: scrollController,
                     ),
@@ -921,7 +1325,10 @@ class _CountriesMapScreenState extends State<CountriesMapScreen> {
       icon: Icon(icon, size: 22, color: selected ? Colors.teal : Colors.grey.shade800),
       onPressed: onPressed,
       tooltip: tr(tooltip),
-      visualDensity: VisualDensity.compact,
+      padding: EdgeInsets.zero,
+      // 아이콘이 다섯 개라 좁은 화면에서 'Show All'이 잘리지 않게 폭을 줄인다.
+      constraints: const BoxConstraints.tightFor(width: 34, height: 40),
+      style: IconButton.styleFrom(tapTargetSize: MaterialTapTargetSize.shrinkWrap),
       splashRadius: 20,
     );
   }

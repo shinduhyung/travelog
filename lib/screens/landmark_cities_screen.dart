@@ -4,28 +4,30 @@ import 'package:flutter/material.dart';
 import 'package:jidoapp/l10n/app_localizations.dart';
 import 'package:provider/provider.dart';
 import 'package:collection/collection.dart';
-import 'package:country_flags/country_flags.dart';
-import 'package:flutter_rating_bar/flutter_rating_bar.dart';
 import 'dart:io';
 import 'package:image_picker/image_picker.dart';
-import 'package:cached_network_image/cached_network_image.dart';
 
 import 'package:jidoapp/models/landmarks_model.dart';
 import 'package:jidoapp/models/visit_date_model.dart';
 import 'package:jidoapp/providers/landmarks_provider.dart';
 import 'package:jidoapp/providers/city_provider.dart';
 import 'package:jidoapp/providers/country_provider.dart';
-import 'package:jidoapp/widgets/landmark_info_card.dart';
-import 'package:jidoapp/widgets/my_match_badge.dart';
+import 'package:jidoapp/widgets/city_passport.dart';
+import 'package:jidoapp/widgets/landmark_detail_sheet.dart';
 import 'package:jidoapp/screens/cities_screen.dart'; // showExternalCityDetailsModal
-
-const Color _kTheme = Color(0xFF4A5568);
 
 class LandmarkCitiesScreen extends StatelessWidget {
   const LandmarkCitiesScreen({super.key});
 
+  /// Pictures uploaded under another name than the landmark's.
+  static const _imageFiles = {
+    'Blue Mosque': 'sultan_ahmed_mosque',
+    'Grand Bazaar of Istanbul': 'grand_bazaar',
+  };
+
   String _getLandmarkImageUrl(String name) {
-    final snake = name
+    final snake = _imageFiles[name] ??
+        name
         .toLowerCase()
         .replaceAll(RegExp(r"[''`]"), '')
         .replaceAll(RegExp(r'[^a-z0-9\s]'), '')
@@ -85,95 +87,31 @@ class LandmarkCitiesScreen extends StatelessWidget {
     Localizations.maybeLocaleOf(context);
     return Consumer3<LandmarksProvider, CityProvider, CountryProvider>(
       builder: (context, landmarksProvider, cityProvider, countryProvider, _) {
-        final visitedLandmarks = landmarksProvider.visitedLandmarks;
-        final totalCities = _citiesData.length;
+        final visited = landmarksProvider.visitedLandmarks;
 
-        // 방문한 도시 수 (city provider 기준)
-        final visitedCityCount = _citiesData
-            .where((c) => cityProvider.isVisited(c['city'] as String))
-            .length;
-
-        // 7개 랜드마크 모두 완성한 도시 수
-        final completedCityCount = _citiesData.where((cityData) {
-          final landmarks = cityData['landmarks'] as List<String>;
-          return landmarks.every((l) => visitedLandmarks.contains(l));
-        }).length;
+        // 7개 랜드마크를 모두 채운 도시
+        final completed = [
+          for (final city in _citiesData)
+            if ((city['landmarks'] as List<String>).every(visited.contains)) city['city'] as String,
+        ];
 
         return Scaffold(
-          backgroundColor: const Color(0xFFF9FAFB),
+          backgroundColor: kPassportBackground,
           body: SafeArea(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                // ── 헤더 ──────────────────────────────────────────────
-                Container(
-                  color: Colors.white,
-                  padding: const EdgeInsets.fromLTRB(20, 24, 20, 20),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            // 타이틀: 아이콘 박스 + 텍스트
-                            Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
-                              Container(
-                                padding: const EdgeInsets.all(9),
-                                decoration: BoxDecoration(
-                                  color: _kTheme,
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                                child: const Icon(Icons.location_city_rounded, color: Colors.white, size: 18),
-                              ),
-                              const SizedBox(width: 12),
-                              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                                 Text(tr('Iconic Cities'),
-                                    maxLines: 1, overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900,
-                                        color: Color(0xFF111827), letterSpacing: -0.6, height: 1.1)),
-                                Text(tr('$totalCities cities · 7 landmarks each'),
-                                    maxLines: 1, overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(fontSize: 12, color: Colors.grey[500], fontWeight: FontWeight.w500)),
-                              ])),
-                            ]),
-                            const SizedBox(height: 20),
-                            // 방문 진행 바
-                            _StatBar(
-                              label: 'Cities visited',
-                              value: visitedCityCount,
-                              total: totalCities,
-                              color: _kTheme,
-                            ),
-                            const SizedBox(height: 10),
-                            // 완성 진행 바
-                            _StatBar(
-                              label: 'Fully completed  7/7 ★',
-                              value: completedCityCount,
-                              total: totalCities,
-                              color: const Color(0xFFD97706),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                Container(height: 1, color: const Color(0xFFF3F4F6)),
-
-                // ── 리스트 ─────────────────────────────────────────────
-                Expanded(
-                  child: ListView.separated(
-                    padding: const EdgeInsets.symmetric(vertical: 20),
-                    itemCount: _citiesData.length,
-                    separatorBuilder: (context, index) => const SizedBox(height: 32),
-                    itemBuilder: (context, index) {
-                      final cityData = _citiesData[index];
-                      return _buildCitySection(context, cityData, landmarksProvider, cityProvider, countryProvider);
-                    },
-                  ),
-                ),
-              ],
+            child: ListView.builder(
+              padding: const EdgeInsets.only(bottom: 20),
+              itemCount: _citiesData.length + 1,
+              itemBuilder: (context, index) {
+                if (index == 0) {
+                  return CityPassportHeader(
+                    completed: completed,
+                    total: _citiesData.length,
+                    onBack: () => Navigator.maybePop(context),
+                  );
+                }
+                return _buildCityPage(
+                    context, _citiesData[index - 1], landmarksProvider, cityProvider, countryProvider);
+              },
             ),
           ),
         );
@@ -181,417 +119,77 @@ class LandmarkCitiesScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildCitySection(
-      BuildContext context,
-      Map<String, dynamic> cityData,
-      LandmarksProvider landmarksProvider,
-      CityProvider cityProvider,
-      CountryProvider countryProvider,
-      ) {
-    final cityName      = cityData['city'] as String;
-    final iso           = cityData['iso'] as String;
-    final description   = cityData['desc'] as String;
+  Widget _buildCityPage(
+    BuildContext context,
+    Map<String, dynamic> cityData,
+    LandmarksProvider landmarksProvider,
+    CityProvider cityProvider,
+    CountryProvider countryProvider,
+  ) {
+    final cityName = cityData['city'] as String;
+    final iso = cityData['iso'] as String;
     final landmarkNames = cityData['landmarks'] as List<String>;
 
-    final country     = countryProvider.allCountries.firstWhereOrNull((c) => c.isoA2 == iso);
-    final themeColor  = country?.themeColor ?? const Color(0xFF2C3E50);
-    final isCityVisited = cityProvider.isVisited(cityName);
-
-    // 이 도시의 방문한 랜드마크 수
-    final visitedCount = landmarkNames.where((l) => landmarksProvider.visitedLandmarks.contains(l)).length;
-    final isCompleted  = visitedCount == landmarkNames.length;
+    final country = countryProvider.allCountries.firstWhereOrNull((c) => c.isoA2 == iso);
+    final themeColor = country?.themeColor ?? const Color(0xFF2C3E50);
 
     // city provider 에서 City 객체 찾기 (도시 모달용)
     final cityObj = cityProvider.allCities.firstWhereOrNull((c) =>
-    c.name.toLowerCase() == cityName.toLowerCase() ||
+        c.name.toLowerCase() == cityName.toLowerCase() ||
         c.name.toLowerCase().contains(cityName.toLowerCase().split(' ').first));
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        // ── City Header ──────────────────────────────────────────────
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 20),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
-                // 국기
-                GestureDetector(
-                  onTap: () {
-                    if (cityObj != null) {
-                      showExternalCityDetailsModal(context, cityObj);
-                    }
-                  },
-                  child: Container(
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(6),
-                      boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.08), blurRadius: 4, offset: const Offset(0, 2))],
-                    ),
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(6),
-                      child: SizedBox(width: 32, height: 24, child: CountryFlag.fromCountryCode(iso)),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                // 도시 이름 (탭하면 도시 모달)
-                Expanded(
-                  child: GestureDetector(
-                    onTap: () {
-                      if (cityObj != null) {
-                        showExternalCityDetailsModal(context, cityObj);
-                      }
-                    },
-                    child: Row(children: [
-                      Expanded(
-                        child: Text(
-                          cityName,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w900, color: Color(0xFF111827), letterSpacing: -0.5),
-                        ),
-                      ),
-                      // 도시 탭 힌트 아이콘
-                      if (cityObj != null)
-                        Icon(Icons.chevron_right_rounded, size: 20, color: Colors.grey[400]),
-                    ]),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                // 방문 토글 버튼
-                GestureDetector(
-                  onTap: () => cityProvider.toggleVisitedStatus(cityName),
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 200),
-                    padding: const EdgeInsets.all(6),
-                    decoration: BoxDecoration(
-                      color: isCityVisited ? themeColor : Colors.transparent,
-                      shape: BoxShape.circle,
-                      border: Border.all(color: isCityVisited ? themeColor : Colors.grey.shade300, width: 2),
-                    ),
-                    child: Icon(Icons.check, color: isCityVisited ? Colors.white : Colors.transparent, size: 16),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                // 완성 뱃지 or 진행 수
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: isCompleted
-                        ? const Color(0xFFF59E0B).withOpacity(0.15)
-                        : (visitedCount > 0 ? themeColor.withOpacity(0.1) : Colors.grey[100]!),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(
-                      color: isCompleted
-                          ? const Color(0xFFF59E0B).withOpacity(0.5)
-                          : (visitedCount > 0 ? themeColor.withOpacity(0.3) : Colors.grey[300]!),
-                    ),
-                  ),
-                  child: Text(
-                    tr(isCompleted ? '★ 7/7' : '$visitedCount / ${landmarkNames.length}'),
-                    maxLines: 1,
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w800,
-                      color: isCompleted ? const Color(0xFFD97706) : (visitedCount > 0 ? themeColor : Colors.grey[500]),
-                    ),
-                  ),
-                ),
-              ]),
-              const SizedBox(height: 12),
-              // 설명 + 세로 바
-              IntrinsicHeight(
-                child: Row(children: [
-                  Container(width: 3, decoration: BoxDecoration(color: themeColor, borderRadius: BorderRadius.circular(2))),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(tr(description),
-                        style: TextStyle(fontSize: 13, color: Colors.grey.shade600, height: 1.5, letterSpacing: -0.2)),
-                  ),
-                ]),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 18),
+    Landmark? find(String name) => landmarksProvider.allLandmarks.firstWhereOrNull((l) => l.name == name);
 
-        // ── Horizontal Landmarks ─────────────────────────────────────
-        SizedBox(
-          height: 180,
-          child: ListView.separated(
-            padding: const EdgeInsets.symmetric(horizontal: 20),
-            scrollDirection: Axis.horizontal,
-            itemCount: landmarkNames.length,
-            separatorBuilder: (_, __) => const SizedBox(width: 14),
-            itemBuilder: (context, index) {
-              return _buildLandmarkCard(context, landmarkNames[index], themeColor, landmarksProvider);
-            },
-          ),
-        ),
+    void notFound(String name) => ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(tr('$name not found in database'))));
+
+    return CityPassportPage(
+      city: cityName,
+      iso: iso,
+      color: themeColor,
+      landmarks: [
+        for (final name in landmarkNames)
+          PassportLandmark(name, _getLandmarkImageUrl(name), landmarksProvider.visitedLandmarks.contains(name)),
       ],
+      cityVisited: cityProvider.isVisited(cityName),
+      onToggleCity: () => cityProvider.toggleVisitedStatus(cityName),
+      onOpenCity: cityObj == null ? null : () => showExternalCityDetailsModal(context, cityObj),
+      onToggleLandmark: (name) {
+        final landmark = find(name);
+        if (landmark == null) return notFound(name);
+        _toggleLandmark(context, landmarksProvider, landmark);
+      },
+      onLandmarkDetails: (name) {
+        final landmark = find(name);
+        if (landmark == null) return notFound(name);
+        showLandmarkDetailSheet(context, landmark, themeColor);
+      },
     );
   }
 
-  Widget _buildLandmarkCard(BuildContext context, String landmarkName, Color themeColor, LandmarksProvider landmarksProvider) {
-    final landmark  = landmarksProvider.allLandmarks.firstWhereOrNull((l) => l.name == landmarkName);
-    final isVisited = landmarksProvider.visitedLandmarks.contains(landmarkName);
-    final imageUrl  = _getLandmarkImageUrl(landmarkName);
-
-    return GestureDetector(
-      onTap: () {
-        if (landmark != null) {
-          _showLandmarkDetailsModal(context, landmark, themeColor);
-        } else {
-          ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(content: Text(tr('$landmarkName not found in database'))));
-        }
-      },
-      child: SizedBox(
-        width: 120,
-        child: Column(crossAxisAlignment: CrossAxisAlignment.center, children: [
-          AspectRatio(
-            aspectRatio: 1,
-            child: Container(
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: isVisited ? themeColor : Colors.transparent, width: isVisited ? 2.5 : 0),
-                boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.06), blurRadius: 10, offset: const Offset(0, 4))],
-              ),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(isVisited ? 14 : 16),
-                child: Stack(children: [
-                  CachedNetworkImage(
-                    imageUrl: imageUrl,
-                    fit: BoxFit.cover,
-                    width: double.infinity,
-                    height: double.infinity,
-                    placeholder: (context, url) => Container(color: Colors.grey[200]),
-                    errorWidget: (context, url, error) => Container(
-                      color: Colors.grey[200],
-                      child: Icon(Icons.image_not_supported, color: Colors.grey[400]),
-                    ),
-                  ),
-                  if (isVisited)
-                    Positioned(
-                      top: 8, right: 8,
-                      child: Container(
-                        padding: const EdgeInsets.all(4),
-                        decoration: BoxDecoration(
-                          color: themeColor, shape: BoxShape.circle,
-                          border: Border.all(color: Colors.white, width: 1.5),
-                        ),
-                        child: const Icon(Icons.check, color: Colors.white, size: 14),
-                      ),
-                    ),
-                ]),
-              ),
+  /// 방문을 끄면 방문 기록도 지워지므로, 기록이 있으면 먼저 묻는다
+  Future<void> _toggleLandmark(BuildContext context, LandmarksProvider provider, Landmark landmark) async {
+    if (provider.visitedLandmarks.contains(landmark.name) && landmark.visitDates.isNotEmpty) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (dialog) => AlertDialog(
+          title: Text(tr('Remove visit?')),
+          content: Text(tr('This also deletes your visit records for this place.')),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dialog, false), child: Text(tr('Cancel'))),
+            TextButton(
+              onPressed: () => Navigator.pop(dialog, true),
+              child: Text(tr('Delete'), style: const TextStyle(color: Colors.red)),
             ),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            landmarkName,
-            textAlign: TextAlign.center,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: isVisited ? FontWeight.w700 : FontWeight.w500,
-              color: isVisited ? const Color(0xFF111827) : Colors.grey[700],
-              height: 1.2,
-            ),
-          ),
-        ]),
-      ),
-    );
-  }
-
-  void _showLandmarkDetailsModal(BuildContext context, Landmark landmark, Color fallbackThemeColor) {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      builder: (BuildContext sheetContext) {
-        final provider        = sheetContext.watch<LandmarksProvider>();
-        final countryProvider = sheetContext.read<CountryProvider>();
-
-        final freshLandmark   = provider.allLandmarks.firstWhere((l) => l.name == landmark.name);
-        final isVisited       = provider.visitedLandmarks.contains(freshLandmark.name);
-        final isWishlisted    = provider.wishlistedLandmarks.contains(freshLandmark.name);
-        final countryNames    = provider.getCountryNames(freshLandmark.countriesIsoA3);
-        final visitedSubCount = provider.getVisitedSubLocationCount(freshLandmark.name);
-        final totalSubCount   = freshLandmark.locations?.length ?? 0;
-
-        String locationDisplay = countryNames;
-        if (freshLandmark.city != 'Unknown' && freshLandmark.city != 'Unknown City') {
-          locationDisplay = '$countryNames, ${freshLandmark.city}';
-        }
-
-        Color? landmarkThemeColor;
-        if (freshLandmark.countriesIsoA3.length == 1) {
-          try {
-            final country = countryProvider.allCountries.firstWhere((c) => c.isoA3 == freshLandmark.countriesIsoA3.first);
-            landmarkThemeColor = country.themeColor;
-          } catch (_) {}
-        }
-
-        final themeColor      = landmarkThemeColor ?? fallbackThemeColor;
-        final headerTextColor = ThemeData.estimateBrightnessForColor(themeColor) == Brightness.dark ? Colors.white : Colors.black;
-
-        return FractionallySizedBox(
-          heightFactor: 0.85,
-          child: Column(children: [
-            Container(
-              color: themeColor,
-              padding: const EdgeInsets.only(top: 16, left: 16, right: 8, bottom: 12),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                  Flexible(child: TextButton(onPressed: () => Navigator.pop(sheetContext),
-                      child: Text(tr('Cancel'), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: headerTextColor, fontWeight: FontWeight.w600)))),
-                  MyMatchBadge.landmark(landmark: freshLandmark, onDark: headerTextColor == Colors.white),
-                  Flexible(child: ElevatedButton(onPressed: () => Navigator.pop(sheetContext),
-                      style: ElevatedButton.styleFrom(backgroundColor: headerTextColor),
-                      child: Text(tr('Done'), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w600, color: themeColor)))),
-                ]),
-                const SizedBox(height: 12),
-                Row(children: [
-                  Expanded(child: Text(freshLandmark.name,
-                      style: Theme.of(sheetContext).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold, fontSize: 26, color: headerTextColor))),
-                  if (isVisited || visitedSubCount > 0) Icon(Icons.check_circle, color: headerTextColor, size: 24),
-                ]),
-                
-                const SizedBox(height: 6),
-                Row(children: [
-                  Icon(Icons.location_on, size: 14, color: headerTextColor.withOpacity(0.8)),
-                  const SizedBox(width: 4),
-                  Expanded(child: Text(tr(locationDisplay),
-                      style: Theme.of(sheetContext).textTheme.titleSmall?.copyWith(color: headerTextColor.withOpacity(0.8), fontWeight: FontWeight.normal))),
-                ]),
-              ]),
-            ),
-            Expanded(child: SingleChildScrollView(child: Padding(
-              padding: const EdgeInsets.all(16.0),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                  Flexible(child: Row(mainAxisSize: MainAxisSize.min, children: [
-                     Flexible(child: Text(tr('Wishlist:'), maxLines: 1, overflow: TextOverflow.ellipsis)),
-                    IconButton(visualDensity: VisualDensity.compact,
-                        icon: Icon(isWishlisted ? Icons.favorite : Icons.favorite_border, color: isWishlisted ? Colors.red : Colors.grey),
-                        onPressed: () => provider.toggleWishlistStatus(freshLandmark.name)),
-                  ])),
-                  Flexible(flex: 2, child: Row(mainAxisSize: MainAxisSize.min, children: [
-                     Flexible(child: Text(tr('My Rating:'), maxLines: 1, overflow: TextOverflow.ellipsis)),
-                    const SizedBox(width: 8),
-                    RatingBar.builder(initialRating: freshLandmark.rating ?? 0.0, minRating: 0,
-                        direction: Axis.horizontal, allowHalfRating: true, itemCount: 5, itemSize: 28.0,
-                        itemBuilder: (context, _) => const Icon(Icons.star, color: Colors.amber),
-                        onRatingUpdate: (rating) => provider.updateLandmarkRating(freshLandmark.name, rating)),
-                  ])),
-                ]),
-                const Divider(height: 20),
-                if (totalSubCount > 1) ...[
-                  Text(tr('Components / Locations'),
-                      style: Theme.of(sheetContext).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
-                  const SizedBox(height: 4),
-                  Container(
-                    decoration: BoxDecoration(border: Border.all(color: Colors.grey.shade300), borderRadius: BorderRadius.circular(8)),
-                    child: Column(children: freshLandmark.locations!.map((loc) {
-                      final isLocVisited = provider.isSubLocationVisited(freshLandmark.name, loc.name);
-                      return CheckboxListTile(
-                        title: Text(loc.name, style: const TextStyle(fontSize: 14)),
-                        value: isLocVisited, activeColor: themeColor, dense: true,
-                        controlAffinity: ListTileControlAffinity.leading,
-                        onChanged: (_) => provider.toggleSubLocation(freshLandmark.name, loc.name),
-                      );
-                    }).toList()),
-                  ),
-                  const Divider(height: 24),
-                ],
-                Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                  Flexible(child: Text(tr('History (${freshLandmark.visitDates.length} entries)'),
-                      maxLines: 1, overflow: TextOverflow.ellipsis,
-                      style: Theme.of(sheetContext).textTheme.titleSmall)),
-                  OutlinedButton.icon(icon: const Icon(Icons.add), label:  Text(tr('Add Visit'), maxLines: 1, overflow: TextOverflow.ellipsis),
-                      onPressed: () => provider.addVisitDate(freshLandmark.name)),
-                ]),
-                const SizedBox(height: 8),
-                if (freshLandmark.visitDates.isNotEmpty)
-                  ...freshLandmark.visitDates.asMap().entries.map((entry) => _LandmarkVisitEditorCard(
-                    key: ValueKey('${freshLandmark.name}_${entry.key}'),
-                    landmarkName: freshLandmark.name,
-                    visitDate: entry.value,
-                    index: entry.key,
-                    onDelete: () => provider.removeVisitDate(freshLandmark.name, entry.key),
-                    availableLocations: freshLandmark.locations,
-                  ))
-                else  Center(child: Text(tr('No visits recorded.'))),
-                const Divider(height: 24),
-                LandmarkInfoCard(overview: freshLandmark.overview,
-                    historySignificance: freshLandmark.history_significance,
-                    highlights: freshLandmark.highlights, themeColor: themeColor),
-                const SizedBox(height: 40),
-              ]),
-            ))),
-          ]),
-        );
-      },
-    ).then((_) {});
-  }
-}
-
-
-// ─── Stat Bar Widget ──────────────────────────────────────────────────────────
-
-class _StatBar extends StatelessWidget {
-  final String label;
-  final int value;
-  final int total;
-  final Color color;
-
-  const _StatBar({
-    required this.label,
-    required this.value,
-    required this.total,
-    required this.color,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    Localizations.maybeLocaleOf(context);
-    final ratio = total > 0 ? (value / total).clamp(0.0, 1.0) : 0.0;
-    final pct   = (ratio * 100).toStringAsFixed(0);
-
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Row(children: [
-        Expanded(
-          child: Text(tr(label),
-              maxLines: 1, overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Colors.grey[600])),
+          ],
         ),
-        Text(tr('$value'),
-            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900, color: color)),
-        Text(tr('  $pct%'),
-            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: color.withOpacity(0.6))),
-      ]),
-      const SizedBox(height: 5),
-      ClipRRect(
-        borderRadius: BorderRadius.circular(3),
-        child: Stack(children: [
-          Container(height: 6, color: Colors.grey[100]),
-          FractionallySizedBox(
-            widthFactor: ratio,
-            child: Container(
-              height: 6,
-              decoration: BoxDecoration(
-                color: color,
-                borderRadius: BorderRadius.circular(3),
-              ),
-            ),
-          ),
-        ]),
-      ),
-    ]);
+      );
+      if (confirmed != true) return;
+    }
+    provider.toggleVisitedStatus(landmark.name);
   }
 }
+
 
 // ─── Visit Editor Card (title/memo 저장 + 날짜 변경 + edit/save/cancel) ─────────
 

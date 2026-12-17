@@ -43,8 +43,8 @@ COST_LABELS = ["", "$ · Very cheap", "$$ · Affordable", "$$$ · Moderate", "$$
 ISO3 = {c["iso_a2"]: c["iso_a3"] for c in json.loads((ROOT / "assets" / "countries_light.json").read_text(encoding="utf-8"))}
 SAFETY = {1: "Very safe", 2: "Generally safe", 3: "Exercise caution", 4: "High risk", 5: "Do not travel"}
 SAFETY_CSS = """
-.glance dd.safety { display: flex; align-items: center; gap: 5px; min-height: 1.2em; }
-.glance dd.safety i { width: 14px; height: 14px; border-radius: 50%; background: var(--line); flex: none; }
+.glance dd.safety { display: flex; align-items: center; gap: 4px; min-height: 1.2em; }
+.glance dd.safety i { width: 12px; height: 12px; border-radius: 50%; background: var(--line); flex: none; }
 .glance dd.safety i.on { background: var(--sc); }
 .safety.lv1 { --sc: #2ECC71; } .safety.lv2 { --sc: #F1C40F; } .safety.lv3 { --sc: #E67E22; }
 .safety.lv4 { --sc: #E74C3C; } .safety.lv5 { --sc: #2C2C2C; }
@@ -296,7 +296,8 @@ def main(city):
     if iata:
         hub_airport = next((v for v in load("airports.json").values() if v.get("iata") == iata), {})
         airport_name, city_tz = hub_airport.get("name"), hub_airport.get("tz")
-    tours = next((c["tours"] for c in load("city_tour_links.json") if c["city"] == city), [])
+    tour_entry = next((c for c in load("city_tour_links.json") if c["city"] == city), {})
+    tours = tour_entry.get("tours", [])
     bounce_slug = load("bounce_city_pages.json").get(city)
     all_landmarks = load("all_landmarks.json")
     landmark_names = {l["name"] for l in all_landmarks}
@@ -361,11 +362,17 @@ def main(city):
           <div class="buy"><span class="price">{price}</span>{a(t['url'], f"View tour {ICON['arrow']}", "btn")}</div>
         </article>""")
     if not tour_cards:
-        q = urllib.parse.quote(city)
-        tour_cards.append(f"""<div class="tiles two">
-          {a('https://www.getyourguide.com/s/?q=' + q + '&partner_id=EMZVISH&utm_medium=online_publisher', '<b>GetYourGuide</b><span>Tours &amp; activities</span>', 'tile')}
-          {a('https://www.klook.com/search/result/?query=' + q, '<b>Klook</b><span>Tours &amp; activities</span>', 'tile')}
+        # gygPage: the city's own GetYourGuide page. "" = GetYourGuide has nothing there (its search would
+        # show other cities' tours), so the section is left out. Not set = not checked yet: search link.
+        gyg = tour_entry.get("gygPage")
+        if gyg is None:
+            gyg = "/s/?q=" + urllib.parse.quote(city)
+        if gyg:
+            link = "https://www.getyourguide.com" + gyg + ("&" if "?" in gyg else "?") + "partner_id=EMZVISH&utm_medium=online_publisher"
+            tour_cards.append(f"""<div class="tiles" style="grid-template-columns:1fr">
+          {a(link, '<b>GetYourGuide</b><span>Tours &amp; activities</span>', 'tile')}
         </div>""")
+    tours_html = f"""<section aria-labelledby="h-tours"><h2 id="h-tours">Tours &amp; activities</h2>{"".join(tour_cards)}</section>""" if tour_cards else ""
 
     # ── eSIM, luggage
     esim_url = AIRALO_TRACKING + "?u=" + urllib.parse.quote(f"https://www.airalo.com/{slug(country)}-esim", safe="")
@@ -417,7 +424,7 @@ def main(city):
         print(f"landmarks without a photo ({len(no_photo)}): " + ", ".join(no_photo))
     souvenirs_html = souvenir_section.render(slug(city), fetch_image)
     toc_items = [("h-arrive", "Getting in", arrive_html), ("h-landmarks", "Landmarks", landmarks_html), ("h-daytrips", "Day trips", daytrips_html),
-                 ("h-plans", "Plans", plans_html), ("h-tours", "Tours", True), ("h-souvenirs", "Souvenirs", souvenirs_html), ("h-flights", "Flights", True), ("h-stays", "Hotels", True),
+                 ("h-plans", "Plans", plans_html), ("h-tours", "Tours", tours_html), ("h-souvenirs", "Souvenirs", souvenirs_html), ("h-flights", "Flights", True), ("h-stays", "Hotels", True),
                  ("h-esim", "eSIM", True), ("h-tips", "Tips", True)]
     toc = "".join(f'<a href="#{i}"{" class=\"hl\"" if i == "h-plans" else ""}>{label}</a>' for i, label, on in toc_items if on)
     toc += a(bounce_url, 'Luggage')
@@ -430,7 +437,7 @@ def main(city):
                      or f"Discover the places, flavours and journeys that define {city}."),
         clock_js=clock_js, plans=plans_html, plans_css=plans_css + planner_css + landmark_section.CSS + daytrip_section.CSS + souvenir_section.CSS + SAFETY_CSS, daytrips=daytrips_html, landmarks=landmarks_html, plans_js=plans_js + planner_js, toc=toc, arrive=arrive_html,
         city=e(city), country=e(country), flag=flag(iso), flag_img=flag_img(iso), hero_style=hero_style,
-        glance=glance_html, flights=flights, stays=stays_block, tours="".join(tour_cards),
+        glance=glance_html, flights=flights, stays=stays_block, tours=tours_html,
         esim=esim, luggage=luggage, souvenirs=souvenirs_html,
     )
     tips_block = f'<div class="aside tips-box" id="h-tips"><h3>Tips</h3>{tips_html}</div>'
@@ -512,12 +519,12 @@ svg.inline {{ width: 16px; height: 16px; vertical-align: -3px; }}
 h1 {{ font: 800 clamp(40px, 11vw, 64px)/0.95 var(--font-display); letter-spacing: -.02em; margin: 6px 0 4px; text-wrap: balance; }}
 .hero-text p {{ margin: 0; font-weight: 500; }}
 
-.glance {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 1px; margin: 0;
+.glance {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(88px, 1fr)); gap: 1px; margin: 0;
   background: var(--line); border: 1px solid var(--line); border-radius: 16px; overflow: hidden; }}
-.glance div {{ background: var(--surface); padding: 12px 14px; min-width: 0; }}
-.glance dt {{ font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }}
-.glance dd {{ margin: 2px 0 0; font: 800 22px/1.2 var(--font-display); font-variant-numeric: tabular-nums; }}
-.glance small {{ display: block; font-size: 12px; color: var(--muted); }}
+.glance div {{ background: var(--surface); padding: 10px 11px; min-width: 0; }}
+.glance dt {{ font-size: 10px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }}
+.glance dd {{ margin: 2px 0 0; font: 800 19px/1.2 var(--font-display); font-variant-numeric: tabular-nums; }}
+.glance small {{ display: block; font-size: 11px; color: var(--muted); }}
 .glance dd.status {{ font: 800 18px/1.2 var(--font-display); margin-top: 3px; }}
 
 .money {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }}
@@ -610,7 +617,7 @@ footer {{ font-size: 13px; color: var(--muted); border-top: 1px solid var(--line
   {landmarks}
   {daytrips}
   {plans}
-  <section aria-labelledby="h-tours"><h2 id="h-tours">Tours &amp; activities</h2>{tours}</section>
+  {tours}
   {souvenirs}
   <section aria-labelledby="h-flights"><h2 id="h-flights">Flights</h2>{flights}</section>
   <section aria-labelledby="h-stays"><h2 id="h-stays">Hotels</h2>{stays}</section>

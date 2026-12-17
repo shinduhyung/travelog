@@ -1,520 +1,433 @@
 // lib/screens/top_mountains_screen.dart
 
-import 'package:flutter/material.dart';
-import 'package:jidoapp/l10n/app_localizations.dart';
-import 'package:provider/provider.dart';
+import 'dart:math' as math;
+
 import 'package:collection/collection.dart';
 import 'package:country_flags/country_flags.dart';
-import 'package:jidoapp/models/landmarks_model.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:jidoapp/data/mountain_faces.dart';
+import 'package:jidoapp/data/mountain_ridges.dart';
+import 'package:jidoapp/l10n/app_localizations.dart';
 import 'package:jidoapp/providers/landmarks_provider.dart';
-import 'package:jidoapp/providers/country_provider.dart';
-import 'package:jidoapp/widgets/landmark_info_card.dart';
-import 'package:flutter_rating_bar/flutter_rating_bar.dart';
-import 'package:jidoapp/models/visit_date_model.dart';
-import 'dart:io';
-import 'package:image_picker/image_picker.dart';
-import 'package:jidoapp/widgets/my_match_badge.dart';
+import 'package:jidoapp/widgets/landmark_detail_sheet.dart';
+import 'package:jidoapp/widgets/top_pick_share.dart';
+import 'package:provider/provider.dart';
 
-// top_picks_menu 기준 mountains 테마색
 const Color _kTheme = Color(0xFF52796F);
+const Color _kPaper = Color(0xFFF6E3C5);
+const Color _kSeal = Color(0xFFD9472B);
+const Color _kSnow = Color(0xFFFFF8EC);
+const Color _kInk = Color(0xFF3A2A2A);
 
+/// Back (highest) to front, fading from the sky colour to deep blue.
+const List<Color> _kTones = [
+  Color(0xFFE2B9A0),
+  Color(0xFFC9A3A0),
+  Color(0xFFAE8E9E),
+  Color(0xFF94809B),
+  Color(0xFF7B7396),
+  Color(0xFF63698E),
+  Color(0xFF4C5C82),
+  Color(0xFF384E73),
+  Color(0xFF263F62),
+  Color(0xFF16304E),
+];
+
+const double _kWidth = 355, _kHeight = 742;
+const double _kFirstBase = 140, _kStep = 60, _kRise = 88;
+const double _kLabelWidth = 148;
+
+/// The highest mountains as a woodblock print of their real skylines, the
+/// highest at the top.
 class TopMountainsScreen extends StatelessWidget {
   const TopMountainsScreen({super.key});
 
-  static final List<Map<String, dynamic>> _top10Mountains = [
-    {'rank': 1,  'name': 'Mount Everest',  'height': '8,848 m', 'iso': 'NP'},
-    {'rank': 2,  'name': 'K2',             'height': '8,611 m', 'iso': 'PK'},
-    {'rank': 3,  'name': 'Kangchenjunga', 'height': '8,586 m', 'iso': 'NP'},
-    {'rank': 4,  'name': 'Lhotse',         'height': '8,516 m', 'iso': 'NP'},
-    {'rank': 5,  'name': 'Makalu',         'height': '8,485 m', 'iso': 'NP'},
-    {'rank': 6,  'name': 'Cho Oyu',        'height': '8,188 m', 'iso': 'NP'},
-    {'rank': 7,  'name': 'Dhaulagiri',     'height': '8,167 m', 'iso': 'NP'},
-    {'rank': 8,  'name': 'Manaslu',        'height': '8,163 m', 'iso': 'NP'},
-    {'rank': 9,  'name': 'Nanga Parbat',   'height': '8,126 m', 'iso': 'PK'},
-    {'rank': 10, 'name': 'Annapurna',      'height': '8,091 m', 'iso': 'NP'},
+  static const List<(String, int, String)> _mountains = [
+    ('Mount Everest', 8848, 'NP'),
+    ('K2', 8611, 'PK'),
+    ('Kangchenjunga', 8586, 'NP'),
+    ('Lhotse', 8516, 'NP'),
+    ('Makalu', 8485, 'NP'),
+    ('Cho Oyu', 8188, 'NP'),
+    ('Dhaulagiri', 8167, 'NP'),
+    ('Manaslu', 8163, 'NP'),
+    ('Nanga Parbat', 8126, 'PK'),
+    ('Annapurna', 8091, 'NP'),
   ];
 
+  static double _baseOf(int index) => _kFirstBase + _kStep * index;
+
+  static List<Offset> _outline(int index) {
+    final ridge = kMountainRidges[_mountains[index].$1]!;
+    return [
+      for (var i = 0; i < ridge.length; i++)
+        Offset(_kWidth * i / (ridge.length - 1),
+            _baseOf(index) - ridge[i] * _kRise),
+    ];
+  }
+
+  static Path _shape(int index) => Path()
+    ..addPolygon([
+      ..._outline(index),
+      const Offset(_kWidth, _kHeight),
+      const Offset(0, _kHeight),
+    ], true);
+
+  /// Where the named summit stands on the canvas.
+  static Offset _summit(int index) => Offset(
+      _kWidth * kSummitAt[_mountains[index].$1]!, _baseOf(index) - _kRise);
+
+  /// Each name sits right under its own summit, below the snow.
+  static Rect _labelRect(int index) {
+    final summit = _summit(index);
+    return Rect.fromLTWH(summit.dx - _kLabelWidth / 2, summit.dy + 24,
+        _kLabelWidth, 30);
+  }
+
+  static int? _mountainAt(Offset point) {
+    for (var i = 0; i < _mountains.length; i++) {
+      if (_labelRect(i).contains(point)) return i;
+    }
+    // The ridge drawn last lies on top.
+    for (var i = _mountains.length - 1; i >= 0; i--) {
+      if (_shape(i).contains(point)) return i;
+    }
+    return null;
+  }
+
+  void _open(BuildContext context, int index) {
+    final name = _mountains[index].$1;
+    final landmark = context
+        .read<LandmarksProvider>()
+        .allLandmarks
+        .firstWhereOrNull((l) => l.name == name);
+    if (landmark != null) {
+      showLandmarkDetailSheet(context, landmark, _kTheme);
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(tr('$name details not found in database'))));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     Localizations.maybeLocaleOf(context);
-    final landmarksProvider = context.watch<LandmarksProvider>();
-    final allLandmarks = landmarksProvider.allLandmarks;
+    final visited = context.watch<LandmarksProvider>().visitedLandmarks;
+    final visitedNames = {
+      for (final mountain in _mountains)
+        if (visited.contains(mountain.$1)) mountain.$1,
+    };
 
-    return Scaffold(
-      backgroundColor: const Color(0xFFF9FAFB),
-      body: SafeArea(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // ── 헤더: 미니멀 + 왼쪽 컬러 바 스타일 ──────────────────
-            Container(
-              color: Colors.white,
-              padding: const EdgeInsets.fromLTRB(0, 24, 24, 20),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  // 왼쪽 세로 컬러 바
-                  Container(
-                    width: 5,
-                    height: 80,
-                    margin: const EdgeInsets.only(right: 20),
-                    decoration: BoxDecoration(
-                      color: _kTheme,
-                      borderRadius: const BorderRadius.only(
-                        topRight: Radius.circular(4),
-                        bottomRight: Radius.circular(4),
-                      ),
-                    ),
-                  ),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(children: [
-                          Icon(Icons.terrain_rounded, size: 14, color: _kTheme),
-                          const SizedBox(width: 5),
-                          Flexible(child: Text(tr('Highest Mountains'), maxLines: 1, overflow: TextOverflow.ellipsis,
-                              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: _kTheme, letterSpacing: 0.3))),
-                        ]),
-                        const SizedBox(height: 6),
-                        FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: RichText(maxLines: 1, text:  TextSpan(children: [
-                          TextSpan(text: tr('Top '), style: TextStyle(fontSize: 26, fontWeight: FontWeight.w900, color: Color(0xFF111827), letterSpacing: -0.8, height: 1.1)),
-                          TextSpan(text: tr('10'), style: TextStyle(fontSize: 32, fontWeight: FontWeight.w900, color: _kTheme, letterSpacing: -1.5, height: 1.0)),
-                          TextSpan(text: tr(' Peaks'), style: TextStyle(fontSize: 26, fontWeight: FontWeight.w900, color: Color(0xFF111827), letterSpacing: -0.8, height: 1.1)),
-                        ]))),
-                        const SizedBox(height: 4),
-                        Text(tr('8,000+ metre summits'), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: Colors.grey[500], fontWeight: FontWeight.w500)),
-                      ],
-                    ),
-                  ),
-                  // 방문 카운트
-                  Consumer<LandmarksProvider>(
-                    builder: (context, provider, _) {
-                      final visited = _top10Mountains.where((m) => provider.visitedLandmarks.contains(m['name'])).length;
-                      return Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                        decoration: BoxDecoration(
-                          color: _kTheme.withOpacity(0.08),
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(color: _kTheme.withOpacity(0.2)),
-                        ),
-                        child: Column(children: [
-                          Text(tr('$visited'), style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: _kTheme, height: 1.0)),
-                          Text(tr('/ 10'), style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: _kTheme.withOpacity(0.6))),
-                          const SizedBox(height: 2),
-                          Text(tr('visited'), style: TextStyle(fontSize: 10, fontWeight: FontWeight.w500, color: _kTheme.withOpacity(0.5))),
-                        ]),
-                      );
-                    },
-                  ),
-                ],
-              ),
-            ),
-            Container(height: 1, color: const Color(0xFFF3F4F6)),
-
-            // ── 리스트 ─────────────────────────────────────────────────
-            Expanded(
-              child: ListView.builder(
-                padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
-                physics: const BouncingScrollPhysics(),
-                itemCount: _top10Mountains.length,
-                itemBuilder: (context, index) {
-                  final data   = _top10Mountains[index];
-                  final name   = data['name'] as String;
-                  final height = data['height'] as String;
-                  final iso    = data['iso'] as String;
-                  final rank   = data['rank'] as int;
-
-                  final isVisited = landmarksProvider.visitedLandmarks.contains(name);
-                  final landmark  = allLandmarks.firstWhereOrNull((l) => l.name == name);
-
-                  // 높이에 따른 바 길이 비율 (Everest 기준)
-                  final double barRatio = (int.parse(height.replaceAll(',', '').replaceAll(' m', '')) / 8848).clamp(0.0, 1.0);
-
-                  return GestureDetector(
-                    onTap: () {
-                      if (landmark != null) {
-                        _showLandmarkDetailsModal(context, landmark, _kTheme);
-                      } else {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(content: Text(tr('$name details not found in database'))),
-                        );
-                      }
-                    },
-                    child: Container(
-                      margin: const EdgeInsets.only(bottom: 10.0),
-                      padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(
-                          color: isVisited ? _kTheme.withOpacity(0.45) : Colors.grey[200]!,
-                          width: isVisited ? 1.5 : 1,
-                        ),
-                        boxShadow: [
-                          BoxShadow(color: Colors.black.withOpacity(0.03), blurRadius: 8, offset: const Offset(0, 2)),
-                        ],
-                      ),
-                      child: Column(
-                        children: [
-                          Row(children: [
-                            // 랭크 숫자
-                            SizedBox(
-                              width: 36,
-                              child: Text(
-                                tr('$rank'),
-                                textAlign: TextAlign.center,
-                                style: TextStyle(
-                                  fontSize: rank == 1 ? 22 : 20,
-                                  fontWeight: FontWeight.w900,
-                                  color: rank == 1
-                                      ? const Color(0xFFFFD700)
-                                      : rank <= 3
-                                      ? const Color(0xFF94A3B8)
-                                      : Colors.grey[400]!,
-                                  letterSpacing: -0.5,
-                                  height: 1.0,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            // 국기
-                            ClipRRect(
-                              borderRadius: BorderRadius.circular(4),
-                              child: SizedBox(width: 30, height: 22, child: CountryFlag.fromCountryCode(iso)),
-                            ),
-                            const SizedBox(width: 12),
-                            // 이름
-                            Expanded(
-                              child: Text(
-                                tr(name),
-                                style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: Color(0xFF111827)),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                            // 높이 텍스트
-                            Text(
-                              tr(height),
-                              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: _kTheme),
-                            ),
-                            const SizedBox(width: 10),
-                            // 방문 여부
-                            if (isVisited)
-                              Container(
-                                padding: const EdgeInsets.all(3),
-                                decoration: const BoxDecoration(color: Colors.teal, shape: BoxShape.circle),
-                                child: const Icon(Icons.check, color: Colors.white, size: 14),
-                              )
-                            else
-                              Container(
-                                width: 22, height: 22,
-                                decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: Colors.grey[300]!)),
-                              ),
-                          ]),
-                          const SizedBox(height: 8),
-                          // 높이 비례 바
-                          Row(children: [
-                            const SizedBox(width: 36 + 10), // rank width + gap
-                            Expanded(
-                              child: ClipRRect(
-                                borderRadius: BorderRadius.circular(3),
-                                child: Stack(children: [
-                                  Container(height: 4, color: Colors.grey[100]),
-                                  FractionallySizedBox(
-                                    widthFactor: barRatio,
-                                    child: Container(
-                                      height: 4,
-                                      decoration: BoxDecoration(
-                                        gradient: LinearGradient(
-                                          colors: [_kTheme.withOpacity(0.5), _kTheme],
-                                        ),
-                                        borderRadius: BorderRadius.circular(3),
-                                      ),
-                                    ),
-                                  ),
-                                ]),
-                              ),
-                            ),
-                          ]),
-                        ],
-                      ),
-                    ),
-                  );
-                },
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  void _showLandmarkDetailsModal(BuildContext context, Landmark landmark, Color fallbackThemeColor) {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      builder: (BuildContext sheetContext) {
-        final provider      = sheetContext.watch<LandmarksProvider>();
-        final countryProvider = sheetContext.read<CountryProvider>();
-
-        final freshLandmark = provider.allLandmarks.firstWhere((l) => l.name == landmark.name);
-        final isVisited     = provider.visitedLandmarks.contains(freshLandmark.name);
-        final isWishlisted  = provider.wishlistedLandmarks.contains(freshLandmark.name);
-
-        // 항상 해당 카테고리 테마색 사용 (국가색 무시)
-        const themeColor = _kTheme;
-        const headerTextColor = Colors.white;
-
-        // 국기 위젯 빌더
-        Widget buildFlags() {
-          final isoA2List = freshLandmark.countriesIsoA3.map((isoA3) {
-            return countryProvider.allCountries
-                .firstWhereOrNull((c) => c.isoA3 == isoA3)?.isoA2;
-          }).whereType<String>().toList();
-
-          if (isoA2List.isEmpty) return const SizedBox.shrink();
-
-          return Wrap(
-            spacing: 6,
-            runSpacing: 4,
-            children: isoA2List.map((a2) => Container(
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(4),
-                boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.15), blurRadius: 4, offset: const Offset(0, 2))],
-              ),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(4),
-                child: SizedBox(width: 32, height: 22, child: CountryFlag.fromCountryCode(a2)),
-              ),
-            )).toList(),
-          );
-        }
-
-        return FractionallySizedBox(
-          heightFactor: 0.85,
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.dark,
+      child: Scaffold(
+        backgroundColor: _kPaper,
+        body: SafeArea(
           child: Column(children: [
-            Container(
-              color: themeColor,
-              padding: const EdgeInsets.only(top: 16, left: 16, right: 8, bottom: 16),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                  TextButton(onPressed: () => Navigator.pop(sheetContext),
-                      child:  Text(tr('Cancel'), style: TextStyle(color: headerTextColor, fontWeight: FontWeight.w600))),
-                  MyMatchBadge.landmark(landmark: freshLandmark, onDark: headerTextColor == Colors.white),
-                  ElevatedButton(onPressed: () => Navigator.pop(sheetContext),
-                      style: ElevatedButton.styleFrom(backgroundColor: headerTextColor),
-                      child:  Text(tr('Done'), style: TextStyle(fontWeight: FontWeight.w600, color: themeColor))),
-                ]),
-                const SizedBox(height: 12),
-                Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Expanded(child: Text(freshLandmark.name, maxLines: 2, overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 26, color: headerTextColor, letterSpacing: -0.5, height: 1.2))),
-                  if (isVisited) const Padding(
-                    padding: EdgeInsets.only(left: 8, top: 4),
-                    child: Icon(Icons.check_circle, color: headerTextColor, size: 24),
-                  ),
-                ]),
-                
-                const SizedBox(height: 10),
-                buildFlags(),
-              ]),
-            ),
-            Expanded(child: SingleChildScrollView(child: Padding(
-              padding: const EdgeInsets.all(16.0),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                  Flexible(child: Row(mainAxisSize: MainAxisSize.min, children: [
-                     Flexible(child: Text(tr('Wishlist:'), maxLines: 1, overflow: TextOverflow.ellipsis)),
-                    IconButton(visualDensity: VisualDensity.compact,
-                        icon: Icon(isWishlisted ? Icons.favorite : Icons.favorite_border, color: isWishlisted ? Colors.red : Colors.grey),
-                        onPressed: () => provider.toggleWishlistStatus(freshLandmark.name)),
-                  ])),
-                  Flexible(child: Row(mainAxisSize: MainAxisSize.min, children: [
-                     Flexible(child: Text(tr('My Rating:'), maxLines: 1, overflow: TextOverflow.ellipsis)),
-                    const SizedBox(width: 8),
-                    RatingBar.builder(initialRating: freshLandmark.rating ?? 0.0, minRating: 0, direction: Axis.horizontal, allowHalfRating: true, itemCount: 5, itemSize: 28.0,
-                        itemBuilder: (context, _) => const Icon(Icons.star, color: Colors.amber),
-                        onRatingUpdate: (rating) => provider.updateLandmarkRating(freshLandmark.name, rating)),
-                  ])),
-                ]),
-                const Divider(height: 20),
-                Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                  Flexible(child: Text(tr('History (${freshLandmark.visitDates.length} entries)'), maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(sheetContext).textTheme.titleSmall)),
-                  OutlinedButton.icon(icon: const Icon(Icons.add), label:  Text(tr('Add Visit'), maxLines: 1, overflow: TextOverflow.ellipsis), onPressed: () => provider.addVisitDate(freshLandmark.name)),
-                ]),
-                const SizedBox(height: 8),
-                if (freshLandmark.visitDates.isNotEmpty)
-                  ...freshLandmark.visitDates.asMap().entries.map((entry) => _LandmarkVisitEditorCard(
-                    key: ValueKey('${freshLandmark.name}_${entry.key}'),
-                    landmarkName: freshLandmark.name,
-                    visitDate: entry.value,
-                    index: entry.key,
-                    onDelete: () => provider.removeVisitDate(freshLandmark.name, entry.key),
-                    availableLocations: freshLandmark.locations,
-                  ))
-                else  Center(child: Text(tr('No visits recorded.'))),
-                const Divider(height: 24),
-                LandmarkInfoCard(overview: freshLandmark.overview, historySignificance: freshLandmark.history_significance, highlights: freshLandmark.highlights, themeColor: themeColor),
-                const SizedBox(height: 40),
-              ]),
-            ))),
-          ]),
-        );
-      },
-    );
-  }
-}
-
-// ─── Visit Editor Card (title 저장 + 날짜 변경만) ─────────────────────────────
-
-class _LandmarkVisitEditorCard extends StatefulWidget {
-  final String landmarkName;
-  final VisitDate visitDate;
-  final int index;
-  final VoidCallback onDelete;
-  final List<LandmarkSubLocation>? availableLocations;
-
-  const _LandmarkVisitEditorCard({
-    super.key,
-    required this.landmarkName,
-    required this.visitDate,
-    required this.index,
-    required this.onDelete,
-    this.availableLocations,
-  });
-
-  @override
-  State<_LandmarkVisitEditorCard> createState() => _LandmarkVisitEditorCardState();
-}
-
-class _LandmarkVisitEditorCardState extends State<_LandmarkVisitEditorCard> {
-  late final TextEditingController _titleController;
-  late final TextEditingController _memoController;
-  late List<String> _currentPhotos;
-  int? _year, _month, _day;
-
-  @override
-  void initState() {
-    super.initState();
-    _titleController = TextEditingController(text: widget.visitDate.title);
-    _memoController  = TextEditingController(text: widget.visitDate.memo);
-    _currentPhotos   = List.from(widget.visitDate.photos);
-    _year  = widget.visitDate.year;
-    _month = widget.visitDate.month;
-    _day   = widget.visitDate.day;
-  }
-
-  @override
-  void dispose() {
-    _titleController.dispose();
-    _memoController.dispose();
-    super.dispose();
-  }
-
-  Future<void> _selectDate(BuildContext context) async {
-    final DateTime? picked = await showDatePicker(
-      context: context,
-      initialDate: DateTime(_year ?? DateTime.now().year, _month ?? 1, _day ?? 1),
-      firstDate: DateTime(1900),
-      lastDate: DateTime(2100),
-    );
-    if (picked != null && mounted) {
-      setState(() { _year = picked.year; _month = picked.month; _day = picked.day; });
-      context.read<LandmarksProvider>().updateLandmarkVisit(
-        widget.landmarkName, widget.index,
-        year: picked.year, month: picked.month, day: picked.day,
-      );
-    }
-  }
-
-  void _pickImage(ImageSource source) async {
-    final pickedFile = await ImagePicker().pickImage(source: source);
-    if (pickedFile != null && mounted) {
-      final newPhotos = List<String>.from(_currentPhotos)..add(pickedFile.path);
-      setState(() => _currentPhotos = newPhotos);
-      context.read<LandmarksProvider>().updateLandmarkVisit(widget.landmarkName, widget.index, photos: newPhotos);
-    }
-  }
-
-  Widget _buildPhotoPreview(String photoPath, int index) {
-    return Container(
-      width: 60, height: 60, margin: const EdgeInsets.only(right: 8), color: Colors.grey[300],
-      child: Image.file(File(photoPath), fit: BoxFit.cover),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    Localizations.maybeLocaleOf(context);
-    final provider = context.read<LandmarksProvider>();
-    return Card(
-      elevation: 1,
-      margin: const EdgeInsets.symmetric(vertical: 4),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      child: ExpansionTile(
-        title: Text(
-          tr(widget.visitDate.title.isNotEmpty ? widget.visitDate.title : 'Visit Record'),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
-        ),
-        subtitle: GestureDetector(
-          onTap: () => _selectDate(context),
-          child: Row(mainAxisSize: MainAxisSize.min, children: [
-            Text(tr('$_year-$_month-$_day'), style: TextStyle(color: Colors.grey[600], fontSize: 13)),
-            const SizedBox(width: 4),
-            Icon(Icons.edit_calendar_outlined, size: 13, color: Colors.grey[400]),
-          ]),
-        ),
-        trailing: IconButton(
-          icon: const Icon(Icons.delete, color: Colors.red, size: 20),
-          onPressed: widget.onDelete,
-        ),
-        children: [
-          Padding(
-            padding: const EdgeInsets.all(12.0),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              // Title 필드 — 포커스 잃을 때 저장
-              TextField(
-                controller: _titleController,
-                decoration:  InputDecoration(labelText: tr('Title'), isDense: true),
-                onEditingComplete: () => provider.updateLandmarkVisit(widget.landmarkName, widget.index, title: _titleController.text),
-                onTapOutside: (_) => provider.updateLandmarkVisit(widget.landmarkName, widget.index, title: _titleController.text),
-              ),
-              const SizedBox(height: 8),
-              // Memo 필드
-              TextField(
-                controller: _memoController,
-                decoration:  InputDecoration(labelText: tr('Memo'), isDense: true),
-                onEditingComplete: () => provider.updateLandmarkVisit(widget.landmarkName, widget.index, memo: _memoController.text),
-                onTapOutside: (_) => provider.updateLandmarkVisit(widget.landmarkName, widget.index, memo: _memoController.text),
-              ),
-              const SizedBox(height: 12),
-              // 날짜 변경 버튼
-              OutlinedButton.icon(
-                icon: const Icon(Icons.edit_calendar, size: 16),
-                label: Text(tr('Change Date  ($_year-$_month-$_day)'), maxLines: 1, overflow: TextOverflow.ellipsis),
-                onPressed: () => _selectDate(context),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: _kTheme,
-                  side: BorderSide(color: _kTheme.withOpacity(0.4)),
-                  visualDensity: VisualDensity.compact,
+            Builder(
+              builder: (context) => _Masthead(
+                climbed: visitedNames.length,
+                total: _mountains.length,
+                onShare: () => TopPickShare.share(
+                  context,
+                  name: 'mountains',
+                  title: tr('Highest Mountains'),
+                  background: _kPaper,
+                  builder: (context) => Column(children: [
+                    _Masthead(
+                        climbed: visitedNames.length,
+                        total: _mountains.length),
+                    SizedBox(
+                      width: double.infinity,
+                      child: FittedBox(
+                        fit: BoxFit.fitWidth,
+                        child: _print(context, visitedNames),
+                      ),
+                    ),
+                  ]),
                 ),
               ),
-              const SizedBox(height: 12),
-              // 사진
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(children: [
-                  IconButton(icon: const Icon(Icons.camera_alt), onPressed: () => _pickImage(ImageSource.gallery)),
-                  ..._currentPhotos.asMap().entries.map((e) => _buildPhotoPreview(e.value, e.key)).toList(),
-                ]),
+            ),
+            Expanded(
+              // The front ridge runs on to the bottom of a tall screen.
+              child: ColoredBox(
+                color: _kPaper,
+                child: LayoutBuilder(builder: (context, constraints) {
+                  final drawn = constraints.maxWidth * _kHeight / _kWidth;
+                  return Stack(children: [
+                    if (drawn < constraints.maxHeight)
+                      Positioned(
+                        left: 0,
+                        right: 0,
+                        top: drawn - 1,
+                        bottom: 0,
+                        child: ColoredBox(color: _kTones.last),
+                      ),
+                    SingleChildScrollView(
+                      physics: const ClampingScrollPhysics(),
+                      child: SizedBox(
+                        width: constraints.maxWidth,
+                        child: FittedBox(
+                          fit: BoxFit.fitWidth,
+                          child: _print(context, visitedNames),
+                        ),
+                      ),
+                    ),
+                  ]);
+                }),
               ),
-            ]),
-          ),
-        ],
+            ),
+          ]),
+        ),
       ),
     );
   }
+
+  Widget _print(BuildContext context, Set<String> visitedNames) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTapUp: (details) {
+        final index = _mountainAt(details.localPosition);
+        if (index != null) _open(context, index);
+      },
+      child: SizedBox(
+        width: _kWidth,
+        height: _kHeight,
+        child: MediaQuery.withNoTextScaling(
+          child: Stack(children: [
+            Positioned.fill(
+              child: CustomPaint(painter: _PrintPainter(visitedNames)),
+            ),
+            // The imprint sits on the nearest ridge of a shared print.
+            if (TopPickCapture.of(context))
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 14,
+                child: TopPickSignature(
+                  color: _kPaper.withValues(alpha: .85),
+                  font: 'serif',
+                  rules: true,
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                ),
+              ),
+            for (var i = 0; i < _mountains.length; i++)
+              Positioned.fromRect(
+                rect: _labelRect(i),
+                child: _label(
+                    context, i, visitedNames.contains(_mountains[i].$1)),
+              ),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  Widget _label(BuildContext context, int index, bool visited) {
+    final (name, height, iso) = _mountains[index];
+    const ink = Colors.white;
+    final metres = height.toString().replaceAllMapped(
+        RegExp(r'\B(?=(\d{3})+$)'), (_) => ',');
+    return Semantics(
+      button: true,
+      label: '${index + 1} ${tr(name)}${visited ? ', ${tr('Visited')}' : ''}',
+      onTap: () => _open(context, index),
+      child: Center(
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          decoration: BoxDecoration(
+              color: const Color(0xB31E2440),
+              borderRadius: BorderRadius.circular(9)),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+        SizedBox(
+          height: 17,
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(2),
+              child: SizedBox(
+                  width: 17,
+                  height: 12,
+                  child: CountryFlag.fromCountryCode(iso)),
+            ),
+            const SizedBox(width: 5),
+            Flexible(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text('${index + 1} ${tr(name)}',
+                    style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w900,
+                        color: ink)),
+              ),
+            ),
+          ]),
+        ),
+        Text('$metres m',
+            style: TextStyle(
+                fontSize: 9,
+                height: 1.2,
+                fontWeight: FontWeight.w700,
+                color: ink.withValues(alpha: .85))),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+/// A poster title: a small line above, a serif headline and the summit count.
+class _Masthead extends StatelessWidget {
+  const _Masthead(
+      {required this.climbed, required this.total, this.onShare});
+
+  final int climbed, total;
+  final Future<void> Function()? onShare;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget rule() => Container(width: 22, height: 1.5, color: _kSeal);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 4, 4, 2),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        if (TopPickCapture.of(context))
+          const SizedBox(width: 48)
+        else
+          const BackButton(color: _kInk),
+        Expanded(
+          child: Column(children: [
+            const SizedBox(height: 4),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                rule(),
+                const SizedBox(width: 8),
+                Text(tr('THE ROOF OF THE WORLD'),
+                    style: const TextStyle(
+                        fontSize: 10,
+                        letterSpacing: 3,
+                        fontWeight: FontWeight.w800,
+                        color: _kSeal)),
+                const SizedBox(width: 8),
+                rule(),
+              ]),
+            ),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(tr('Highest Mountains'),
+                  maxLines: 1,
+                  style: const TextStyle(
+                      fontFamily: 'serif',
+                      fontSize: 30,
+                      fontStyle: FontStyle.italic,
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: -.5,
+                      color: _kInk)),
+            ),
+            Container(
+              margin: const EdgeInsets.only(top: 2),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+              decoration: BoxDecoration(
+                  color: _kInk, borderRadius: BorderRadius.circular(20)),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                const Icon(Icons.flag_rounded, size: 13, color: _kPaper),
+                const SizedBox(width: 5),
+                Text('$climbed / $total ${tr('summited')}',
+                    style: const TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w800,
+                        color: _kPaper)),
+              ]),
+            ),
+          ]),
+        ),
+        // Balances the back button so the title stays centred.
+        SizedBox(
+          width: 48,
+          child: onShare == null
+              ? null
+              : TopPickShareButton(color: _kInk, onShare: onShare!),
+        ),
+      ]),
+    );
+  }
+}
+
+class _PrintPainter extends CustomPainter {
+  const _PrintPainter(this.visitedNames);
+
+  final Set<String> visitedNames;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.clipRect(Offset.zero & size);
+    canvas.drawCircle(const Offset(300, 62), 30, Paint()..color = _kSeal);
+    for (var i = 0; i < TopMountainsScreen._mountains.length; i++) {
+      final shape = TopMountainsScreen._shape(i);
+      canvas.drawPath(shape, Paint()..color = _kTones[i]);
+
+      // Sunlit ridges and snow where they lie on the real face.
+      canvas.save();
+      canvas.clipPath(shape);
+      final faces = kMountainFaces[TopMountainsScreen._mountains[i].$1]!;
+      final top = TopMountainsScreen._baseOf(i) - kFaceAbove;
+      final colours = [
+        Color.lerp(_kTones[i], _kSnow, .2)!,
+        Color.lerp(_kTones[i], _kSnow, .56)!,
+        _kSnow,
+      ];
+      for (var layer = 0; layer < faces.length; layer++) {
+        final path = Path()..fillType = PathFillType.evenOdd;
+        for (final loop in faces[layer]) {
+          path.addPolygon([
+            for (var k = 0; k + 1 < loop.length; k += 2)
+              Offset(loop[k].toDouble(), top + loop[k + 1]),
+          ], true);
+        }
+        canvas.drawPath(path, Paint()..color = colours[layer]);
+      }
+      canvas.restore();
+
+      // Drawn with its own ridge, so nearer mountains can stand in front.
+      if (visitedNames.contains(TopMountainsScreen._mountains[i].$1)) {
+        _plantFlag(canvas, TopMountainsScreen._summit(i));
+      }
+    }
+  }
+
+  void _plantFlag(Canvas canvas, Offset summit) {
+    final tip = summit.translate(0, -26);
+    canvas.drawLine(
+        summit.translate(0, 2),
+        tip,
+        Paint()
+          ..color = _kInk
+          ..strokeWidth = 1.8
+          ..strokeCap = StrokeCap.round);
+    final cloth = Path()
+      ..moveTo(tip.dx, tip.dy)
+      ..quadraticBezierTo(tip.dx + 13, tip.dy - 3, tip.dx + 27, tip.dy + 3)
+      ..lineTo(tip.dx + 21, tip.dy + 8)
+      ..lineTo(tip.dx + 27, tip.dy + 15)
+      ..quadraticBezierTo(tip.dx + 13, tip.dy + 11, tip.dx, tip.dy + 15)
+      ..close();
+    canvas.drawPath(cloth, Paint()..color = _kSeal);
+    canvas.drawPath(
+        Path()
+          ..moveTo(tip.dx + 6, tip.dy + 7)
+          ..lineTo(tip.dx + 10, tip.dy + 11)
+          ..lineTo(tip.dx + 17, tip.dy + 3),
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2
+          ..strokeCap = StrokeCap.round
+          ..strokeJoin = StrokeJoin.round
+          ..color = Colors.white);
+    canvas.drawCircle(tip, 1.8, Paint()..color = _kInk);
+  }
+
+  @override
+  bool shouldRepaint(_PrintPainter oldDelegate) =>
+      !const SetEquality<String>()
+          .equals(oldDelegate.visitedNames, visitedNames);
 }

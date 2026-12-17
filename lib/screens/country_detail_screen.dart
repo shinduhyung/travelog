@@ -3,6 +3,7 @@ import 'package:jidoapp/utils/storage_name.dart';
 import 'package:jidoapp/screens/cities_screen.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:jidoapp/widgets/city_tour_navigation.dart';
 import 'package:jidoapp/l10n/app_localizations.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
@@ -36,6 +37,7 @@ import 'package:jidoapp/providers/economy_provider.dart';
 import 'package:jidoapp/widgets/landmark_info_card.dart';
 import 'package:jidoapp/widgets/my_match_badge.dart';
 import 'package:jidoapp/widgets/country_regions_section.dart';
+import 'package:jidoapp/widgets/landmark_detail_sheet.dart';
 
 class CountryDetailScreen extends StatefulWidget {
   final Country country;
@@ -260,257 +262,6 @@ class _CountryDetailScreenState extends State<CountryDetailScreen> {
 
   // Modal Logic (Full Detail Screens)
 
-  void _showLandmarkDetailsModal(BuildContext context, Landmark landmark, Color fallbackThemeColor) {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (BuildContext sheetContext) {
-        final provider = sheetContext.watch<LandmarksProvider>();
-        final countryProvider = sheetContext.read<CountryProvider>();
-
-        final freshLandmark = provider.allLandmarks.firstWhere((l) => l.name == landmark.name);
-        final isVisited = provider.visitedLandmarks.contains(freshLandmark.name);
-        final isWishlisted = provider.wishlistedLandmarks.contains(freshLandmark.name);
-        final countryNames = provider.getCountryNames(freshLandmark.countriesIsoA3);
-        final visitedSubCount = provider.getVisitedSubLocationCount(freshLandmark.name);
-        final totalSubCount = freshLandmark.locations?.length ?? 0;
-
-        String locationDisplay = countryNames;
-        final displayCity = _getDisplayCityName(freshLandmark);
-        if (displayCity != 'Unknown' && displayCity != 'Unknown City') {
-          locationDisplay = '$countryNames, $displayCity';
-        }
-
-        Color? landmarkThemeColor;
-        if (freshLandmark.countriesIsoA3.length == 1) {
-          try {
-            final country = countryProvider.allCountries.firstWhere(
-                  (c) => c.isoA3 == freshLandmark.countriesIsoA3.first,
-            );
-            landmarkThemeColor = country.themeColor;
-          } catch (e) { landmarkThemeColor = null; }
-        }
-        final themeColor = landmarkThemeColor ?? fallbackThemeColor;
-        const headerTextColor = Colors.white;
-
-        return Container(
-          decoration: const BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-          ),
-          child: FractionallySizedBox(
-            heightFactor: 0.85,
-            child: Column(
-              children: [
-                ClipRRect(
-                  borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-                  child: Stack(
-                    children: [
-                      // 테마색 그라데이션 배경
-                      Positioned.fill(
-                        child: Container(
-                          decoration: BoxDecoration(
-                            gradient: LinearGradient(
-                              begin: Alignment.topLeft,
-                              end: Alignment.bottomRight,
-                              colors: [themeColor, themeColor.withOpacity(0.85)],
-                            ),
-                          ),
-                        ),
-                      ),
-                      // 하단으로 갈수록 어두워지는 오버레이 (텍스트 가독성)
-                      Positioned.fill(
-                        child: Container(
-                          decoration: BoxDecoration(
-                            gradient: LinearGradient(
-                              begin: Alignment.topCenter,
-                              end: Alignment.bottomCenter,
-                              colors: [
-                                Colors.black.withOpacity(0.0),
-                                Colors.black.withOpacity(0.35),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                      // 컨텐츠
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 14, 16, 18),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Flexible(
-                                  child: TextButton(
-                                    onPressed: () => Navigator.pop(sheetContext),
-                                    style: TextButton.styleFrom(
-                                      backgroundColor: Colors.white.withOpacity(0.18),
-                                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-                                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                                    ),
-                                    child: FittedBox(
-                                      fit: BoxFit.scaleDown,
-                                      child: Text(tr('Cancel'), maxLines: 1,
-                                          style: TextStyle(color: headerTextColor, fontWeight: FontWeight.w600, fontSize: 13)),
-                                    ),
-                                  ),
-                                ),
-                                MyMatchBadge.landmark(landmark: freshLandmark, onDark: true),
-                                Flexible(
-                                  child: ElevatedButton(
-                                    onPressed: () => Navigator.pop(sheetContext),
-                                    style: ElevatedButton.styleFrom(
-                                      backgroundColor: headerTextColor,
-                                      foregroundColor: themeColor,
-                                      elevation: 0,
-                                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-                                      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
-                                    ),
-                                    child: FittedBox(
-                                      fit: BoxFit.scaleDown,
-                                      child: Text(tr('Done'), maxLines: 1, style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 16),
-                            Text(
-                              freshLandmark.name,
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w800,
-                                fontSize: 26,
-                                color: headerTextColor,
-                                letterSpacing: -0.5,
-                                height: 1.15,
-                                shadows: [Shadow(color: Colors.black26, blurRadius: 6, offset: Offset(0, 1))],
-                              ),
-                            ),
-                            
-                            const SizedBox(height: 10),
-                            Row(
-                              children: [
-                                Flexible(
-                                  child: Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                                  decoration: BoxDecoration(
-                                    color: Colors.white.withOpacity(0.18),
-                                    borderRadius: BorderRadius.circular(20),
-                                  ),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Icon(Icons.location_on, size: 13, color: headerTextColor.withOpacity(0.9)),
-                                      const SizedBox(width: 4),
-                                      Flexible(
-                                        child: Text(
-                                          tr(locationDisplay),
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: TextStyle(
-                                            fontSize: 12.5,
-                                            fontWeight: FontWeight.w600,
-                                            color: headerTextColor.withOpacity(0.95),
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                ),
-                                if (isVisited || visitedSubCount > 0) ...[
-                                  const SizedBox(width: 8),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                                    decoration: BoxDecoration(
-                                      color: Colors.white,
-                                      borderRadius: BorderRadius.circular(20),
-                                    ),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Icon(Icons.check_circle, size: 13, color: themeColor),
-                                        const SizedBox(width: 4),
-                                        Text(tr('Visited'),
-                                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: themeColor)),
-                                      ],
-                                    ),
-                                  ),
-                                ],
-                              ],
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                Expanded(
-                  child: SingleChildScrollView(
-                    child: Padding(
-                      padding: const EdgeInsets.all(16.0),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          _buildLandmarkHeroImage(freshLandmark),
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Flexible(child: Row(mainAxisSize: MainAxisSize.min, children: [ Flexible(child: Text(tr('Wishlist:'), maxLines: 1, overflow: TextOverflow.ellipsis)), IconButton(visualDensity: VisualDensity.compact, icon: Icon(isWishlisted ? Icons.favorite : Icons.favorite_border, color: isWishlisted ? Colors.red : Colors.grey), onPressed: () => provider.toggleWishlistStatus(freshLandmark.name))])),
-                              Flexible(child: Row(mainAxisSize: MainAxisSize.min, children: [ Flexible(child: Text(tr('My Rating:'), maxLines: 1, overflow: TextOverflow.ellipsis)), const SizedBox(width: 8), RatingBar.builder(initialRating: freshLandmark.rating ?? 0.0, minRating: 0, direction: Axis.horizontal, allowHalfRating: true, itemCount: 5, itemSize: 28.0, itemBuilder: (context, _) => const Icon(Icons.star, color: Colors.amber), onRatingUpdate: (rating) => provider.updateLandmarkRating(freshLandmark.name, rating))])),
-                            ],
-                          ),
-                          const Divider(height: 20),
-                          if (totalSubCount > 1) ...[
-                            Text(tr("Components / Locations"), style: Theme.of(sheetContext).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
-                            const SizedBox(height: 4),
-                            Container(
-                              decoration: BoxDecoration(border: Border.all(color: Colors.grey.shade300), borderRadius: BorderRadius.circular(8)),
-                              child: Column(
-                                children: freshLandmark.locations!.map((loc) {
-                                  final isLocVisited = provider.isSubLocationVisited(freshLandmark.name, loc.name);
-                                  return CheckboxListTile(
-                                    title: Text(tr(loc.name), style: const TextStyle(fontSize: 14)),
-                                    value: isLocVisited,
-                                    activeColor: themeColor,
-                                    dense: true,
-                                    controlAffinity: ListTileControlAffinity.leading,
-                                    onChanged: (val) => provider.toggleSubLocation(freshLandmark.name, loc.name),
-                                  );
-                                }).toList(),
-                              ),
-                            ),
-                            const Divider(height: 24),
-                          ],
-                          Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [Flexible(child: Text(tr('History (${freshLandmark.visitDates.length} entries)'), maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(sheetContext).textTheme.titleSmall)), OutlinedButton.icon(icon: const Icon(Icons.add), label:  Text(tr('Add Visit')), onPressed: () => provider.addVisitDate(freshLandmark.name))]),
-                          const SizedBox(height: 8),
-                          if (freshLandmark.visitDates.isNotEmpty) ...freshLandmark.visitDates.asMap().entries.map((entry) => _LandmarkVisitEditorCard(
-                            key: ValueKey('${freshLandmark.name}_${entry.key}'),
-                            landmarkName: freshLandmark.name,
-                            visitDate: entry.value,
-                            index: entry.key,
-                            onDelete: () => provider.removeVisitDate(freshLandmark.name, entry.key),
-                            availableLocations: freshLandmark.locations,
-                          )) else  Center(child: Text(tr('No visits recorded.'))),
-                          const Divider(height: 24),
-                          LandmarkInfoCard(overview: freshLandmark.overview, historySignificance: freshLandmark.history_significance, highlights: freshLandmark.highlights, themeColor: themeColor),
-                          const SizedBox(height: 40),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        );
-      },
-    ).then((_) => setState(() {}));
-  }
-
   void _showUnescoSiteDetailsModal(BuildContext context, UnescoSite site, Color themeColor) {
     showModalBottomSheet(
       context: context,
@@ -547,6 +298,7 @@ class _CountryDetailScreenState extends State<CountryDetailScreen> {
               ),
               Expanded(
                 child: SingleChildScrollView(
+                  padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom),
                   child: Padding(
                     padding: const EdgeInsets.all(16.0),
                     child: Column(
@@ -645,6 +397,7 @@ class _CountryDetailScreenState extends State<CountryDetailScreen> {
     required Color themeColor,
     int? rank,
     Widget? leading,
+    Widget? tourAction,
   }) {
     final bool showSubtitle = subtitle != null && subtitle.trim().isNotEmpty;
 
@@ -700,6 +453,7 @@ class _CountryDetailScreenState extends State<CountryDetailScreen> {
               ],
             ),
           ),
+          if (tourAction != null) tourAction,
           IconButton(
             icon: const Icon(Icons.add_circle_outline),
             color: themeColor,
@@ -739,7 +493,7 @@ class _CountryDetailScreenState extends State<CountryDetailScreen> {
     final nameTextColor = luminance > 0.35 ? Colors.black87 : Colors.white;
 
     return GestureDetector(
-      onTap: () => _showLandmarkDetailsModal(context, landmark, themeColor),
+      onTap: () => showLandmarkDetailSheet(context, landmark, themeColor).then((_) { if (mounted) setState(() {}); }),
       child: Container(
         width: 140,
         margin: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
@@ -975,7 +729,7 @@ class _CountryDetailScreenState extends State<CountryDetailScreen> {
                     }
                     landmarksProvider.toggleVisitedStatus(item.name);
                   },
-                  onDetailPressed: () => _showLandmarkDetailsModal(context, item, themeColor),
+                  onDetailPressed: () => showLandmarkDetailSheet(context, item, themeColor).then((_) { if (mounted) setState(() {}); }),
                   themeColor: themeColor,
                   rank: item.getRankForCountry(currentIso),
                   leading: _buildSmallLandmarkThumb(item, isVisited, themeColor),
@@ -1097,7 +851,7 @@ class _CountryDetailScreenState extends State<CountryDetailScreen> {
                     }
                     landmarksProvider.toggleVisitedStatus(item.name);
                   },
-                  onDetailPressed: () => _showLandmarkDetailsModal(context, item, themeColor),
+                  onDetailPressed: () => showLandmarkDetailSheet(context, item, themeColor).then((_) { if (mounted) setState(() {}); }),
                   themeColor: themeColor,
                   rank: item.getRankForCountry(currentIso),
                   leading: _buildSmallLandmarkThumb(item, isVisited, themeColor),
@@ -1133,7 +887,7 @@ class _CountryDetailScreenState extends State<CountryDetailScreen> {
     List<UnescoSite> sortedItems = [];
     for (var cityKey in sortedCityKeys) {
       var cityItems = cityBuckets[cityKey]!;
-      cityItems.sort((a, b) => a.name.compareTo(b.name));
+      cityItems.sort((a, b) => a.displayName.compareTo(b.displayName));
       sortedItems.addAll(cityItems);
     }
     return sortedItems;
@@ -1351,7 +1105,7 @@ class _CountryDetailScreenState extends State<CountryDetailScreen> {
                             return Padding(
                               padding: const EdgeInsets.symmetric(horizontal: 12),
                               child: _buildSyncableListItem(
-                                title: item.name,
+                                title: item.localizedName,
                                 subtitle: subtitle,
                                 isVisited: isVisited,
                                 onToggle: (val) async {
@@ -1842,9 +1596,13 @@ class _CountryDetailScreenState extends State<CountryDetailScreen> {
 
               return _buildSyncableListItem(
                 title: '${city.name} (${city.population})',
-                subtitle: isAppDefinedCityInMapData
-                    ? city.description
-                    : '${city.description} (Not in app database)',
+                subtitle: null,
+                tourAction: cityObj == null
+                    ? null
+                    : CityTourIconButton(
+                        city: cityObj.name,
+                        countryCode: cityObj.countryIsoA2,
+                        color: themeColor),
                 isVisited: isVisited,
                 onToggle: isAppDefinedCityInMapData
                     ? (value) async {
@@ -1860,7 +1618,7 @@ class _CountryDetailScreenState extends State<CountryDetailScreen> {
                     : null,
                 onDetailPressed: () {
                   if (cityObj != null) {
-                    showExternalCityDetailsModal(context, cityObj);
+                    showExternalCityDetailsModal(context, cityObj, description: city.description);
                   } else {
                     ScaffoldMessenger.of(context).showSnackBar(
                        SnackBar(content: Text(tr('This city is not currently in the map database.'))),

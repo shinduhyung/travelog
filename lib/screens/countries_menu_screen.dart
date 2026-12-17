@@ -1,7 +1,10 @@
+import 'package:jidoapp/widgets/new_tag.dart';
 import 'package:flutter/material.dart';
+import 'package:jidoapp/widgets/notices/design_coach.dart';
 import 'package:jidoapp/ads/banner_ads.dart' show NavBarBottomSpacer;
 import 'package:jidoapp/l10n/app_localizations.dart';
 import 'dart:async';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:jidoapp/services/country_regions_notice_service.dart';
 import 'package:jidoapp/services/ad_service.dart';
 import 'package:jidoapp/widgets/country_regions_update_dialog.dart';
@@ -16,6 +19,7 @@ import 'package:jidoapp/widgets/visited_world_map_layer.dart';
 import 'package:provider/provider.dart';
 import 'package:jidoapp/providers/country_provider.dart';
 import 'package:jidoapp/screens/countries_map_screen.dart';
+import 'package:jidoapp/widgets/themed_map_view.dart';
 import 'package:jidoapp/screens/countrydex_screen.dart';
 
 import 'package:jidoapp/screens/overview_stats_screen.dart';
@@ -567,8 +571,28 @@ class _CountriesMenuScreenState extends State<CountriesMenuScreen> {
   }
 
   @override
+  Future<void> _pickMapTheme() async {
+    NewTags.open('countries_design');
+    final prefs = await SharedPreferences.getInstance();
+    if (!mounted) return;
+    await showMapThemePicker(
+      context,
+      selected: MapTheme.usable(prefs.getString(mapThemePrefKey)),
+      onSelected: (theme) async {
+        if (theme == null) {
+          await prefs.remove(mapThemePrefKey);
+        } else {
+          await prefs.setString(mapThemePrefKey, theme.id);
+        }
+        if (!mounted) return;
+        Navigator.push(context, MaterialPageRoute(builder: (_) => const CountriesMapScreen()));
+      },
+    );
+  }
+
   Widget build(BuildContext context) {
     Localizations.maybeLocaleOf(context);
+    DesignCoach.countries.open = _pickMapTheme;
     return Scaffold(
       backgroundColor: Colors.white,
       body: Stack(
@@ -1006,6 +1030,27 @@ class _CountriesMenuScreenState extends State<CountriesMenuScreen> {
                                                       size: 26,
                                                     ),
                                             ),
+                                          ),
+                                          const SizedBox(width: 12),
+                                          // 지도 종류(테마) 고르기. 고르면 저장하고 지도 화면을 연다.
+                                          NewTagged(
+                                            id: 'countries_design',
+                                            child: GestureDetector(
+                                            key: DesignCoach.countries.key,
+                                            onTap: _pickMapTheme,
+                                            child: Container(
+                                              padding: const EdgeInsets.all(12),
+                                              decoration: BoxDecoration(
+                                                color: Theme.of(context).primaryColor.withOpacity(0.1),
+                                                shape: BoxShape.circle,
+                                              ),
+                                              child: Icon(
+                                                Icons.palette_outlined,
+                                                color: Theme.of(context).primaryColor,
+                                                size: 26,
+                                              ),
+                                            ),
+                                          ),
                                           ),
                                           const SizedBox(width: 12),
                                           GestureDetector(

@@ -25,7 +25,8 @@ import 'package:jidoapp/widgets/city_tour_navigation.dart';
 //    to a name-based search URL
 //  - Real flight prices are now wired up via Cloud Functions (getFlightPrice/getFlightBookingLink)
 //  - Curated tours are loaded from assets/city_tour_links.json (city name -> tour list).
-//    Cities without curated entries fall back to the generic GetYourGuide/Klook search cards
+//    Cities without curated entries fall back to the city's GetYourGuide page ("gygPage") or its search;
+//    "gygPage": "" means GetYourGuide has no tours there, so the section is hidden
 
 import 'dart:convert';
 import 'package:jidoapp/widgets/city_report_screen.dart';
@@ -46,6 +47,7 @@ import 'package:jidoapp/providers/country_provider.dart';
 import 'package:jidoapp/providers/airport_provider.dart';
 import 'package:jidoapp/providers/landmarks_provider.dart';
 import 'package:jidoapp/widgets/landmark_info_card.dart';
+import 'package:jidoapp/services/affiliate_click.dart';
 import 'package:jidoapp/services/flight_price_service.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -183,7 +185,7 @@ class _TopCityHubAirports {
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Loads curated per-city tour links from assets/city_tour_links.json
-// (cities without an entry get an empty list -> fall back to the generic GetYourGuide/Klook search)
+// (cities without an entry get an empty list -> fall back to GetYourGuide)
 // ─────────────────────────────────────────────────────────────────────────────
 class _CityTour {
   final String title;
@@ -221,6 +223,9 @@ class _CityTour {
 
 class _CityTourLinks {
   static Map<String, List<_CityTour>>? _cache;
+
+  /// City -> its own GetYourGuide page path; "" = no tours there. Filled by [load].
+  static final Map<String, String> gygPages = {};
 
   static Future<void> _debugDumpAssetManifest() async {
     // AssetManifest.json isn't shipped anymore on this Flutter SDK (only
@@ -295,6 +300,8 @@ class _CityTourLinks {
           );
         }).toList();
         map[city] = tours;
+        final gygPage = entry['gygPage'];
+        if (gygPage is String) gygPages[city] = gygPage;
         debugPrint('[ToursDEBUG] parsed city="$city" -> ${tours.length} tour(s): ${tours.map((t) => t.title).toList()}');
       }
       _cache = map;
@@ -378,10 +385,12 @@ class _CityTravelSheet extends StatelessWidget {
   String get _rentalSearchUrl => _expediaGroupAffiliateUrl(
       'vrbo.com', 'https://www.vrbo.com/search?destination=${Uri.encodeComponent(city.name)}',
       _vrboCamref, _vrboCreativeref);
-  String get _tourSearchUrlGyg =>
-      'https://www.getyourguide.com/s/?q=${Uri.encodeComponent(city.name)}&partner_id=EMZVISH&utm_medium=online_publisher';
-  String get _tourSearchUrlKlook =>
-      'https://www.klook.com/search/result/?query=${Uri.encodeComponent(city.name)}';
+  String get _gygUrl {
+    final page = _CityTourLinks.gygPages[city.name];
+    final path = page == null ? '/s/?q=${Uri.encodeComponent(city.name)}&' : '$page?';
+    return 'https://www.getyourguide.com${path}partner_id=EMZVISH&utm_medium=online_publisher';
+  }
+
   Future<void> _openBounce() async {
     final slug = (await _BounceCityPages.load())[city.name];
     await _openUrl(slug == null
@@ -396,7 +405,8 @@ class _CityTravelSheet extends StatelessWidget {
   Future<void> _openUrl(String url) async {
     final uri = Uri.parse(url);
     if (await canLaunchUrl(uri)) {
-      await launchUrl(uri, mode: LaunchMode.externalApplication);
+      final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
+      if (opened) AffiliateClick.log(uri, city: city.name, source: 'city_travel_modal');
     }
   }
 
@@ -437,7 +447,7 @@ class _CityTravelSheet extends StatelessWidget {
             SliverToBoxAdapter(child: _buildHero(context)),
             SliverToBoxAdapter(
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 20, 20, 32),
+                padding: EdgeInsets.fromLTRB(20, 20, 20, 32 + MediaQuery.paddingOf(context).bottom),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -450,13 +460,7 @@ class _CityTravelSheet extends StatelessWidget {
                     const SizedBox(height: 12),
                     _buildStaySection(context),
                     const SizedBox(height: 28),
-                    _buildSectionTitle('Tours & Activities', Icons.local_activity_outlined),
-                    const SizedBox(height: 12),
-                    Builder(builder: (context) {
-                      debugPrint('[ToursDEBUG] about to call _buildToursSection');
-                      return _buildToursSection(context);
-                    }),
-                    const SizedBox(height: 28),
+                    _buildToursSection(context),
                     _buildSectionTitle('SIMs', Icons.sim_card_outlined),
                     const SizedBox(height: 12),
                     _buildEsimBanner(context),
@@ -745,37 +749,36 @@ class _CityTravelSheet extends StatelessWidget {
         debugPrint('[ToursDEBUG] curated.length=${curated.length} for city="${city.name}"');
 
         if (curated.isNotEmpty) {
-          return Column(
+          return _toursBlock(Column(
             children: curated.map((tour) => _curatedTourCard(context, tour)).toList(),
-          );
+          ));
         }
+        // GetYourGuide has no tours in this city; its search would show other cities'.
+        if (_CityTourLinks.gygPages[city.name] == '') return const SizedBox.shrink();
 
-        debugPrint('[ToursDEBUG] falling back to generic GetYourGuide/Klook search cards');
-        // No curated entry for this city -> fall back to the generic search cards
-        return Row(
-          children: [
-            Expanded(
-              child: _providerCard(
-                label: 'GetYourGuide',
-                subtitle: 'Tours & activities',
-                icon: Icons.tour_rounded,
-                onTap: () => _openUrl(_tourSearchUrlGyg),
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: _providerCard(
-                label: 'Klook',
-                subtitle: 'Tours & activities',
-                icon: Icons.confirmation_number_outlined,
-                onTap: () => _openUrl(_tourSearchUrlKlook),
-              ),
-            ),
-          ],
-        );
+        debugPrint('[ToursDEBUG] falling back to GetYourGuide');
+        return _toursBlock(SizedBox(
+          width: double.infinity,
+          child: _providerCard(
+            label: 'GetYourGuide',
+            subtitle: 'Tours & activities',
+            icon: Icons.tour_rounded,
+            onTap: () => _openUrl(_gygUrl),
+          ),
+        ));
       },
     );
   }
+
+  Widget _toursBlock(Widget child) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _buildSectionTitle('Tours & Activities', Icons.local_activity_outlined),
+          const SizedBox(height: 12),
+          child,
+          const SizedBox(height: 28),
+        ],
+      );
 
   // Landmark image url, mirroring city_detail_modal.dart's _lmUrl
   String _tourLmUrl(String name) =>
@@ -822,7 +825,7 @@ class _CityTravelSheet extends StatelessWidget {
               ),
               child: ListView(
                 controller: scrollController,
-                padding: EdgeInsets.zero,
+                padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom),
                 children: [
                   ClipRRect(
                     borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
@@ -1916,7 +1919,7 @@ class _AirportPickerSheetState extends State<_AirportPickerSheet> {
                   )
                       : ListView.separated(
                     controller: scrollController,
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                    padding: EdgeInsets.fromLTRB(12, 4, 12, 4 + MediaQuery.paddingOf(context).bottom),
                     itemCount: results.length,
                     separatorBuilder: (_, __) => const Divider(height: 1),
                     itemBuilder: (context, index) {
@@ -2133,7 +2136,7 @@ class _TravelModalHubSetupSheetState extends State<_TravelModalHubSetupSheet> {
                   )
                       : ListView.separated(
                     controller: scrollController,
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                    padding: EdgeInsets.fromLTRB(12, 4, 12, 4 + MediaQuery.paddingOf(context).bottom),
                     itemCount: results.length,
                     separatorBuilder: (_, __) => const Divider(height: 1),
                     itemBuilder: (context, index) {

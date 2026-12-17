@@ -3,6 +3,7 @@
 import 'package:flutter/material.dart';
 import 'package:jidoapp/l10n/app_localizations.dart';
 import 'package:jidoapp/screens/landmarks_list_screen.dart';
+import 'package:jidoapp/widgets/explore_art.dart';
 
 class LandmarksMenuScreen extends StatelessWidget {
   const LandmarksMenuScreen({super.key});
@@ -11,30 +12,30 @@ class LandmarksMenuScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     Localizations.maybeLocaleOf(context);
     final categories = [
-      {'title': 'Ancient & Medieval', 'imagePath': 'assets/explore_icons/ancient_ruins.png', 'attributes': ['Ancient Site']},
-      {'title': 'Modern History', 'imagePath': 'assets/explore_icons/historical_sites.png', 'attributes': ['Modern History']},
-      {'title': 'Archaeological Sites', 'imagePath': 'assets/explore_icons/archaeological_sites.png', 'attributes': ['Archaeological Site']},
-      {'title': 'Traditional Villages', 'imagePath': 'assets/explore_icons/traditional_villages.png', 'attributes': ['Traditional Village']},
-      {'title': 'Castles & Forts', 'imagePath': 'assets/explore_icons/castles.png', 'attributes': ['Castle']},
-      {'title': 'Palaces', 'imagePath': 'assets/explore_icons/palaces.png', 'attributes': ['Palace']},
-      {'title': 'Modern Architecture', 'imagePath': 'assets/explore_icons/modern_architecture.png', 'attributes': ['Modern Architecture']},
-      {'title': 'Towers', 'imagePath': 'assets/explore_icons/towers_skyscrapers.png', 'attributes': ['Tower', 'Skyscraper']},
-      {'title': 'Bridges', 'imagePath': 'assets/explore_icons/bridges.png', 'attributes': ['Bridge']},
-      {'title': 'Arches & Gates', 'imagePath': 'assets/explore_icons/gates.png', 'attributes': ['Gate']},
-      {'title': 'Christian', 'imagePath': 'assets/explore_icons/christian.png', 'attributes': ['Christian']},
-      {'title': 'Islamic', 'imagePath': 'assets/explore_icons/islamic.png', 'attributes': ['Islamic']},
-      {'title': 'Buddhist', 'imagePath': 'assets/explore_icons/buddhist.png', 'attributes': ['Buddhist']},
-      {'title': 'Hindu', 'imagePath': 'assets/explore_icons/hindu.png', 'attributes': ['Hindu']},
-      {'title': 'Other Religions', 'imagePath': 'assets/explore_icons/other_religion.png', 'attributes': ['Other Religion']},
-      {'title': 'Tombs & Cemeteries', 'imagePath': 'assets/explore_icons/tombs.png', 'attributes': ['Tomb']},
-      {'title': 'Museums & Galleries', 'imagePath': 'assets/explore_icons/museums.png', 'attributes': ['Museum']},
-      {'title': 'Squares & Old Towns', 'imagePath': 'assets/explore_icons/historical_squares.png', 'attributes': ['Historical Square', 'Old Town']},
-      {'title': 'Urban Hubs', 'imagePath': 'assets/explore_icons/urban_hubs.png', 'attributes': ['Urban Hub']},
-      {'title': 'Universities', 'imagePath': 'assets/explore_icons/universities.png', 'attributes': ['University']},
-      {'title': 'Markets', 'imagePath': 'assets/explore_icons/markets.png', 'attributes': ['Market']},
-      {'title': 'Statues', 'imagePath': 'assets/explore_icons/statues.png', 'attributes': ['Statue']},
-      {'title': 'Parks & Gardens', 'imagePath': 'assets/explore_icons/parks.png', 'attributes': ['Park', 'Garden']},
-      {'title': 'Harbors & Waterfronts', 'imagePath': 'assets/explore_icons/harbors.png', 'attributes': ['Harbor']},
+      {'title': 'Ancient & Medieval', 'imagePath': 'assets/explore_art/ancient_ruins.webp', 'attributes': ['Ancient Site']},
+      {'title': 'Modern History', 'imagePath': 'assets/explore_art/historical_sites.webp', 'attributes': ['Modern History']},
+      {'title': 'Archaeological Sites', 'imagePath': 'assets/explore_art/archaeological_sites.webp', 'attributes': ['Archaeological Site']},
+      {'title': 'Traditional Villages', 'imagePath': 'assets/explore_art/traditional_villages.webp', 'attributes': ['Traditional Village']},
+      {'title': 'Castles & Forts', 'imagePath': 'assets/explore_art/castles.webp', 'attributes': ['Castle']},
+      {'title': 'Palaces', 'imagePath': 'assets/explore_art/palaces.webp', 'attributes': ['Palace']},
+      {'title': 'Modern Architecture', 'imagePath': 'assets/explore_art/modern_architecture.webp', 'attributes': ['Modern Architecture']},
+      {'title': 'Towers', 'imagePath': 'assets/explore_art/towers_skyscrapers.webp', 'attributes': ['Tower', 'Skyscraper']},
+      {'title': 'Bridges', 'imagePath': 'assets/explore_art/bridges.webp', 'attributes': ['Bridge']},
+      {'title': 'Arches & Gates', 'imagePath': 'assets/explore_art/gates.webp', 'attributes': ['Gate']},
+      {'title': 'Christian', 'imagePath': 'assets/explore_art/christian.webp', 'attributes': ['Christian']},
+      {'title': 'Islamic', 'imagePath': 'assets/explore_art/islamic.webp', 'attributes': ['Islamic']},
+      {'title': 'Buddhist', 'imagePath': 'assets/explore_art/buddhist.webp', 'attributes': ['Buddhist']},
+      {'title': 'Hindu', 'imagePath': 'assets/explore_art/hindu.webp', 'attributes': ['Hindu']},
+      {'title': 'Other Religions', 'imagePath': 'assets/explore_art/other_religion.webp', 'attributes': ['Other Religion']},
+      {'title': 'Tombs & Cemeteries', 'imagePath': 'assets/explore_art/tombs.webp', 'attributes': ['Tomb']},
+      {'title': 'Museums & Galleries', 'imagePath': 'assets/explore_art/museums.webp', 'attributes': ['Museum']},
+      {'title': 'Squares & Old Towns', 'imagePath': 'assets/explore_art/historical_squares.webp', 'attributes': ['Historical Square', 'Old Town']},
+      {'title': 'Urban Hubs', 'imagePath': 'assets/explore_art/urban_hubs.webp', 'attributes': ['Urban Hub']},
+      {'title': 'Universities', 'imagePath': 'assets/explore_art/universities.webp', 'attributes': ['University']},
+      {'title': 'Markets', 'imagePath': 'assets/explore_art/markets.webp', 'attributes': ['Market']},
+      {'title': 'Statues', 'imagePath': 'assets/explore_art/statues.webp', 'attributes': ['Statue']},
+      {'title': 'Parks & Gardens', 'imagePath': 'assets/explore_art/parks.webp', 'attributes': ['Park', 'Garden']},
+      {'title': 'Harbors & Waterfronts', 'imagePath': 'assets/explore_art/harbors.webp', 'attributes': ['Harbor']},
     ];
 
     return Scaffold(
@@ -46,18 +47,41 @@ class LandmarksMenuScreen extends StatelessWidget {
             // Header
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 24, 20, 16),
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  tr('Cultural Wonders'),
-                  maxLines: 1,
-                  style: const TextStyle(
-                    fontSize: 32,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: -1.2,
+              child: Row(
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(16),
+                    child: const SizedBox(width: 56, height: 56, child: ExploreArtView(ExploreArt.cultural)),
                   ),
-                ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child: Text(
+                            tr('Cultural Wonders'),
+                            maxLines: 1,
+                            style: const TextStyle(
+                              fontSize: 30,
+                              fontWeight: FontWeight.w900,
+                              letterSpacing: -1,
+                              color: Color(0xFF8E2F10),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Container(
+                          width: 44,
+                          height: 4,
+                          decoration: BoxDecoration(color: const Color(0xFF8E2F10), borderRadius: BorderRadius.circular(2)),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ),
             ),
 
@@ -130,9 +154,9 @@ class LandmarksMenuScreen extends StatelessWidget {
                       end: Alignment.bottomCenter,
                       colors: [
                         Colors.transparent,
-                        Colors.black.withOpacity(0.7),
+                        Colors.black.withOpacity(0.45),
                       ],
-                      stops: const [0.3, 1.0],
+                      stops: const [0.6, 1.0],
                     ),
                   ),
                 ),

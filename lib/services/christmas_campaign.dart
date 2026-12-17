@@ -43,6 +43,12 @@ class ChristmasCampaign {
     return !utc.isBefore(saleStartUtc) && utc.isBefore(saleEndUtc);
   }
 
+  /// Travel-level icon (rookie ... legend): the Christmas version while the theme is on.
+  static String levelImage(String level) {
+    final k = level.toLowerCase();
+    return themeActive ? 'assets/christmas/level_$k.png' : 'assets/badge_levels/$k.png';
+  }
+
   static bool get themeActive =>
       preview == 'off' ? false : preview.isNotEmpty || isThemeOn(DateTime.now());
 

@@ -42,6 +42,7 @@ import 'package:jidoapp/widgets/subscription_sheet.dart';
 import 'package:jidoapp/services/subscription_service.dart';
 import 'package:jidoapp/widgets/firebase_badge_image.dart';
 import 'package:jidoapp/widgets/my_match_badge.dart';
+import 'package:jidoapp/widgets/landmark_detail_sheet.dart';
 
 class BadgeDetailScreen extends StatelessWidget {
   final Achievement achievement;
@@ -618,7 +619,7 @@ class BadgeDetailScreen extends StatelessWidget {
                     ),
                   ),
                   title: Text(
-                    site.name,
+                    site.displayName,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
@@ -669,7 +670,7 @@ class BadgeDetailScreen extends StatelessWidget {
         if (achievement.targetIsoCodes != null) {
           final landmarkChecklist = LandmarkChecklist(
             achievement: achievement,
-            showLandmarkDetailsModal: _showLandmarkDetailsModal,
+            showLandmarkDetailsModal: showLandmarkDetailSheet,
             buildFixedTitle: _buildFixedTitle,
           );
           return landmarkChecklist.buildLandmarkChecklist(context, landmarksProvider, countryProvider);
@@ -677,7 +678,7 @@ class BadgeDetailScreen extends StatelessWidget {
         if (achievement.requiresRating) {
           final landmarkChecklist = LandmarkChecklist(
             achievement: achievement,
-            showLandmarkDetailsModal: _showLandmarkDetailsModal,
+            showLandmarkDetailsModal: showLandmarkDetailSheet,
             buildFixedTitle: _buildFixedTitle,
           );
           return landmarkChecklist.buildRatedLandmarkChecklist(context, landmarksProvider, countryProvider);
@@ -685,7 +686,7 @@ class BadgeDetailScreen extends StatelessWidget {
         if (achievement.requiresCulturalLandmark) {
           final landmarkChecklist = LandmarkChecklist(
             achievement: achievement,
-            showLandmarkDetailsModal: _showLandmarkDetailsModal,
+            showLandmarkDetailsModal: showLandmarkDetailSheet,
             buildFixedTitle: _buildFixedTitle,
           );
           return landmarkChecklist.buildAttributeLandmarkChecklist(context, landmarksProvider, countryProvider, true);
@@ -693,7 +694,7 @@ class BadgeDetailScreen extends StatelessWidget {
         if (achievement.requiresNaturalLandmark) {
           final landmarkChecklist = LandmarkChecklist(
             achievement: achievement,
-            showLandmarkDetailsModal: _showLandmarkDetailsModal,
+            showLandmarkDetailsModal: showLandmarkDetailSheet,
             buildFixedTitle: _buildFixedTitle,
           );
           return landmarkChecklist.buildAttributeLandmarkChecklist(context, landmarksProvider, countryProvider, false);
@@ -701,7 +702,7 @@ class BadgeDetailScreen extends StatelessWidget {
         if (achievement.targetCount != null) {
           final landmarkChecklist = LandmarkChecklist(
             achievement: achievement,
-            showLandmarkDetailsModal: _showLandmarkDetailsModal,
+            showLandmarkDetailsModal: showLandmarkDetailSheet,
             buildFixedTitle: _buildFixedTitle,
           );
           return landmarkChecklist.buildCategoryLandmarkChecklist(context, landmarksProvider, countryProvider);
@@ -1084,157 +1085,6 @@ class BadgeDetailScreen extends StatelessWidget {
     );
   }
 
-  void _showLandmarkDetailsModal(BuildContext context, Landmark landmark, Color fallbackThemeColor) {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      builder: (BuildContext sheetContext) {
-        final provider = sheetContext.watch<LandmarksProvider>();
-        final countryProvider = sheetContext.read<CountryProvider>();
-
-        final freshLandmark = provider.allLandmarks.firstWhere((l) => l.name == landmark.name);
-        final isVisited = provider.visitedLandmarks.contains(freshLandmark.name);
-        final isWishlisted = provider.wishlistedLandmarks.contains(freshLandmark.name);
-        final countryNames = provider.getCountryNames(freshLandmark.countriesIsoA3);
-
-        final visitedSubCount = provider.getVisitedSubLocationCount(freshLandmark.name);
-        final totalSubCount = freshLandmark.locations?.length ?? 0;
-
-        String locationDisplay = countryNames;
-        if (freshLandmark.city != 'Unknown' && freshLandmark.city != 'Unknown City') {
-          locationDisplay = '$countryNames, ${freshLandmark.city}';
-        }
-
-        Color? landmarkThemeColor;
-        if (freshLandmark.countriesIsoA3.length == 1) {
-          try {
-            final country = countryProvider.allCountries.firstWhere(
-                  (c) => c.isoA3 == freshLandmark.countriesIsoA3.first,
-            );
-            landmarkThemeColor = country.themeColor;
-          } catch (e) {
-            landmarkThemeColor = null;
-          }
-        }
-
-        final Color themeColor = landmarkThemeColor ?? fallbackThemeColor;
-
-        final headerTextColor = ThemeData.estimateBrightnessForColor(themeColor) == Brightness.dark
-            ? Colors.white
-            : Colors.black;
-
-        return FractionallySizedBox(
-          heightFactor: 0.85,
-          child: Column(
-            children: [
-              Container(
-                color: themeColor,
-                padding: const EdgeInsets.only(top: 16, left: 16, right: 8, bottom: 12),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        TextButton(
-                            onPressed: () => Navigator.pop(sheetContext),
-                            child: Text(tr('Cancel'), style: TextStyle(color: headerTextColor, fontWeight: FontWeight.w600))),
-                        MyMatchBadge.landmark(landmark: freshLandmark, onDark: headerTextColor == Colors.white),
-                        ElevatedButton(
-                            onPressed: () => Navigator.pop(sheetContext),
-                            child: Text(tr('Done'), style: TextStyle(fontWeight: FontWeight.w600, color: themeColor)),
-                            style: ElevatedButton.styleFrom(backgroundColor: headerTextColor)),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    Row(
-                      children: [
-                        Expanded(
-                            child: Text(freshLandmark.name,
-                                style: Theme.of(sheetContext).textTheme.titleLarge?.copyWith(
-                                    fontWeight: FontWeight.bold, fontSize: 26, color: headerTextColor))),
-                        if (isVisited || visitedSubCount > 0) Icon(Icons.check_circle, color: headerTextColor, size: 24),
-                      ],
-                    ),
-                    
-                    const SizedBox(height: 6),
-                    Row(
-                      children: [
-                        Icon(Icons.location_on, size: 14, color: headerTextColor.withOpacity(0.8)),
-                        const SizedBox(width: 4),
-                        Expanded(child: Text(tr(locationDisplay), style: Theme.of(sheetContext).textTheme.titleSmall?.copyWith(color: headerTextColor.withOpacity(0.8), fontWeight: FontWeight.normal))),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-              Expanded(
-                child: SingleChildScrollView(
-                  child: Padding(
-                    padding: const EdgeInsets.all(16.0),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Flexible(child: Row(mainAxisSize: MainAxisSize.min, children: [ Flexible(child: Text(tr('Wishlist:'), maxLines: 1, overflow: TextOverflow.ellipsis)), IconButton(visualDensity: VisualDensity.compact, icon: Icon(isWishlisted ? Icons.favorite : Icons.favorite_border, color: isWishlisted ? Colors.red : Colors.grey), onPressed: () => provider.toggleWishlistStatus(freshLandmark.name))])),
-                            Flexible(child: Row(mainAxisSize: MainAxisSize.min, children: [ Flexible(child: Text(tr('My Rating:'), maxLines: 1, overflow: TextOverflow.ellipsis)), const SizedBox(width: 8), RatingBar.builder(initialRating: freshLandmark.rating ?? 0.0, minRating: 0, direction: Axis.horizontal, allowHalfRating: true, itemCount: 5, itemSize: 28.0, itemBuilder: (context, _) => const Icon(Icons.star, color: Colors.amber), onRatingUpdate: (rating) => provider.updateLandmarkRating(freshLandmark.name, rating))])),
-                          ],
-                        ),
-                        const Divider(height: 20),
-                        if (totalSubCount > 1) ...[
-                          Text(tr("Components / Locations"),
-                              style: Theme.of(sheetContext).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
-                          const SizedBox(height: 4),
-                          Container(
-                            decoration: BoxDecoration(
-                              border: Border.all(color: Colors.grey.shade300),
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: Column(
-                              children: freshLandmark.locations!.map((loc) {
-                                final isLocVisited = provider.isSubLocationVisited(freshLandmark.name, loc.name);
-                                return CheckboxListTile(
-                                  title: Text(loc.name, style: const TextStyle(fontSize: 14)),
-                                  value: isLocVisited,
-                                  activeColor: themeColor,
-                                  dense: true,
-                                  controlAffinity: ListTileControlAffinity.leading,
-                                  onChanged: (val) {
-                                    provider.toggleSubLocation(freshLandmark.name, loc.name);
-                                  },
-                                );
-                              }).toList(),
-                            ),
-                          ),
-                          const Divider(height: 24),
-                        ],
-                        Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [Flexible(child: Text(tr('History (${freshLandmark.visitDates.length} entries)'), maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(sheetContext).textTheme.titleSmall)), OutlinedButton.icon(icon: const Icon(Icons.add), label:  Text(tr('Add Visit')), onPressed: () => provider.addVisitDate(freshLandmark.name))]),
-                        const SizedBox(height: 8),
-                        if (freshLandmark.visitDates.isNotEmpty) ...freshLandmark.visitDates.asMap().entries.map((entry) => _LandmarkVisitEditorCard(
-                          key: ValueKey('${freshLandmark.name}_${entry.key}'),
-                          landmarkName: freshLandmark.name,
-                          visitDate: entry.value,
-                          index: entry.key,
-                          onDelete: () => provider.removeVisitDate(freshLandmark.name, entry.key),
-                          availableLocations: freshLandmark.locations,
-                        )) else  Center(child: Text(tr('No visits recorded.'))),
-                        const Divider(height: 24),
-                        LandmarkInfoCard(overview: freshLandmark.overview, historySignificance: freshLandmark.history_significance, highlights: freshLandmark.highlights, themeColor: themeColor),
-                        const SizedBox(height: 40),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        );
-      },
-    ).then((_) {});
-  }
-
   void _showCityDetailSheet(BuildContext context, String cityName, String countryCode) {
     showModalBottomSheet(
       context: context,
@@ -1319,7 +1169,7 @@ class BadgeDetailScreen extends StatelessWidget {
                   ),
                   Expanded(
                     child: SingleChildScrollView(
-                      padding: const EdgeInsets.all(24.0),
+                      padding: EdgeInsets.fromLTRB(24, 24, 24, 24 + MediaQuery.paddingOf(context).bottom),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
@@ -1507,7 +1357,7 @@ class BadgeDetailScreen extends StatelessWidget {
                     // --- 본문 내용 ---
                     Expanded(
                       child: SingleChildScrollView(
-                        padding: const EdgeInsets.all(20),
+                        padding: EdgeInsets.fromLTRB(20, 20, 20, 20 + MediaQuery.paddingOf(context).bottom),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
@@ -2227,7 +2077,7 @@ void showAirportDetailsModal(BuildContext context, Airport airport, AirportProvi
             ),
             Expanded(
               child: SingleChildScrollView(
-                padding: const EdgeInsets.all(20),
+                padding: EdgeInsets.fromLTRB(20, 20, 20, 20 + MediaQuery.paddingOf(context).bottom),
                 child: Consumer<AirportProvider>(
                   builder: (context, provider, _) {
                     final rating = provider.getRating(airport.iataCode);

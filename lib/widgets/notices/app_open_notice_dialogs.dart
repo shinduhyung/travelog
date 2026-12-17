@@ -2,6 +2,9 @@ import 'package:collection/collection.dart';
 import 'package:country_flags/country_flags.dart';
 import 'package:flutter/material.dart';
 import 'package:jidoapp/l10n/app_localizations.dart';
+import 'package:jidoapp/models/city_model.dart';
+import 'package:jidoapp/models/unesco_model.dart';
+import 'package:jidoapp/widgets/unesco_temple_art.dart';
 import 'package:jidoapp/providers/country_provider.dart';
 import 'package:jidoapp/providers/landmarks_provider.dart';
 import 'package:jidoapp/services/app_open_notices.dart';
@@ -193,6 +196,315 @@ class NewLandmarksDialog extends StatelessWidget {
       title: tr('${names.length} new landmarks added'),
       body: Text(
         tr('Find new places in ${perCountry.length} countries and territories, and mark the ones you have visited.'),
+        textAlign: TextAlign.center,
+        style: _bodyStyle,
+      ),
+      action: tr('View list'),
+    );
+  }
+}
+
+/// The Top Landmarks list grew from 250 to 350 places.
+class TopLandmarksAddedDialog extends StatelessWidget {
+  const TopLandmarksAddedDialog({super.key, required this.added, required this.total});
+  final int added;
+  final int total;
+
+  static const _pictures = [
+    'assets/notices/top350_vatican_museums.jpg',
+    'assets/notices/top350_sensoji.jpg',
+    'assets/notices/top350_maasai_mara.jpg',
+  ];
+
+  Widget _card(String asset, double angle, double width) => Transform.rotate(
+    angle: angle,
+    child: Container(
+      width: width,
+      height: width * 4 / 7,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: Colors.white, width: 3),
+        boxShadow: const [BoxShadow(color: Color(0x40000000), blurRadius: 12, offset: Offset(0, 4))],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(7),
+        child: Image.asset(asset, fit: BoxFit.cover),
+      ),
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    Localizations.maybeLocaleOf(context);
+    return _NoticeFrame(
+      color: const Color(0xFFF97316),
+      header: DecoratedBox(
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [Color(0xFFFDBA74), Color(0xFFEC4899)],
+          ),
+        ),
+        child: LayoutBuilder(
+          builder: (context, box) {
+            final w = (box.maxWidth * 0.46).clamp(120.0, 180.0);
+            return Stack(
+              alignment: Alignment.center,
+              children: [
+                Transform.translate(offset: Offset(-w * 0.55, 6), child: _card(_pictures[1], -0.12, w * 0.9)),
+                Transform.translate(offset: Offset(w * 0.55, 6), child: _card(_pictures[2], 0.12, w * 0.9)),
+                _card(_pictures[0], 0, w),
+              ],
+            );
+          },
+        ),
+      ),
+      title: tr('$added places added to Top Landmarks'),
+      body: Text(
+        tr('Top Landmarks now has $total places. See the new ones and mark those you have visited.'),
+        textAlign: TextAlign.center,
+        style: _bodyStyle,
+      ),
+      action: tr('View list'),
+    );
+  }
+}
+
+/// Small famous towns (Hallstatt, Zermatt, ...) added to the city list.
+class NewCitiesDialog extends StatelessWidget {
+  const NewCitiesDialog({super.key, required this.cities});
+  final List<City> cities;
+
+  @override
+  Widget build(BuildContext context) {
+    Localizations.maybeLocaleOf(context);
+    final perCountry = <String, int>{};
+    for (final c in cities) {
+      perCountry[c.countryIsoA2] = (perCountry[c.countryIsoA2] ?? 0) + 1;
+    }
+    final flags = perCountry.entries
+        .sorted((a, b) => b.value.compareTo(a.value))
+        .map((e) => e.key)
+        .take(5)
+        .toList();
+    return _NoticeFrame(
+      color: const Color(0xFFF08A24),
+      header: DecoratedBox(
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [Color(0xFFFFC46B), Color(0xFFF08A24)],
+          ),
+        ),
+        child: Center(
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Row(
+              children: [
+                for (final (i, iso) in flags.indexed)
+                  Align(
+                    widthFactor: 0.82,
+                    child: Container(
+                      width: i == flags.length ~/ 2 ? 80 : 62,
+                      height: i == flags.length ~/ 2 ? 80 : 62,
+                      padding: const EdgeInsets.all(3),
+                      decoration: const BoxDecoration(
+                        color: Colors.white,
+                        shape: BoxShape.circle,
+                        boxShadow: [BoxShadow(color: Color(0x33000000), blurRadius: 10)],
+                      ),
+                      child: ClipOval(child: CountryFlag.fromCountryCode(iso)),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+      title: tr('${cities.length} new cities added'),
+      body: Text(
+        tr('Famous small towns like Hallstatt and Zermatt, across ${perCountry.length} countries. Mark the ones you have visited.'),
+        textAlign: TextAlign.center,
+        style: _bodyStyle,
+      ),
+      action: tr('View list'),
+    );
+  }
+}
+
+/// Three pictures fanned out like postcards on a gradient.
+class _FanHeader extends StatelessWidget {
+  const _FanHeader({required this.pictures, required this.colors});
+
+  /// Middle, left, right.
+  final List<Widget> pictures;
+  final List<Color> colors;
+
+  Widget _card(Widget picture, double angle, double width) => Transform.rotate(
+    angle: angle,
+    child: Container(
+      width: width,
+      height: width * 3 / 4,
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        boxShadow: const [
+          BoxShadow(color: Color(0x40000000), blurRadius: 12, offset: Offset(0, 4)),
+        ],
+      ),
+      child: ClipRRect(borderRadius: BorderRadius.circular(9), child: picture),
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) => DecoratedBox(
+    decoration: BoxDecoration(
+      gradient: LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: colors,
+      ),
+    ),
+    child: LayoutBuilder(
+      builder: (context, box) {
+        final w = (box.maxWidth * 0.42).clamp(110.0, 160.0);
+        return Stack(
+          alignment: Alignment.center,
+          children: [
+            Transform.translate(offset: Offset(-w * 0.62, 6), child: _card(pictures[1], -0.12, w * 0.85)),
+            Transform.translate(offset: Offset(w * 0.62, 6), child: _card(pictures[2], 0.12, w * 0.85)),
+            _card(pictures[0], 0, w),
+          ],
+        );
+      },
+    ),
+  );
+}
+
+Widget _asset(String name) => Image.asset(name, fit: BoxFit.cover);
+
+class TopPicksUpdatedDialog extends StatelessWidget {
+  const TopPicksUpdatedDialog({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    Localizations.maybeLocaleOf(context);
+    return _NoticeFrame(
+      color: const Color(0xFF7B4DFF),
+      header: _FanHeader(
+        colors: const [Color(0xFFA78BFA), Color(0xFF4F62A8)],
+        pictures: [
+          _asset('assets/explore_art/top_night_views.webp'),
+          _asset('assets/explore_art/top_alps.webp'),
+          _asset('assets/explore_art/top_mosques.webp'),
+        ],
+      ),
+      title: tr('Top Picks has a new look'),
+      body: Text(
+        tr('Newly designed rankings, plus new lists such as the Alps, the Greek Islands, cathedrals, mosques and night views.'),
+        textAlign: TextAlign.center,
+        style: _bodyStyle,
+      ),
+      action: tr('See Top Picks'),
+    );
+  }
+}
+
+class WorldMapsDialog extends StatelessWidget {
+  const WorldMapsDialog({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    Localizations.maybeLocaleOf(context);
+    return _NoticeFrame(
+      color: const Color(0xFF12A5A2),
+      header: _FanHeader(
+        colors: const [Color(0xFF67E8F9), Color(0xFF0E7490)],
+        pictures: [
+          _asset('assets/map_themes/thumb_globe.webp'),
+          _asset('assets/map_themes/thumb_glass.webp'),
+          _asset('assets/map_themes/thumb_ukiyoe.webp'),
+        ],
+      ),
+      title: tr('New world maps'),
+      body: Text(
+        tr('See your visited countries on a 3D globe, a woodblock print, a historic map and more.'),
+        textAlign: TextAlign.center,
+        style: _bodyStyle,
+      ),
+      action: tr('Show me'),
+    );
+  }
+}
+
+class FlightsUpdatedDialog extends StatelessWidget {
+  const FlightsUpdatedDialog({super.key});
+
+  Widget _tile(IconData icon, List<Color> colors) => DecoratedBox(
+    decoration: BoxDecoration(
+      gradient: LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: colors,
+      ),
+    ),
+    child: Icon(icon, color: Colors.white, size: 46),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    Localizations.maybeLocaleOf(context);
+    return _NoticeFrame(
+      color: const Color(0xFF5B2BC9),
+      header: _FanHeader(
+        colors: const [Color(0xFF8B5CF6), Color(0xFF24357A)],
+        pictures: [
+          _tile(Icons.public_rounded, const [Color(0xFF2575FC), Color(0xFF0B1033)]),
+          _tile(Icons.airplane_ticket_rounded, const [Color(0xFFFF9A62), Color(0xFFC2416B)]),
+          _tile(Icons.flight_takeoff_rounded, const [Color(0xFF34D399), Color(0xFF0E7490)]),
+        ],
+      ),
+      title: tr('Flights has been redesigned'),
+      body: Text(
+        tr('Choose a new look for your Flights tab, flight log and route map.'),
+        textAlign: TextAlign.center,
+        style: _bodyStyle,
+      ),
+      action: tr('Show me'),
+    );
+  }
+}
+
+class UnescoUpdatedDialog extends StatelessWidget {
+  const UnescoUpdatedDialog({super.key, required this.sites});
+  final List<UnescoSite> sites;
+
+  static const _famous = ['Taj Mahal', 'Petra', 'Venice and its Lagoon'];
+
+  @override
+  Widget build(BuildContext context) {
+    Localizations.maybeLocaleOf(context);
+    return _NoticeFrame(
+      color: const Color(0xFFE8710A),
+      header: _FanHeader(
+        colors: const [Color(0xFFFFCB72), Color(0xFFB9430F)],
+        pictures: [
+          for (final name in _famous)
+            switch (sites.firstWhereOrNull((s) => s.name == name)) {
+              final site? => UnescoArt(
+                site,
+                fallback: const ColoredBox(color: Color(0xFFF08A1D)),
+              ),
+              null => const ColoredBox(color: Color(0xFFF08A1D)),
+            },
+        ],
+      ),
+      title: tr('World Heritage updated'),
+      body: Text(
+        tr('All ${sites.length} UNESCO sites, now with new art and detailed descriptions.'),
         textAlign: TextAlign.center,
         style: _bodyStyle,
       ),

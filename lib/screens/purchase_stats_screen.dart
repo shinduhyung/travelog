@@ -1,15 +1,15 @@
 // lib/screens/purchase_stats_screen.dart
 
+import 'package:jidoapp/models/airport_model.dart';
 import 'package:flutter/material.dart';
 import 'package:jidoapp/l10n/app_localizations.dart';
 import 'package:provider/provider.dart';
 import 'package:jidoapp/providers/airline_provider.dart';
 import 'package:jidoapp/models/airline_model.dart';
-import 'package:fl_chart/fl_chart.dart';
 import 'package:intl/intl.dart';
-import 'dart:math' as math;
 import 'package:flutter_rating_bar/flutter_rating_bar.dart';
 import 'package:jidoapp/screens/add_flight_log_screen.dart';
+import 'package:jidoapp/widgets/flight_design/stats_kit.dart';
 
 class PurchaseStatsScreen extends StatefulWidget {
   const PurchaseStatsScreen({super.key});
@@ -20,10 +20,8 @@ class PurchaseStatsScreen extends StatefulWidget {
 
 class _PurchaseStatsScreenState extends State<PurchaseStatsScreen> {
   // --- 상태 변수 정의 ---
-  // 디자인 통일을 위해 Primary Color 정의 (기존 Amber 유지하되 가독성 위해 shade800 사용)
-  final Color _primaryColor = Colors.amber.shade800;
+  static const _primaryColor = StatsColors.purchase;
 
-  final List<String> _periods = ['Last 30 Days', 'Last 365 Days', 'Year', 'All Time', 'Custom'];
   String _selectedPeriod = 'All Time';
   int _selectedYear = DateTime.now().year;
   DateTime? _customStartDate;
@@ -41,7 +39,6 @@ class _PurchaseStatsScreenState extends State<PurchaseStatsScreen> {
   bool _lineChartIncludeVat = true;
 
   // 데이터 처리 결과 저장
-  int? _touchedIndex = -1;
   Map<String, int> _purchaseCounts = {};
   int _totalItemsInPeriod = 0;
   double _totalCashSpent = 0.0;
@@ -50,12 +47,12 @@ class _PurchaseStatsScreenState extends State<PurchaseStatsScreen> {
 
   List<FlightLog> _filteredLogsForView = [];
   List<Map<String, dynamic>> _rankedAirlines = [];
-  List<LineChartBarData> _lineChartData = [];
-  double _lineChartMaxY = 10.0;
+  List<double> _trendValues = [];
+  int _trendStartYear = DateTime.now().year - 9;
 
-  final Map<String, Map<String, dynamic>> _purchaseTypeInfo = {
-    'Cash': {'color': Colors.amber.shade700, 'name': 'Cash', 'abbr': 'Cash'},
-    'Mileage': {'color': Colors.tealAccent.shade400, 'name': 'Mileage', 'abbr': 'Mileage'},
+  static const Map<String, Color> _typeColors = {
+    'Cash': StatsColors.purchase,
+    'Mileage': StatsColors.frequency,
   };
 
   @override
@@ -66,7 +63,10 @@ class _PurchaseStatsScreenState extends State<PurchaseStatsScreen> {
 
   // --- 데이터 처리 로직 (기존 로직 유지) ---
   void _prepareData() {
-    final airlineProvider = Provider.of<AirlineProvider>(context, listen: false);
+    final airlineProvider = Provider.of<AirlineProvider>(
+      context,
+      listen: false,
+    );
     final allLogs = airlineProvider.allFlightLogs;
 
     DateTime? startDate;
@@ -104,7 +104,9 @@ class _PurchaseStatsScreenState extends State<PurchaseStatsScreen> {
       if (dateToFilter != 'Unknown' && dateToFilter.isNotEmpty) {
         try {
           logDate = DateTime.parse(dateToFilter);
-        } catch (e) { logDate = null; }
+        } catch (e) {
+          logDate = null;
+        }
       }
 
       if (logDate == null) return false;
@@ -123,14 +125,20 @@ class _PurchaseStatsScreenState extends State<PurchaseStatsScreen> {
         if (log.itineraryId != null) {
           if (processedItineraryIds.contains(log.itineraryId!)) continue;
           processedItineraryIds.add(log.itineraryId!);
-          purchaseCounts[log.isMileageTicket ? 'Mileage' : 'Cash'] = (purchaseCounts[log.isMileageTicket ? 'Mileage' : 'Cash'] ?? 0) + 1;
+          purchaseCounts[log.isMileageTicket ? 'Mileage' : 'Cash'] =
+              (purchaseCounts[log.isMileageTicket ? 'Mileage' : 'Cash'] ?? 0) +
+              1;
         } else {
-          purchaseCounts[log.isMileageTicket ? 'Mileage' : 'Cash'] = (purchaseCounts[log.isMileageTicket ? 'Mileage' : 'Cash'] ?? 0) + log.times;
+          purchaseCounts[log.isMileageTicket ? 'Mileage' : 'Cash'] =
+              (purchaseCounts[log.isMileageTicket ? 'Mileage' : 'Cash'] ?? 0) +
+              log.times;
         }
       }
     } else {
       for (var log in logsInPeriod) {
-        purchaseCounts[log.isMileageTicket ? 'Mileage' : 'Cash'] = (purchaseCounts[log.isMileageTicket ? 'Mileage' : 'Cash'] ?? 0) + log.times;
+        purchaseCounts[log.isMileageTicket ? 'Mileage' : 'Cash'] =
+            (purchaseCounts[log.isMileageTicket ? 'Mileage' : 'Cash'] ?? 0) +
+            log.times;
       }
     }
 
@@ -172,20 +180,22 @@ class _PurchaseStatsScreenState extends State<PurchaseStatsScreen> {
 
     final logsForView = logsInPeriod.where((log) {
       final isMileage = log.isMileageTicket;
-      if (_selectedPurchaseType == 'Mileage' ? !isMileage : isMileage) return false;
+      if (_selectedPurchaseType == 'Mileage' ? !isMileage : isMileage) {
+        return false;
+      }
       if (log.airlineName == 'Unknown' || log.airlineName == null) return false;
 
       double price = log.ticketPrice ?? 0.0;
       if (log.upgradePrice != null) {
         if (_selectedPurchaseType == 'Cash' && !log.isUpgradedWithMiles) {
           price += log.upgradePrice!;
-        } else if (_selectedPurchaseType == 'Mileage' && log.isUpgradedWithMiles) {
+        } else if (_selectedPurchaseType == 'Mileage' &&
+            log.isUpgradedWithMiles) {
           price += log.upgradePrice!;
         }
       }
       return price > 0;
     }).toList();
-
 
     final Map<String, Map<String, dynamic>> airlineStats = {};
     processedItineraryIds.clear();
@@ -198,8 +208,8 @@ class _PurchaseStatsScreenState extends State<PurchaseStatsScreen> {
 
       bool isStandalone = log.itineraryId == null;
       bool isFirstInItinerary = false;
-      if(!isStandalone){
-        if(!processedItineraryIds.contains(log.itineraryId!)){
+      if (!isStandalone) {
+        if (!processedItineraryIds.contains(log.itineraryId!)) {
           processedItineraryIds.add(log.itineraryId!);
           isFirstInItinerary = true;
         }
@@ -212,11 +222,17 @@ class _PurchaseStatsScreenState extends State<PurchaseStatsScreen> {
         if (_groupByItinerary) {
           flightCountInPurchase = isStandalone ? log.times : 1;
         } else {
-          final itineraryLogs = isStandalone ? [log] : allLogs.where((l) => l.itineraryId == log.itineraryId).toList();
-          flightCountInPurchase = itineraryLogs.fold(0, (sum, l) => sum + l.times);
+          final itineraryLogs = isStandalone
+              ? [log]
+              : allLogs.where((l) => l.itineraryId == log.itineraryId).toList();
+          flightCountInPurchase = itineraryLogs.fold(
+            0,
+            (sum, l) => sum + l.times,
+          );
         }
 
-        if (_selectedPurchaseType == 'Mileage' && _mileageRankingAttribution == 'Purchasing') {
+        if (_selectedPurchaseType == 'Mileage' &&
+            _mileageRankingAttribution == 'Purchasing') {
           airlineToAttribute = log.mileageAirline ?? log.airlineName;
         } else {
           airlineToAttribute = log.airlineName;
@@ -227,7 +243,10 @@ class _PurchaseStatsScreenState extends State<PurchaseStatsScreen> {
           if (log.isUpgradedWithMiles) {
             purchaseVat += log.upgradeVat ?? 0.0;
             if (_mileageRankingAttribution == 'Purchasing') {
-              airlineToAttribute = log.upgradeMileageAirline ?? log.mileageAirline ?? log.airlineName;
+              airlineToAttribute =
+                  log.upgradeMileageAirline ??
+                  log.mileageAirline ??
+                  log.airlineName;
             }
           }
         }
@@ -237,10 +256,15 @@ class _PurchaseStatsScreenState extends State<PurchaseStatsScreen> {
 
       if (airlineToAttribute != null && airlineToAttribute != 'Unknown') {
         if (!airlineStats.containsKey(airlineToAttribute)) {
-          airlineStats[airlineToAttribute] = {'totalAmount': 0.0, 'flightCount': 0, 'totalVat': 0.0};
+          airlineStats[airlineToAttribute] = {
+            'totalAmount': 0.0,
+            'flightCount': 0,
+            'totalVat': 0.0,
+          };
         }
         airlineStats[airlineToAttribute]!['totalAmount'] += purchasePrice;
-        airlineStats[airlineToAttribute]!['flightCount'] += flightCountInPurchase;
+        airlineStats[airlineToAttribute]!['flightCount'] +=
+            flightCountInPurchase;
         if (log.isMileageTicket || log.isUpgradedWithMiles) {
           airlineStats[airlineToAttribute]!['totalVat'] += purchaseVat;
         }
@@ -248,18 +272,33 @@ class _PurchaseStatsScreenState extends State<PurchaseStatsScreen> {
     }
 
     List<Map<String, dynamic>> ranked = airlineStats.entries.map((e) {
-      return {'name': e.key, 'totalAmount': e.value['totalAmount'], 'flightCount': e.value['flightCount'], 'totalVat': e.value['totalVat']};
+      return {
+        'name': e.key,
+        'totalAmount': e.value['totalAmount'],
+        'flightCount': e.value['flightCount'],
+        'totalVat': e.value['totalVat'],
+      };
     }).toList();
 
     ranked.removeWhere((item) => (item['totalAmount'] as double) <= 0);
 
     if (_selectedPurchaseType == 'Cash') {
-      ranked.sort((a, b) => (b['totalAmount'] as double).compareTo(a['totalAmount'] as double));
+      ranked.sort(
+        (a, b) =>
+            (b['totalAmount'] as double).compareTo(a['totalAmount'] as double),
+      );
     } else {
       if (_mileageRankingMode == 'Amount') {
-        ranked.sort((a, b) => (b['totalAmount'] as double).compareTo(a['totalAmount'] as double));
+        ranked.sort(
+          (a, b) => (b['totalAmount'] as double).compareTo(
+            a['totalAmount'] as double,
+          ),
+        );
       } else {
-        ranked.sort((a, b) => (b['flightCount'] as int).compareTo(a['flightCount'] as int));
+        ranked.sort(
+          (a, b) =>
+              (b['flightCount'] as int).compareTo(a['flightCount'] as int),
+        );
       }
     }
 
@@ -282,9 +321,15 @@ class _PurchaseStatsScreenState extends State<PurchaseStatsScreen> {
     final int currentYear = DateTime.now().year;
     final int startYear = currentYear - 9;
 
-    final Map<int, double> yearlyCash = { for (var i = startYear; i <= currentYear; i++) i: 0.0 };
-    final Map<int, double> yearlyMileage = { for (var i = startYear; i <= currentYear; i++) i: 0.0 };
-    final Map<int, double> yearlyVat = { for (var i = startYear; i <= currentYear; i++) i: 0.0 };
+    final Map<int, double> yearlyCash = {
+      for (var i = startYear; i <= currentYear; i++) i: 0.0,
+    };
+    final Map<int, double> yearlyMileage = {
+      for (var i = startYear; i <= currentYear; i++) i: 0.0,
+    };
+    final Map<int, double> yearlyVat = {
+      for (var i = startYear; i <= currentYear; i++) i: 0.0,
+    };
     final Set<String> processedItineraryIds = {};
 
     for (var log in allLogs) {
@@ -307,15 +352,18 @@ class _PurchaseStatsScreenState extends State<PurchaseStatsScreen> {
 
       if (isStandalone || isFirstInItinerary) {
         if (log.isMileageTicket) {
-          yearlyMileage[year] = (yearlyMileage[year] ?? 0.0) + (log.ticketPrice ?? 0.0);
+          yearlyMileage[year] =
+              (yearlyMileage[year] ?? 0.0) + (log.ticketPrice ?? 0.0);
           yearlyVat[year] = (yearlyVat[year] ?? 0.0) + (log.vat ?? 0.0);
         } else {
-          yearlyCash[year] = (yearlyCash[year] ?? 0.0) + (log.ticketPrice ?? 0.0);
+          yearlyCash[year] =
+              (yearlyCash[year] ?? 0.0) + (log.ticketPrice ?? 0.0);
         }
       }
       if (log.upgradePrice != null) {
         if (log.isUpgradedWithMiles) {
-          yearlyMileage[year] = (yearlyMileage[year] ?? 0.0) + log.upgradePrice!;
+          yearlyMileage[year] =
+              (yearlyMileage[year] ?? 0.0) + log.upgradePrice!;
           yearlyVat[year] = (yearlyVat[year] ?? 0.0) + (log.upgradeVat ?? 0.0);
         } else {
           yearlyCash[year] = (yearlyCash[year] ?? 0.0) + log.upgradePrice!;
@@ -323,281 +371,102 @@ class _PurchaseStatsScreenState extends State<PurchaseStatsScreen> {
       }
     }
 
-    final List<FlSpot> spots = [];
-    double maxAmount = 0.0;
-
-    for (int year = startYear; year <= currentYear; year++) {
-      double currentYearAmount = 0.0;
-      if (_lineChartType == 'Cash') {
-        currentYearAmount = yearlyCash[year]!;
-        if (_lineChartIncludeVat) {
-          currentYearAmount += yearlyVat[year]!;
-        }
-      } else { // Mileage
-        currentYearAmount = yearlyMileage[year]!;
-      }
-      spots.add(FlSpot(year.toDouble(), currentYearAmount));
-      if (currentYearAmount > maxAmount) {
-        maxAmount = currentYearAmount;
-      }
-    }
-
-    final chartColor = _lineChartType == 'Cash'
-        ? _purchaseTypeInfo['Cash']!['color']
-        : _purchaseTypeInfo['Mileage']!['color'];
-
-    _lineChartData = [
-      LineChartBarData(
-        spots: spots,
-        isCurved: true,
-        preventCurveOverShooting: true,
-        preventCurveOvershootingThreshold: 0.0,
-        color: chartColor,
-        barWidth: 3,
-        isStrokeCapRound: true,
-        dotData: FlDotData(
-          show: true,
-          getDotPainter: (spot, percent, barData, index) {
-            return FlDotCirclePainter(
-              radius: 4,
-              color: chartColor,
-              strokeWidth: 0,
-            );
-          },
-        ),
-        belowBarData: BarAreaData(show: false),
-      )
+    _trendStartYear = startYear;
+    _trendValues = [
+      for (int year = startYear; year <= currentYear; year++)
+        if (_lineChartType == 'Cash')
+          yearlyCash[year]! + (_lineChartIncludeVat ? yearlyVat[year]! : 0.0)
+        else
+          yearlyMileage[year]!,
     ];
-    _lineChartMaxY = maxAmount == 0 ? 1000 : (maxAmount * 1.25);
   }
 
   @override
   Widget build(BuildContext context) {
     Localizations.maybeLocaleOf(context);
-    // 배경색 통일: Colors.grey[50]
-    return Scaffold(
-      backgroundColor: Colors.grey[50],
-      // [수정] AppBar 제거
-      body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(20.0), // 패딩 통일
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _buildPeriodSelector(),
-              _buildGroupByItinerarySwitch(),
-              const SizedBox(height: 20),
-              _buildPieChartSection(),
-              const SizedBox(height: 24),
-              _buildViewSelector(),
-              const SizedBox(height: 20),
-              _buildPurchaseTypeDropdown(),
-              const SizedBox(height: 24),
-              _showRanking ? _buildRankingList() : _buildFlightLogList(),
-              const SizedBox(height: 32),
-              _buildLineChartSection(),
-              const SizedBox(height: 80),
-            ],
-          ),
+    return StatsScaffold(
+      title: tr('Purchase'),
+      children: [
+        ..._buildPeriodSelector(),
+        _buildTrendCard(),
+        _buildTotalsCards(),
+        StatsSwitch(
+          title: tr('Group by Itinerary'),
+          subtitle: tr('Through-ticket as one purchase'),
+          value: _groupByItinerary,
+          onChanged: (value) {
+            setState(() {
+              _groupByItinerary = value;
+              _prepareData();
+            });
+          },
         ),
-      ),
+        _buildVatSwitch(),
+        _buildShareCard(),
+        const SizedBox(height: 16),
+        StatsTabs(
+          labels: [tr('Flight Logs'), tr('Ranking')],
+          selected: _showRanking ? 1 : 0,
+          onChanged: (i) => setState(() => _showRanking = i == 1),
+        ),
+        ..._buildFilters(),
+        if (_showRanking) _buildRankingList() else ..._buildFlightLogList(),
+      ],
     );
   }
 
-  Widget _buildPeriodSelector() {
-    final inputDecoration = InputDecoration(
-      contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-      border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(16),
-        borderSide: BorderSide(color: _primaryColor.withOpacity(0.5), width: 1.5),
-      ),
-      enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(16),
-        borderSide: BorderSide(color: _primaryColor.withOpacity(0.5), width: 1.5),
-      ),
-      focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(16),
-        borderSide: BorderSide(color: _primaryColor, width: 2.0),
-      ),
-      filled: true,
-      fillColor: Colors.white,
-      suffixIcon: Icon(Icons.arrow_drop_down, color: _primaryColor),
-    );
+  void _selectPeriod(String period) {
+    if (period == 'Custom') {
+      _showCustomDateRangePicker();
+    } else {
+      setState(() => _selectedPeriod = period);
+      _prepareData();
+    }
+  }
 
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: _primaryColor.withOpacity(0.2),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
+  Widget _buildPeriodTabs(List<String> periods) {
+    return StatsTabs(
+      labels: [for (final period in periods) tr(period)],
+      selected: periods.indexOf(_selectedPeriod),
+      onChanged: (i) => _selectPeriod(periods[i]),
+    );
+  }
+
+  List<Widget> _buildPeriodSelector() {
+    return [
+      _buildPeriodTabs(const ['All Time', 'Last 365 Days', 'Last 30 Days']),
+      const SizedBox(height: 6),
+      _buildPeriodTabs(const ['Year', 'Custom']),
+      if (_selectedPeriod == 'Year') _buildYearStepper(),
+      if (_selectedPeriod == 'Custom' &&
+          _customStartDate != null &&
+          _customEndDate != null)
+        StatsDashedButton(
+          label: tr(
+            '${DateFormat('yyyy-MM-dd').format(_customStartDate!)} ~ ${DateFormat('yyyy-MM-dd').format(_customEndDate!)}',
           ),
-        ],
-      ),
-      child: Column(
-        children: [
-          if (_selectedPeriod == 'Year')
-            _buildYearSelectorTile()
-          else
-            DropdownButtonFormField<String>(
-              value: _selectedPeriod,
-              decoration: inputDecoration.copyWith(suffixIcon: Icon(Icons.arrow_drop_down, color: _primaryColor)),
-              isExpanded: true,
-              style: TextStyle(
-                color: _primaryColor,
-                fontWeight: FontWeight.w600,
-                fontSize: 16,
-                fontFamily: Theme.of(context).textTheme.bodyLarge?.fontFamily,
-              ),
-              items: _periods.map((String value) {
-                return DropdownMenuItem<String>(
-                  value: value,
-                  child: Text(
-                    tr(value),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontWeight: FontWeight.w600,
-                      color: _primaryColor,
-                    ),
-                  ),
-                );
-              }).toList(),
-              onChanged: (String? newValue) {
-                if (newValue == 'Custom') {
-                  _showCustomDateRangePicker();
-                } else if (newValue != null) {
-                  setState(() => _selectedPeriod = newValue);
-                  _prepareData();
-                }
-              },
-            ),
-
-          if (_selectedPeriod == 'Custom' && _customStartDate != null && _customEndDate != null)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
-              child: Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: Colors.grey[50],
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(Icons.calendar_today, size: 16, color: Colors.grey[600]),
-                    const SizedBox(width: 8),
-                    Text(
-                      tr('${DateFormat('yyyy-MM-dd').format(_customStartDate!)} ~ ${DateFormat('yyyy-MM-dd').format(_customEndDate!)}'),
-                      style: TextStyle(
-                        color: Colors.grey[700],
-                        fontWeight: FontWeight.w500,
-                        fontSize: 13,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-        ],
-      ),
-    );
+          color: _primaryColor,
+          onTap: _showCustomDateRangePicker,
+        ),
+    ];
   }
 
-  Widget _buildYearSelectorTile() {
-    return Container(
-      padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: _primaryColor.withOpacity(0.5), width: 1.5),
-      ),
+  Widget _buildYearStepper() {
+    Widget arrow(IconData icon, int delta) => IconButton(
+      icon: Icon(icon, color: StatsColors.ink),
+      onPressed: () => setState(() {
+        _selectedYear += delta;
+        _prepareData();
+      }),
+    );
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
       child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Container(
-            padding: const EdgeInsets.only(right: 8),
-            decoration: BoxDecoration(
-              border: Border(right: BorderSide(color: Colors.grey.shade300)),
-            ),
-            child: DropdownButtonHideUnderline(
-              child: DropdownButton<String>(
-                value: _selectedPeriod,
-                icon: Icon(Icons.arrow_drop_down, color: _primaryColor),
-                items: _periods.map((String value) {
-                  return DropdownMenuItem<String>(
-                    value: value,
-                    child: Text(
-                      tr(value),
-                      style: TextStyle(
-                        fontWeight: FontWeight.w600,
-                        color: _primaryColor,
-                      ),
-                    ),
-                  );
-                }).toList(),
-                onChanged: (String? newValue) {
-                  if (newValue == 'Custom') {
-                    _showCustomDateRangePicker();
-                  } else if (newValue != null) {
-                    setState(() => _selectedPeriod = newValue);
-                    _prepareData();
-                  }
-                },
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
-                  color: _primaryColor,
-                  fontFamily: Theme.of(context).textTheme.bodyLarge?.fontFamily,
-                ),
-              ),
-            ),
-          ),
-          Expanded(
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                IconButton(
-                  icon: Icon(Icons.chevron_left, color: _primaryColor),
-                  visualDensity: VisualDensity.compact,
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(),
-                  onPressed: () => setState(() {
-                    _selectedYear--;
-                    _prepareData();
-                  }),
-                ),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                  margin: const EdgeInsets.symmetric(horizontal: 4),
-                  decoration: BoxDecoration(
-                    color: _primaryColor.withOpacity(0.1),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Text(
-                    tr('$_selectedYear'),
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                      color: _primaryColor,
-                    ),
-                  ),
-                ),
-                IconButton(
-                  icon: Icon(Icons.chevron_right, color: _primaryColor),
-                  visualDensity: VisualDensity.compact,
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(),
-                  onPressed: () => setState(() {
-                    _selectedYear++;
-                    _prepareData();
-                  }),
-                ),
-              ],
-            ),
-          ),
+          arrow(Icons.chevron_left, -1),
+          Flexible(child: StatsPill(label: tr('$_selectedYear'))),
+          arrow(Icons.chevron_right, 1),
         ],
       ),
     );
@@ -608,11 +477,16 @@ class _PurchaseStatsScreenState extends State<PurchaseStatsScreen> {
       context: context,
       firstDate: DateTime(2000),
       lastDate: DateTime.now(),
-      initialDateRange: _customStartDate != null && _customEndDate != null ? DateTimeRange(start: _customStartDate!, end: _customEndDate!) : null,
+      initialDateRange: _customStartDate != null && _customEndDate != null
+          ? DateTimeRange(start: _customStartDate!, end: _customEndDate!)
+          : null,
       builder: (context, child) {
         return Theme(
           data: Theme.of(context).copyWith(
-            colorScheme: ColorScheme.light(primary: _primaryColor, onPrimary: Colors.white),
+            colorScheme: ColorScheme.light(
+              primary: _primaryColor,
+              onPrimary: Colors.white,
+            ),
           ),
           child: child!,
         );
@@ -628,71 +502,88 @@ class _PurchaseStatsScreenState extends State<PurchaseStatsScreen> {
     }
   }
 
-  Widget _buildGroupByItinerarySwitch() {
-    return Container(
-      margin: const EdgeInsets.only(top: 16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.04),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: SwitchListTile(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title:  Text(
-          tr('Group by Itinerary'),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(fontWeight: FontWeight.w600),
-        ),
-        subtitle: Text(
-          tr('Through-ticket as one purchase'),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: Theme.of(context).textTheme.bodySmall?.copyWith(
-            color: Colors.grey[600],
-            fontSize: 12,
-          ),
-        ),
-        value: _groupByItinerary,
-        activeColor: _primaryColor,
-        onChanged: (value) {
+  Widget _buildTrendCard() {
+    final isCash = _lineChartType == 'Cash';
+    String format(double value) => isCash
+        ? NumberFormat.currency(symbol: '\$', decimalDigits: 0).format(value)
+        : NumberFormat('#,##0').format(value);
+    final years = [
+      for (var i = 0; i < _trendValues.length; i++) '${_trendStartYear + i}',
+    ];
+    const types = ['Cash', 'Mileage'];
+
+    return StatsTrendCard(
+      label: tr('Yearly Trend (10 Years)'),
+      value: format(_trendValues.fold(0.0, (a, b) => a + b)),
+      unit: isCash ? '' : 'mi',
+      color: _typeColors[_lineChartType]!,
+      values: _trendValues,
+      bottomLabels: [for (final year in years) tr(year.substring(2))],
+      tooltipOf: (i) =>
+          '${years[i]}  ${format(_trendValues[i])}${isCash ? '' : ' mi'}',
+      trailing: StatsTabs(
+        compact: true,
+        labels: [for (final type in types) tr(type)],
+        selected: types.indexOf(_lineChartType),
+        onChanged: (i) {
           setState(() {
-            _groupByItinerary = value;
-            _prepareData();
+            _lineChartType = types[i];
+            _prepareLineChartData(
+              context.read<AirlineProvider>().allFlightLogs,
+            );
           });
         },
       ),
     );
   }
 
-  Widget _buildTotalsDisplay() {
+  /// VAT only applies to the cash trend, so it is greyed out for mileage.
+  Widget _buildVatSwitch() {
+    final isCash = _lineChartType == 'Cash';
+    return IgnorePointer(
+      ignoring: !isCash,
+      child: Opacity(
+        opacity: isCash ? 1 : 0.45,
+        child: StatsSwitch(
+          title: tr('Include VAT'),
+          subtitle: tr('Yearly Trend (10 Years)'),
+          value: _lineChartIncludeVat,
+          onChanged: (value) {
+            if (_lineChartType != 'Cash') return;
+            setState(() {
+              _lineChartIncludeVat = value;
+              _prepareLineChartData(
+                context.read<AirlineProvider>().allFlightLogs,
+              );
+            });
+          },
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTotalsCards() {
     final cashFormatter = NumberFormat.currency(symbol: '\$', decimalDigits: 0);
     final numberFormatter = NumberFormat('#,##0');
 
     return IntrinsicHeight(
       child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Expanded(
-            child: _buildTotalItem(
-              'Total Spent',
-              cashFormatter.format(_totalCashSpent),
-              _purchaseTypeInfo['Cash']!['color'],
+            child: _buildTotalCard(
+              tr('Total Spent'),
+              tr(cashFormatter.format(_totalCashSpent)),
             ),
           ),
-          const VerticalDivider(thickness: 1, width: 20, indent: 8, endIndent: 8),
+          const SizedBox(width: 10),
           Expanded(
-            child: _buildTotalItem(
-              'Total Mileage',
-              '${numberFormatter.format(_totalMileageUsed)} mi',
-              _purchaseTypeInfo['Mileage']!['color'],
-              vatAmount: _totalMileageVat,
+            child: _buildTotalCard(
+              tr('Total Mileage'),
+              tr('${numberFormatter.format(_totalMileageUsed)} mi'),
+              note: _totalMileageVat > 0
+                  ? tr('(+ ${cashFormatter.format(_totalMileageVat)})')
+                  : null,
             ),
           ),
         ],
@@ -700,277 +591,151 @@ class _PurchaseStatsScreenState extends State<PurchaseStatsScreen> {
     );
   }
 
-  Widget _buildTotalItem(String label, String value, Color color, {double? vatAmount}) {
-    final cashFormatter = NumberFormat.currency(symbol: '\$', decimalDigits: 0);
-    return Column(
-      mainAxisAlignment: MainAxisAlignment.start,
-      children: [
-        Text(tr(label), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: Colors.grey.shade600, fontWeight: FontWeight.bold)),
-        const SizedBox(height: 4),
-        RichText(
-          textAlign: TextAlign.center,
-          text: TextSpan(
-            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: color, fontFamily: Theme.of(context).textTheme.bodyLarge?.fontFamily),
-            children: [
-              TextSpan(text: tr(value)),
-              if (vatAmount != null && vatAmount > 0)
-                TextSpan(
-                  text: tr('\n(+ ${cashFormatter.format(vatAmount)})'),
-                  style: const TextStyle(color: Colors.orange, fontSize: 13),
-                ),
-            ],
+  Widget _buildTotalCard(String label, String value, {String? note}) {
+    return StatsCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 12, color: StatsColors.grey),
           ),
-        ),
+          const SizedBox(height: 4),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(
+              value,
+              style: const TextStyle(
+                fontSize: 22,
+                fontWeight: FontWeight.w900,
+                color: StatsColors.ink,
+              ),
+            ),
+          ),
+          if (note != null)
+            Text(
+              note,
+              style: const TextStyle(fontSize: 12, color: StatsColors.grey),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildShareCard() {
+    return StatsShareCard(
+      title: tr('Purchase Type'),
+      trailing: Text(
+        '$_totalItemsInPeriod ${tr('Tickets')}',
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        textAlign: TextAlign.end,
+        style: const TextStyle(fontSize: 12, color: StatsColors.grey),
+      ),
+      emptyText: tr('No data for this period'),
+      shares: [
+        for (final entry in _typeColors.entries)
+          StatsShare(
+            tr(entry.key),
+            _purchaseCounts[entry.key] ?? 0,
+            entry.value,
+          ),
       ],
     );
   }
 
-  Widget _buildPieChartSection() {
-    final title = 'Tickets';
-    final keys = _purchaseTypeInfo.keys.toList();
-
-    final pieData = List.generate(keys.length, (i) {
-      final key = keys[i];
-      final info = _purchaseTypeInfo[key]!;
-      final count = _purchaseCounts[key] ?? 0;
-      final isTouched = i == _touchedIndex;
-      final radius = isTouched ? 75.0 : 65.0;
-      final color = info['color'] as Color;
-
-      return PieChartSectionData(
-        gradient: LinearGradient(colors: [color, color.withOpacity(0.7)], begin: Alignment.topLeft, end: Alignment.bottomRight),
-        value: count.toDouble(),
-        title: '',
-        radius: radius,
-        borderSide: isTouched ? const BorderSide(color: Colors.white, width: 4) : BorderSide.none,
-      );
-    });
-
-    Widget? centerWidget;
-    if (_touchedIndex == null || _touchedIndex == -1 || _totalItemsInPeriod == 0) {
-      centerWidget = Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
-        Text(tr('$_totalItemsInPeriod'), style: TextStyle(fontSize: 32, fontWeight: FontWeight.bold, color: _primaryColor)),
-        const SizedBox(height: 4),
-        Text(tr(title), textAlign: TextAlign.center, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: Colors.grey[600]))
-      ]));
-    } else {
-      final key = keys[_touchedIndex!];
-      final info = _purchaseTypeInfo[key]!;
-      final count = _purchaseCounts[key] ?? 0;
-      final percentage = (_totalItemsInPeriod > 0) ? (count / _totalItemsInPeriod) * 100 : 0.0;
-      centerWidget = Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
-        Text(tr(info['abbr']), style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: info['color'])),
-        const SizedBox(height: 4),
-        Text(tr('$count'), style: const TextStyle(fontSize: 28, fontWeight: FontWeight.bold)),
-        Text(tr('${percentage.toStringAsFixed(1)}%'), style: TextStyle(fontSize: 14, color: Colors.grey[600]))
-      ]));
-    }
-
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(20),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.06),
-            blurRadius: 12,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(24.0),
-        child: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.only(bottom: 24),
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Text(
-                  tr('Purchase Type'),
-                  maxLines: 1,
-                  style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                    fontWeight: FontWeight.w900,
-                    fontSize: 24,
-                    color: _primaryColor.lighten(0.1),
-                    letterSpacing: 0.5,
-                  ),
-                ),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.only(bottom: 24.0),
-              child: _buildTotalsDisplay(),
-            ),
-            SizedBox(
-              height: 220,
-              child: (_totalItemsInPeriod == 0)
-                  ? Center(child: Column(mainAxisSize: MainAxisSize.min, children: [Icon(Icons.pie_chart_outline, size: 64, color: Colors.grey[300]), const SizedBox(height: 16), Text(tr('No data for this period'), style: TextStyle(color: Colors.grey[500], fontSize: 16))]))
-                  : Stack(
-                alignment: Alignment.center,
-                children: [
-                  PieChart(PieChartData(
-                    pieTouchData: PieTouchData(touchCallback: (FlTouchEvent event, pieTouchResponse) {
-                      setState(() {
-                        if (!event.isInterestedForInteractions || pieTouchResponse == null || pieTouchResponse.touchedSection == null) {
-                          _touchedIndex = -1;
-                          return;
-                        }
-                        _touchedIndex = pieTouchResponse.touchedSection!.touchedSectionIndex;
-                      });
-                    }),
-                    sections: pieData,
-                    borderData: FlBorderData(show: false),
-                    sectionsSpace: 3,
-                    centerSpaceRadius: 70,
-                  )),
-                  centerWidget,
-                ],
-              ),
-            ),
-            const SizedBox(height: 32),
-            Wrap(
-              alignment: WrapAlignment.center,
-              spacing: 12.0,
-              runSpacing: 8.0,
-              children: _purchaseTypeInfo.entries.map((entry) => _buildLegendItem(entry.value['color'], entry.value['abbr'])).toList(),
-            ),
-          ],
+  Widget _buildLabel(String text) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 12, 4, 4),
+      child: Text(
+        text,
+        style: const TextStyle(
+          fontSize: 12,
+          fontWeight: FontWeight.w700,
+          color: StatsColors.grey,
         ),
       ),
     );
   }
 
-  Widget _buildLegendItem(Color color, String text) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      decoration: BoxDecoration(
-        color: color.withOpacity(0.1),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: color.withOpacity(0.3)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(width: 12, height: 12, decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(3))),
-          const SizedBox(width: 8),
-          Text(tr(text), style: TextStyle(fontWeight: FontWeight.w600, fontSize: 11, color: Colors.grey[800])),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildViewSelector() {
-    return Container(
-      padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.04),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: SegmentedButton<bool>(
-        showSelectedIcon: false,
-        segments:  [
-          ButtonSegment<bool>(value: false, label: Text(tr('Flight Logs'), maxLines: 1, overflow: TextOverflow.ellipsis), icon: Icon(Icons.list_alt)),
-          ButtonSegment<bool>(value: true, label: Text(tr('Ranking'), maxLines: 1, overflow: TextOverflow.ellipsis), icon: Icon(Icons.emoji_events)),
-        ],
-        selected: {_showRanking},
-        onSelectionChanged: (Set<bool> newSelection) => setState(() => _showRanking = newSelection.first),
-        style: SegmentedButton.styleFrom(
-          selectedBackgroundColor: _primaryColor,
-          selectedForegroundColor: Colors.white,
-          backgroundColor: Colors.white,
-          side: BorderSide.none,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+  /// Sorting and grouping (mileage ranking only), then the purchase type.
+  List<Widget> _buildFilters() {
+    const modes = ['Amount', 'Count'];
+    const types = ['Cash', 'Mileage'];
+    return [
+      if (_showRanking && _selectedPurchaseType == 'Mileage') ...[
+        _buildLabel(tr('Sort By')),
+        StatsTabs(
+          labels: [for (final mode in modes) tr(mode)],
+          selected: modes.indexOf(_mileageRankingMode),
+          onChanged: (i) {
+            setState(() {
+              _mileageRankingMode = modes[i];
+              _prepareData();
+            });
+          },
         ),
-      ),
-    );
-  }
-
-  Widget _buildPurchaseTypeDropdown() {
-    final selectedColor = _purchaseTypeInfo[_selectedPurchaseType]!['color'] as Color;
-
-    final inputDecoration = InputDecoration(
-      labelText: tr('Purchase Type'),
-      labelStyle: TextStyle(color: Colors.grey[600], fontWeight: FontWeight.w500),
-      prefixIcon: Icon(Icons.credit_card, color: selectedColor),
-      border: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide(color: selectedColor.withOpacity(0.5), width: 1.5)),
-      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide(color: selectedColor.withOpacity(0.5), width: 1.5)),
-      focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide(color: selectedColor, width: 2.0)),
-      filled: true,
-      fillColor: Colors.white,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-    );
-
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: selectedColor.withOpacity(0.2),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: DropdownButtonFormField<String>(
-        isExpanded: true,
-        value: _selectedPurchaseType,
-        decoration: inputDecoration,
-        items: _purchaseTypeInfo.entries.map((entry) => DropdownMenuItem<String>(
-          value: entry.key,
-          child: Row(
-            children: [
-              Container(width: 8, height: 8, decoration: BoxDecoration(color: entry.value['color'], shape: BoxShape.circle)),
-              const SizedBox(width: 12),
-              Flexible(child: Text(tr(entry.value['name']), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: entry.value['color'], fontWeight: FontWeight.w600))),
-            ],
-          ),
-        )).toList(),
-        onChanged: (String? newValue) {
-          if (newValue != null) {
-            setState(() => _selectedPurchaseType = newValue);
-            _prepareData();
-          }
+        _buildLabel(tr('Group By')),
+        StatsDropdown<String>(
+          value: _mileageRankingAttribution,
+          items: const ['Operating', 'Purchasing'],
+          labelOf: (item) => item == 'Operating'
+              ? tr('Operating Airline')
+              : tr('Mileage Program'),
+          onChanged: (value) {
+            if (value != null) {
+              setState(() {
+                _mileageRankingAttribution = value;
+                _prepareData();
+              });
+            }
+          },
+        ),
+      ],
+      _buildLabel(tr('Purchase Type')),
+      StatsTabs(
+        labels: [for (final type in types) tr(type)],
+        selected: types.indexOf(_selectedPurchaseType),
+        onChanged: (i) {
+          setState(() => _selectedPurchaseType = types[i]);
+          _prepareData();
         },
       ),
-    );
+    ];
   }
 
-  Widget _buildFlightLogList() {
+  List<Widget> _buildFlightLogList() {
     if (_filteredLogsForView.isEmpty) {
-      return _buildEmptyState('flights');
+      return [_buildEmptyState('flights')];
     }
-    return ListView.builder(
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      itemCount: _filteredLogsForView.length,
-      itemBuilder: (context, index) => _buildLogCard(_filteredLogsForView[index]),
-    );
+    return [for (final log in _filteredLogsForView) _buildLogCard(log)];
   }
 
   Widget _buildEmptyState(String type) {
-    return Container(
-      padding: const EdgeInsets.all(48),
+    return StatsCard(
+      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 40),
       child: Column(
-        mainAxisSize: MainAxisSize.min,
         children: [
-          Container(
-            padding: const EdgeInsets.all(24),
-            decoration: BoxDecoration(color: Colors.grey[100], shape: BoxShape.circle),
-            child: Icon(Icons.airplanemode_inactive, size: 48, color: Colors.grey[400]),
-          ),
+          Icon(Icons.airplanemode_inactive, size: 48, color: Colors.grey[400]),
           const SizedBox(height: 16),
-          Text(tr('No $type found'), style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600, color: Colors.grey[700])),
+          Text(
+            tr('No $type found'),
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w800,
+              color: StatsColors.ink,
+            ),
+          ),
           const SizedBox(height: 8),
-          Text(tr('for this type in the selected period'), style: TextStyle(fontSize: 14, color: Colors.grey[500])),
+          Text(
+            tr('for this type in the selected period'),
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontSize: 13, color: StatsColors.grey),
+          ),
         ],
       ),
     );
@@ -981,415 +746,150 @@ class _PurchaseStatsScreenState extends State<PurchaseStatsScreen> {
       return _buildEmptyState('airlines');
     }
 
-    double maxValue = 1.0;
-    if (_rankedAirlines.isNotEmpty) {
-      if (_selectedPurchaseType == 'Cash' || (_selectedPurchaseType == 'Mileage' && _mileageRankingMode == 'Amount')) {
-        maxValue = _rankedAirlines.first['totalAmount'] as double;
-      } else {
-        maxValue = (_rankedAirlines.first['flightCount'] as int).toDouble();
-      }
-    }
-    if (maxValue == 0) maxValue = 1.0;
-
     final numberFormatter = NumberFormat('#,##0');
-    final color = _purchaseTypeInfo[_selectedPurchaseType]!['color'] as Color;
     final unit = _groupByItinerary ? 'Purchases' : 'Flights';
 
-    return Column(
-      children: [
-        if (_selectedPurchaseType == 'Mileage')
-          Padding(
-            padding: const EdgeInsets.only(bottom: 16.0),
-            child: Row(
-              children: [
-                Expanded(
-                  child: DropdownButtonFormField<String>(
-                    isExpanded: true,
-                    value: _mileageRankingMode,
-                    decoration:  InputDecoration(labelText: tr('Sort By'), border: OutlineInputBorder()),
-                    items:  [
-                      DropdownMenuItem(value: 'Amount', child: Text(tr('Amount'), maxLines: 1, overflow: TextOverflow.ellipsis)),
-                      DropdownMenuItem(value: 'Count', child: Text(tr('Count'), maxLines: 1, overflow: TextOverflow.ellipsis)),
-                    ],
-                    onChanged: (value) {
-                      if (value != null) {
-                        setState(() {
-                          _mileageRankingMode = value;
-                          _prepareData();
-                        });
-                      }
-                    },
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: DropdownButtonFormField<String>(
-                    isExpanded: true,
-                    value: _mileageRankingAttribution,
-                    decoration:  InputDecoration(labelText: tr('Group By'), border: OutlineInputBorder()),
-                    items:  [
-                      DropdownMenuItem(value: 'Operating', child: Text(tr('Operating Airline'), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13))),
-                      DropdownMenuItem(value: 'Purchasing', child: Text(tr('Mileage Program'), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13))),
-                    ],
-                    onChanged: (value) {
-                      if (value != null) {
-                        setState(() {
-                          _mileageRankingAttribution = value;
-                          _prepareData();
-                        });
-                      }
-                    },
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ListView.builder(
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          itemCount: math.min(_rankedAirlines.length, 15),
-          itemBuilder: (context, index) {
-            final item = _rankedAirlines[index];
-            final name = item['name'] as String;
-            final totalAmount = item['totalAmount'] as double;
-            final flightCount = item['flightCount'] as int;
-            final totalVat = item['totalVat'] as double;
+    StatsRank row(Map<String, dynamic> item) {
+      final name = item['name'] as String;
+      final totalAmount = item['totalAmount'] as double;
+      final flightCount = item['flightCount'] as int;
+      final totalVat = item['totalVat'] as double;
+      final count = tr('$flightCount $unit');
 
-            double currentItemValue;
-            Widget primaryDisplay;
-            Widget secondaryDisplay;
+      if (_selectedPurchaseType == 'Cash') {
+        return StatsRank(
+          title: tr(name),
+          value: tr('\$${numberFormatter.format(totalAmount)}'),
+          subtitle: count,
+          weight: totalAmount,
+        );
+      }
 
-            if (_selectedPurchaseType == 'Cash') {
-              primaryDisplay = Text(tr('\$${numberFormatter.format(totalAmount)}'), style: TextStyle(fontWeight: FontWeight.bold, color: color, fontSize: 16));
-              secondaryDisplay = Text(tr('$flightCount $unit'), style: TextStyle(fontSize: 12, color: Colors.grey.shade600));
-              currentItemValue = totalAmount;
-            } else { // Mileage
-              if (_mileageRankingMode == 'Amount') {
-                primaryDisplay = RichText(
-                  textAlign: TextAlign.end,
-                  text: TextSpan(
-                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, fontFamily: Theme.of(context).textTheme.bodyLarge?.fontFamily),
-                      children: [
-                        TextSpan(text: tr('${numberFormatter.format(totalAmount)} mi'), style: TextStyle(color: color)),
-                        if (totalVat > 0) TextSpan(text: tr(' + \$${numberFormatter.format(totalVat)}'), style: const TextStyle(color: Colors.orange)),
-                      ]
-                  ),
-                );
-                secondaryDisplay = Text(tr('$flightCount $unit'), style: TextStyle(fontSize: 12, color: Colors.grey.shade600));
-                currentItemValue = totalAmount;
-              } else { // Count
-                primaryDisplay = Text(tr('$flightCount $unit'), style: TextStyle(fontWeight: FontWeight.bold, color: color, fontSize: 16));
-                secondaryDisplay = RichText(
-                  textAlign: TextAlign.end,
-                  text: TextSpan(
-                      style: TextStyle(fontSize: 12, color: Colors.grey.shade600, fontFamily: Theme.of(context).textTheme.bodyLarge?.fontFamily),
-                      children: [
-                        TextSpan(text: tr('${numberFormatter.format(totalAmount)} mi')),
-                        if (totalVat > 0) TextSpan(text: tr(' + \$${numberFormatter.format(totalVat)}'), style: const TextStyle(color: Colors.orange)),
-                      ]
-                  ),
-                );
-                currentItemValue = flightCount.toDouble();
-              }
-            }
+      final miles = tr('${numberFormatter.format(totalAmount)} mi');
+      final vat = totalVat > 0
+          ? tr(' + \$${numberFormatter.format(totalVat)}')
+          : '';
+      final byAmount = _mileageRankingMode == 'Amount';
+      return StatsRank(
+        title: tr(name),
+        value: byAmount ? miles : count,
+        subtitle: byAmount ? '$count$vat' : '$miles$vat',
+        weight: byAmount ? totalAmount : flightCount,
+      );
+    }
 
-            return Container(
-              margin: const EdgeInsets.only(bottom: 12),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(16),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withOpacity(0.04),
-                    blurRadius: 8,
-                    offset: const Offset(0, 2),
-                  ),
-                ],
-              ),
-              child: Padding(
-                padding: const EdgeInsets.all(16.0),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Container(
-                          width: 32,
-                          height: 32,
-                          decoration: BoxDecoration(
-                            gradient: LinearGradient(colors: [color, color.withOpacity(0.7)]),
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Center(
-                            child: Text(
-                              tr('#${index + 1}'),
-                              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(child: Text(tr(name), style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 16), overflow: TextOverflow.ellipsis)),
-                        const SizedBox(width: 8),
-                        Column(crossAxisAlignment: CrossAxisAlignment.end, children: [primaryDisplay, secondaryDisplay]),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(4),
-                      child: LinearProgressIndicator(
-                        value: currentItemValue / maxValue,
-                        backgroundColor: color.withOpacity(0.1),
-                        valueColor: AlwaysStoppedAnimation<Color>(color),
-                        minHeight: 8,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            );
-          },
-        ),
-      ],
+    return StatsRankList(
+      color: _typeColors[_selectedPurchaseType]!,
+      rows: [for (final item in _rankedAirlines.take(15)) row(item)],
     );
   }
-
-  Widget _buildLineChartSection() {
-    final legendText = _lineChartType == 'Cash' ? 'Cash' : 'Mileage';
-    final isCash = _lineChartType == 'Cash'; // 현재 모드 확인
-
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(20),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.06),
-            blurRadius: 12,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: _primaryColor.withOpacity(0.1),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Icon(Icons.trending_up, color: _primaryColor, size: 24),
-                ),
-                const SizedBox(width: 12),
-                Flexible(child: Text(tr("Yearly Trend (10 Years)"), maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold, fontSize: 20))),
-              ],
-            ),
-            const SizedBox(height: 16),
-            // [수정] SegmentedButton과 VAT Switch를 한 줄에 배치
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                SegmentedButton<String>(
-                  // [수정] 체크 표시 제거
-                  showSelectedIcon: false,
-                  segments:  [
-                    ButtonSegment(value: 'Cash', label: Text(tr('Cash'), maxLines: 1, overflow: TextOverflow.ellipsis)),
-                    ButtonSegment(value: 'Mileage', label: Text(tr('Mileage'), maxLines: 1, overflow: TextOverflow.ellipsis))
-                  ],
-                  selected: {_lineChartType},
-                  onSelectionChanged: (newSelection) {
-                    setState(() {
-                      _lineChartType = newSelection.first;
-                      _prepareLineChartData(context.read<AirlineProvider>().allFlightLogs);
-                    });
-                  },
-                  style: SegmentedButton.styleFrom(
-                    selectedBackgroundColor: _primaryColor,
-                    selectedForegroundColor: Colors.white,
-                    backgroundColor: Colors.white,
-                    side: BorderSide.none,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                  ),
-                ),
-                // [수정] Include VAT 스위치 배치 및 Mileage 선택 시 비활성화(회색) 처리
-                Flexible(
-                  child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Flexible(
-                      child: Text(
-                        tr('Include VAT'),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          // Mileage일 때 회색으로 표시
-                          color: isCash ? Colors.black87 : Colors.grey,
-                        ),
-                      ),
-                    ),
-                    Switch(
-                      value: _lineChartIncludeVat,
-                      activeColor: _primaryColor,
-                      // Mileage일 때 onChanged를 null로 설정하여 스위치 비활성화 (회색 처리됨)
-                      onChanged: isCash ? (value) {
-                        setState(() {
-                          _lineChartIncludeVat = value;
-                          _prepareLineChartData(context.read<AirlineProvider>().allFlightLogs);
-                        });
-                      } : null,
-                    ),
-                  ],
-                ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 24),
-            SizedBox(
-              height: 220,
-              child: LineChart(
-                LineChartData(
-                  gridData: FlGridData(
-                    show: true,
-                    drawVerticalLine: false,
-                    horizontalInterval: 1,
-                    getDrawingHorizontalLine: (value) => FlLine(color: Colors.grey[200]!, strokeWidth: 1),
-                  ),
-                  titlesData: FlTitlesData(
-                    leftTitles: AxisTitles(sideTitles: SideTitles(
-                        showTitles: true,
-                        reservedSize: 40,
-                        getTitlesWidget: (value, meta) {
-                          if (value == meta.max || value == meta.min) return Container();
-                          final formattedValue = _lineChartType == 'Cash' ? '\$${NumberFormat.compact().format(value)}' : NumberFormat.compact().format(value);
-                          return SideTitleWidget( axisSide: meta.axisSide, child: Text(tr(formattedValue), style: TextStyle(color: Colors.grey[600], fontSize: 12, fontWeight: FontWeight.w500)) );
-                        }
-                    )),
-                    topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-                    rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-                    bottomTitles: AxisTitles(sideTitles: SideTitles(
-                      showTitles: true, reservedSize: 30, interval: 1,
-                      getTitlesWidget: (value, meta) => SideTitleWidget(axisSide: meta.axisSide, child: Text(tr(value.toInt().toString().substring(2)), style: TextStyle(fontSize: 12, color: Colors.grey[600], fontWeight: FontWeight.w500))),
-                    )),
-                  ),
-                  borderData: FlBorderData(show: true, border: Border(bottom: BorderSide(color: Colors.grey[300]!, width: 1), left: BorderSide(color: Colors.grey[300]!, width: 1))),
-                  minX: (DateTime.now().year - 9).toDouble(),
-                  maxX: DateTime.now().year.toDouble(),
-                  minY: 0,
-                  maxY: _lineChartMaxY,
-                  lineBarsData: _lineChartData,
-                ),
-              ),
-            ),
-            const SizedBox(height: 24),
-            Center(child: _buildLegendItem(_lineChartType == 'Cash' ? _purchaseTypeInfo['Cash']!['color'] : _purchaseTypeInfo['Mileage']!['color'], legendText)),
-          ],
-        ),
-      ),
-    );
-  }
-
 
   Widget _buildLogCard(FlightLog log) {
     String displayDate = log.date;
     if (displayDate != 'Unknown') {
       try {
         final dateTime = DateTime.parse(displayDate);
-        displayDate = DateFormat.yMMMd(AppLocale.instance.locale.languageCode).format(dateTime);
-      } catch (e) {/* Use original date string */}
+        displayDate = DateFormat.yMMMd(
+          AppLocale.instance.locale.languageCode,
+        ).format(dateTime);
+      } catch (e) {
+        /* Use original date string */
+      }
     }
 
     final flightNumberUpper = log.flightNumber.toUpperCase();
-    final displayFlightNumber = (flightNumberUpper == 'UNKNOWN' || flightNumberUpper.isEmpty) ? '-' : flightNumberUpper;
-    final purchaseColor = _purchaseTypeInfo[log.isMileageTicket ? 'Mileage' : 'Cash']!['color'] as Color;
+    final displayFlightNumber =
+        (flightNumberUpper == 'UNKNOWN' || flightNumberUpper.isEmpty)
+        ? '-'
+        : flightNumberUpper;
+    final purchaseColor =
+        _typeColors[log.isMileageTicket ? 'Mileage' : 'Cash']!;
 
-
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: purchaseColor.withOpacity(0.3), width: 1),
-        boxShadow: [
-          BoxShadow(
-            color: purchaseColor.withOpacity(0.08),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
+    return StatsCard(
+      onTap: () async {
+        await Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (context) =>
+                AddFlightLogScreen(initialLog: log, isEditing: true),
+          ),
+        );
+        _prepareData();
+      },
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 40,
+            height: 40,
+            decoration: BoxDecoration(
+              color: purchaseColor.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Icon(Icons.flight, color: purchaseColor, size: 22),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  log.airlineName ?? tr('Unknown'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 14,
+                    color: StatsColors.ink,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  tr(displayFlightNumber),
+                  style: TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w900,
+                    color: purchaseColor,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  tr(
+                    '${flagIata(log.departureIata, 'N/A')} → ${flagIata(log.arrivalIata, 'N/A')}',
+                  ),
+                  style: const TextStyle(fontSize: 13, color: StatsColors.grey),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Text(
+                tr(displayDate),
+                style: const TextStyle(
+                  fontSize: 12,
+                  color: StatsColors.grey,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+              if (log.rating > 0) ...[
+                const SizedBox(height: 8),
+                RatingBar.builder(
+                  initialRating: log.rating,
+                  itemCount: 5,
+                  itemSize: 14.0,
+                  itemBuilder: (context, _) =>
+                      const Icon(Icons.star, color: Colors.amber),
+                  onRatingUpdate: (rating) {},
+                  ignoreGestures: true,
+                ),
+              ],
+            ],
           ),
         ],
       ),
-      child: InkWell(
-        onTap: () async {
-          await Navigator.push(context, MaterialPageRoute(builder: (context) => AddFlightLogScreen(initialLog: log, isEditing: true)));
-          _prepareData();
-        },
-        borderRadius: BorderRadius.circular(16),
-        child: Padding(
-          padding: const EdgeInsets.all(16.0),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                width: 48,
-                height: 48,
-                decoration: BoxDecoration(
-                  color: purchaseColor.withOpacity(0.1),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Icon(Icons.flight, color: purchaseColor, size: 24),
-              ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(log.airlineName ?? tr('Unknown'), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 16)),
-                    const SizedBox(height: 4),
-                    Text(tr(displayFlightNumber), style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: _primaryColor)),
-                    const SizedBox(height: 4),
-                    Text(tr('${log.departureIata ?? 'N/A'} → ${log.arrivalIata ?? 'N/A'}'), style: TextStyle(fontSize: 14, color: Colors.grey.shade600)),
-                  ],
-                ),
-              ),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Text(tr(displayDate), style: TextStyle(fontSize: 12, color: Colors.grey.shade600, fontWeight: FontWeight.w500)),
-                  if (log.rating > 0) ...[
-                    const SizedBox(height: 8),
-                    RatingBar.builder(
-                      initialRating: log.rating,
-                      itemCount: 5,
-                      itemSize: 16.0,
-                      itemBuilder: (context, _) => const Icon(Icons.star, color: Colors.amber),
-                      onRatingUpdate: (rating) {},
-                      ignoreGestures: true,
-                    ),
-                  ],
-                ],
-              ),
-            ],
-          ),
-        ),
-      ),
     );
-  }
-}
-
-extension ColorUtils on Color {
-  Color darken([double amount = .1]) {
-    assert(amount >= 0 && amount <= 1);
-    final hsl = HSLColor.fromColor(this);
-    final hslDark = hsl.withLightness((hsl.lightness - amount).clamp(0.0, 1.0));
-    return hslDark.toColor();
-  }
-  Color lighten([double amount = .1]) {
-    assert(amount >= 0 && amount <= 1);
-    final hsl = HSLColor.fromColor(this);
-    final hslLight = hsl.withLightness((hsl.lightness + amount).clamp(0.0, 1.0));
-    return hslLight.toColor();
   }
 }

@@ -109,9 +109,9 @@ service cloud.firestore {
 
     // ── 푸시 토큰 (로그인 전에도 기록됨, 읽기는 Functions/관리자만) ─────────
     match /fcm_tokens/{token} {
-      allow create: if onlyKeys(['token', 'updatedAt', 'platform', 'quizMode'])
+      allow create: if onlyKeys(['token', 'updatedAt', 'platform', 'quizMode', 'lang', 'release'])
         && request.resource.data.get('token', token) == token;
-      allow update: if changedOnly(['token', 'updatedAt', 'platform', 'quizMode'])
+      allow update: if changedOnly(['token', 'updatedAt', 'platform', 'quizMode', 'lang', 'release'])
         && request.resource.data.get('token', token) == token;
     }
 
@@ -158,6 +158,20 @@ service cloud.firestore {
     match /tutorial_step_events/{docId} {
       allow create: if onlyKeys(['deviceId', 'platform', 'firstLaunch', 'bannerAbGroup',
           'onboardingAbGroup', 'step', 'stepName', 'action', 'selections', 'elapsedMs', 'timestamp']);
+    }
+
+    // 제휴 링크 클릭 (도시별 순위용, 쓰기 전용). 유저·기기 식별자는 담지 않는다.
+    match /affiliate_clicks/{docId} {
+      allow create: if onlyKeys(['city', 'partner', 'source', 'platform', 'day', 'createdAt'])
+        && request.resource.data.city is string
+        && request.resource.data.city.size() > 0 && request.resource.data.city.size() <= 100
+        && request.resource.data.partner in ['airalo', 'omio', 'getyourguide', 'trip_com',
+            'hotels_com', 'vrbo', 'bounce']
+        && request.resource.data.source in ['city_report', 'city_travel_modal']
+        && request.resource.data.platform in ['android', 'ios']
+        && request.resource.data.day is string
+        && request.resource.data.day.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && request.resource.data.createdAt == request.time;
     }
 
     // Apple Search Ads(AdServices) 어트리뷰션 — 설치당 1회, 쓰기 전용.

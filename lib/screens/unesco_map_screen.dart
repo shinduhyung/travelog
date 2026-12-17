@@ -2,29 +2,26 @@
 
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
-import 'dart:ui'; // For ImageFilter
+import 'dart:math' as math;
 
-import 'package:collection/collection.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:jidoapp/l10n/app_localizations.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_colorpicker/flutter_colorpicker.dart';
 import 'package:flutter_map/flutter_map.dart';
-import 'package:flutter_rating_bar/flutter_rating_bar.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:image_picker/image_picker.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:country_flags/country_flags.dart';
 
 import 'package:jidoapp/models/unesco_model.dart';
-import 'package:jidoapp/models/visit_date_model.dart';
 import 'package:jidoapp/providers/country_provider.dart';
 import 'package:jidoapp/providers/unesco_provider.dart';
-import 'package:jidoapp/widgets/landmark_info_card.dart';
+import 'package:jidoapp/widgets/landmark_map_theme.dart';
+import 'package:jidoapp/widgets/landmark_map_view.dart';
+import 'package:jidoapp/widgets/unesco_dossier_sheet.dart';
+import 'package:jidoapp/widgets/unesco_temple_art.dart';
 
 enum UnescoColorMode { sameColor, byVisits, byType, byRating, byContinent, wishlist }
 
@@ -83,17 +80,15 @@ class _UnescoMapScreenState extends State<UnescoMapScreen> {
   final TextEditingController _searchController = TextEditingController();
   bool _isMapReady = false;
 
-  // Highlighting State
-  UnescoSite? _selectedItem; // For the large popup
-  LatLng? _tempHighlightLocation; // For the grey dot (List tap)
-  String? _highlightedId; // To track selection state in list (border)
+  UnescoSite? _selectedItem; // The card shown over the screen
+  String? _type; // Cultural, Natural, Mixed; null for all
+  LandmarkListFilter _listFilter = LandmarkListFilter.all;
 
   // --- Color Settings State Variables ---
   late UnescoColorMode _colorMode;
   late List<VisitCountRange> _byVisitRanges;
   late List<RatingCategory> _byRatingRanges;
   late Color _sameColor;
-  late Color _multiRegionColor;
   late Color _multiContinentColor;
   late Color _defaultVisitedColor;
   late Color _unknownRatingColor;
@@ -104,7 +99,7 @@ class _UnescoMapScreenState extends State<UnescoMapScreen> {
 
   // Toggles
   bool _showUnvisited = false;
-  bool _showWishlist = true;
+  bool _showWishlist = false;
 
   @override
   void initState() {
@@ -120,7 +115,6 @@ class _UnescoMapScreenState extends State<UnescoMapScreen> {
     _colorMode = UnescoColorMode.sameColor;
     _sameColor = _typeColors['Cultural']!;
     _wishlistColor = Colors.red.shade700;
-    _multiRegionColor = Colors.deepOrange;
     _multiContinentColor = Colors.deepOrange;
     _defaultVisitedColor = Colors.blueGrey;
     _unknownRatingColor = Colors.grey.shade400;
@@ -182,7 +176,7 @@ class _UnescoMapScreenState extends State<UnescoMapScreen> {
             prefs.getInt('unescoWishlistColor') ?? Colors.red.shade700.value);
 
         _showUnvisited = prefs.getBool('showUnescoUnvisited') ?? false;
-        _showWishlist = prefs.getBool('showUnescoWishlist') ?? true;
+        _showWishlist = prefs.getBool('showUnescoWishlist') ?? false;
 
         final visitRangesJson = prefs.getString('unescoByVisitRanges');
         if (visitRangesJson != null) {
@@ -260,35 +254,21 @@ class _UnescoMapScreenState extends State<UnescoMapScreen> {
         anyLocationInBounds = true;
       }
 
-      final matchesSearch = item.name.toLowerCase().contains(searchQuery);
+      final names = context.read<CountryProvider>().isoToCountryNameMap;
+      final matchesSearch = item.name.toLowerCase().contains(searchQuery) ||
+          item.displayName.toLowerCase().contains(searchQuery) ||
+          item.countriesIsoA3.any(
+              (iso) => tr(names[iso] ?? '').toLowerCase().contains(searchQuery));
       return anyLocationInBounds && matchesSearch;
     }).toList();
 
-    newVisibleItems.sort((a, b) => a.name.compareTo(b.name));
+    newVisibleItems.sort((a, b) => a.displayName.compareTo(b.displayName));
     if (!listEquals(_visibleItems, newVisibleItems)) {
       setState(() => _visibleItems = newVisibleItems);
     }
   }
 
   // --- Territory Flag Helper ---
-  String? _getDisplayIsoA2(UnescoSite site, CountryProvider countryProvider) {
-    if (site.city.contains('Macao') || site.countriesIsoA3.contains('MAC')) return 'MO';
-    if (site.countriesIsoA3.contains('GRL')) return 'GL';
-    if (site.countriesIsoA3.contains('PYF')) return 'PF';
-    if (site.countriesIsoA3.contains('PRI')) return 'PR';
-    if (site.countriesIsoA3.contains('BMU')) return 'BM';
-    if (site.countriesIsoA3.contains('GIB')) return 'GI';
-    if (site.countriesIsoA3.contains('PCN')) return 'PN';
-
-    if (site.countriesIsoA3.length > 1) {
-      return null;
-    } else if (site.countriesIsoA3.isNotEmpty) {
-      final c = countryProvider.allCountries.firstWhereOrNull((c) => c.isoA3 == site.countriesIsoA3.first);
-      return c?.isoA2;
-    }
-    return null;
-  }
-
   Color _getMarkerColor(UnescoSite site, UnescoProvider unescoProvider,
       CountryProvider countryProvider, bool isSubVisited) {
     final isMainVisited = unescoProvider.visitedSites.contains(site.name);
@@ -361,336 +341,426 @@ class _UnescoMapScreenState extends State<UnescoMapScreen> {
     }
   }
 
-  IconData _getTypeIcon(String type) {
-    switch (type) {
-      case 'Natural':
-        return Icons.landscape;
-      case 'Mixed':
-        return Icons.auto_awesome;
-      case 'Cultural':
-      default:
-        return Icons.account_balance;
-    }
-  }
+  IconData _getTypeIcon(String type) => switch (type) {
+        'Natural' => Icons.landscape,
+        'Mixed' => Icons.auto_awesome,
+        _ => Icons.account_balance,
+      };
 
-  Widget _buildBlurContainer({required Widget child, double borderRadius = 16.0}) {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(borderRadius),
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 10.0, sigmaY: 10.0),
-        child: Container(
-          decoration: BoxDecoration(
-            color: Colors.white.withOpacity(0.75),
-            borderRadius: BorderRadius.circular(borderRadius),
-            border: Border.all(color: Colors.white.withOpacity(0.4), width: 1.0),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withOpacity(0.05),
-                blurRadius: 10,
-                offset: const Offset(0, 4),
-              ),
-            ],
-          ),
-          child: child,
-        ),
+  static Color _typeColor(String type) => switch (type) {
+        'Natural' => const Color(0xFF2E7D32),
+        'Mixed' => const Color(0xFF00798C),
+        _ => const Color(0xFFEF7D12),
+      };
+
+  Widget _photo(UnescoSite site, double iconSize) {
+    final color = _typeColor(site.type);
+    return UnescoArt(
+      site,
+      // Large icon sizes are the big card, which needs the full picture.
+      thumb: iconSize <= 40,
+      fallback: ColoredBox(
+        color: Color.lerp(Colors.white, color, .14)!,
+        child: Icon(_getTypeIcon(site.type), color: color, size: iconSize),
       ),
     );
   }
 
-  void _onListItemTap(UnescoSite item, UnescoSubLocation? specificLocation) {
-    String currentId = specificLocation != null
-        ? "${item.name}_${specificLocation.name}"
-        : item.name;
+  Widget _typeDot(String type) => Container(
+        width: 7,
+        height: 7,
+        decoration:
+            BoxDecoration(color: _typeColor(type), shape: BoxShape.circle),
+      );
 
-    if (_highlightedId == currentId) {
-      setState(() {
-        _highlightedId = null;
-        _tempHighlightLocation = null;
-      });
-    } else {
-      final targetLat = specificLocation?.latitude ?? item.locations.first.latitude;
-      final targetLng = specificLocation?.longitude ?? item.locations.first.longitude;
-      final targetPoint = LatLng(targetLat, targetLng);
-
-      _mapController.move(targetPoint, _mapController.camera.zoom);
-
-      setState(() {
-        _highlightedId = currentId;
-        _tempHighlightLocation = targetPoint;
-        _selectedItem = null;
-      });
+  void _select(UnescoSite site, {bool move = false}) {
+    FocusScope.of(context).unfocus();
+    if (move && _isMapReady && site.locations.isNotEmpty) {
+      _mapController.move(
+          LatLng(site.locations.first.latitude,
+              site.locations.first.longitude),
+          math.max(_mapController.camera.zoom, 3));
     }
+    setState(() => _selectedItem = site);
+  }
+
+  Future<void> _toggleVisited(UnescoProvider provider, UnescoSite site) async {
+    // Unchecking throws the visit records away, so ask first.
+    if (provider.visitedSites.contains(site.name) &&
+        site.visitDates.isNotEmpty) {
+      final confirm = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text(tr('Confirm Removal')),
+          content: Text(tr(
+              'Are you sure you want to remove all visit records for ${site.name}?')),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: Text(tr('Cancel'))),
+            TextButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: Text(tr('Yes, Remove'),
+                    style: const TextStyle(color: Colors.red))),
+          ],
+        ),
+      );
+      if (confirm != true) return;
+    }
+    provider.toggleVisitedStatus(site.name);
   }
 
   @override
   Widget build(BuildContext context) {
     Localizations.maybeLocaleOf(context);
-    final themeColor = Theme.of(context).primaryColor;
+    final theme = LandmarkMapTheme.unesco;
+    final provider = context.watch<UnescoProvider>();
+    final countryNames = context.read<CountryProvider>().isoToCountryNameMap;
 
-    return Scaffold(
-      body: SafeArea(
-        child: Column(
-          children: [
-            Expanded(flex: 3, child: _buildMap()),
-            Expanded(flex: 4, child: _buildChecklistSection(themeColor)),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildMap() {
-    final unescoProvider = context.watch<UnescoProvider>();
-    final countryProvider = context.read<CountryProvider>();
-
-    List<UnescoSite> itemsToShow;
-
-    if (_showUnvisited) {
-      itemsToShow = widget.allItems;
-    } else {
-      itemsToShow = widget.allItems.where((item) {
-        final visitedSubCount = unescoProvider.getVisitedSubLocationCount(item.name);
-        final isVisited = unescoProvider.visitedSites.contains(item.name) || visitedSubCount > 0;
-        final isWishlisted = unescoProvider.wishlistedSites.contains(item.name);
-
-        if (_colorMode == UnescoColorMode.wishlist) return isWishlisted;
-        if (_showWishlist && isWishlisted) return true;
-
-        return isVisited;
-      }).toList();
+    String countryOf(UnescoSite site) {
+      final iso =
+          site.countriesIsoA3.isNotEmpty ? site.countriesIsoA3.first : '';
+      return countryNames[iso] == null ? '' : tr(countryNames[iso]!);
     }
 
-    List<Marker> markers = [];
-    for (var site in itemsToShow) {
-      for (var location in site.locations) {
-        final isSubVisited = unescoProvider.isSubLocationVisited(site.name, location.name);
-        final markerColor = _getMarkerColor(
-            site, unescoProvider, countryProvider, isSubVisited);
+    bool visited(UnescoSite site) => provider.visitedSites.contains(site.name);
+    bool passes(UnescoSite site) =>
+        (_type == null || site.type == _type) &&
+        switch (_listFilter) {
+          LandmarkListFilter.all => true,
+          LandmarkListFilter.visited => visited(site) ||
+              provider.getVisitedSubLocationCount(site.name) > 0,
+          LandmarkListFilter.wishlist =>
+            provider.wishlistedSites.contains(site.name),
+        };
+    String meta(UnescoSite site) => [
+          if (countryOf(site).isNotEmpty) countryOf(site),
+          if (site.inscription != null) site.inscription!,
+        ].join(' · ');
 
-        markers.add(
-          Marker(
-            width: 5,
-            height: 5,
-            point: LatLng(location.latitude, location.longitude),
-            child: GestureDetector(
-              onTap: () => setState(() {
-                _selectedItem = site;
-                _tempHighlightLocation = null;
-                _highlightedId = null;
-              }),
-              child: Tooltip(
-                message: tr("${site.name}\n(${location.name})"),
-                child: Icon(
-                  Icons.circle,
-                  color: markerColor,
-                  size: 5,
-                  shadows: const [
-                    Shadow(color: Colors.black54, blurRadius: 1.0)
-                  ],
-                ),
-              ),
-            ),
-          ),
-        );
-      }
-    }
+    final list = _visibleItems.where(passes).toList();
+    final selected = _selectedItem;
+    final visitedCount = widget.allItems.where(visited).length;
+    final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
 
-    if (_tempHighlightLocation != null) {
-      markers.add(
-        Marker(
-          width: 14,
-          height: 14,
-          point: _tempHighlightLocation!,
+    Widget chip(String? type, String label) {
+      final on = _type == type;
+      return Padding(
+        padding: const EdgeInsets.only(right: 6),
+        child: GestureDetector(
+          onTap: () => setState(() {
+            _type = type;
+            _selectedItem = null;
+          }),
           child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
             decoration: BoxDecoration(
-              color: Colors.grey.shade600,
-              shape: BoxShape.circle,
-              border: Border.all(color: Colors.white, width: 2),
-              boxShadow: const [BoxShadow(color: Colors.black26, blurRadius: 4)],
+              color: on ? theme.accent : Colors.white,
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(
+                  color: on ? theme.accent : const Color(0xFFE3D9CB)),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (type != null) ...[
+                  _typeDot(type),
+                  const SizedBox(width: 5),
+                ],
+                Text(tr(label),
+                    style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: on ? FontWeight.w700 : FontWeight.w500,
+                        color: on ? Colors.white : theme.ink)),
+              ],
             ),
           ),
         ),
       );
     }
 
-    return Stack(
-      children: [
-        FlutterMap(
-          mapController: _mapController,
-          options: MapOptions(
-            initialCenter: const LatLng(40, 0),
-            initialZoom: 0.8,
-            onPositionChanged: _onMapChanged,
-            onMapReady: () {
-              if (mounted) {
-                setState(() => _isMapReady = true);
-                _filterVisibleItems();
-              }
-            },
-            onTap: (_, __) => setState(() {
-              _selectedItem = null;
-              _tempHighlightLocation = null;
-              _highlightedId = null;
-            }),
-            cameraConstraint: CameraConstraint.unconstrained(),
-            backgroundColor: Colors.white,
-          ),
-          children: [
-            PolygonLayer(
-              polygons: countryProvider.allCountries.expand((country) {
-                return country.polygonsData.map((polygonData) => Polygon(
-                  points: polygonData.first,
-                  holePointsList: polygonData.length > 1 ? polygonData.sublist(1) : null,
-                  color: Colors.grey.withOpacity(0.15),
-                  borderColor: Colors.white,
-                  borderStrokeWidth: 0.5,
-                  isFilled: true,
-                ));
-              }).toList(),
-            ),
-            MarkerLayer(markers: markers),
-            if (_selectedItem != null)
-              MarkerLayer(markers: [
-                Marker(
-                    point: LatLng(_selectedItem!.locations.first.latitude,
-                        _selectedItem!.locations.first.longitude),
-                    width: 280,
-                    height: 100,
-                    child: _buildInfoPopup(_selectedItem!))
-              ]),
-          ],
-        ),
-
-        Positioned(
-          top: 10,
-          right: 10,
-          child: _buildBlurContainer(
-            borderRadius: 30,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12.0, vertical: 6.0),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
+    return Scaffold(
+      backgroundColor: theme.paper,
+      body: SafeArea(
+        child: LayoutBuilder(
+          builder: (context, constraints) => Stack(
+            children: [
+              Column(
                 children: [
-                  _buildIconButton(
-                    icon: Icons.settings_rounded,
-                    onPressed: _showColorSettingsDialog,
-                    tooltip: tr('Settings'),
+                  // The header folds away while typing so results stay visible.
+                  if (!keyboardOpen)
+                    _buildHeader(theme, visitedCount, widget.allItems.length),
+                  Container(
+                    height: constraints.maxHeight * (keyboardOpen ? .2 : .3),
+                    margin: const EdgeInsets.fromLTRB(14, 8, 14, 8),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(color: const Color(0xFFF0E2CF)),
+                    ),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(16),
+                      child: _buildMap(theme, provider, passes),
+                    ),
                   ),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    child: LandmarkMapFilterBar(
+                      theme: theme,
+                      hint: 'Search sites or countries...',
+                      controller: _searchController,
+                      filter: _listFilter,
+                      onFilter: (value) => setState(() {
+                        _listFilter = value;
+                        _selectedItem = null;
+                      }),
+                    ),
+                  ),
+                  SizedBox(
+                    height: 46,
+                    child: ListView(
+                      scrollDirection: Axis.horizontal,
+                      padding: const EdgeInsets.fromLTRB(14, 7, 8, 7),
+                      children: [
+                        chip(null, 'All'),
+                        chip('Cultural', 'Cultural'),
+                        chip('Natural', 'Natural'),
+                        chip('Mixed', 'Mixed'),
+                      ],
+                    ),
+                  ),
+                  Expanded(
+                    child: ListView.builder(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      keyboardDismissBehavior:
+                          ScrollViewKeyboardDismissBehavior.onDrag,
+                      itemCount: list.length,
+                      itemBuilder: (context, index) {
+                        final site = list[index];
+                        return LandmarkMapRow(
+                          theme: theme,
+                          name: site.displayName,
+                          photo: _photo(site, 22),
+                          meta: meta(site),
+                          metaLeading: _typeDot(site.type),
+                          visited: visited(site),
+                          partly:
+                              provider.getVisitedSubLocationCount(site.name) >
+                                  0,
+                          wished: provider.wishlistedSites.contains(site.name),
+                          onTap: () => _select(site, move: true),
+                          onVisited: () => _toggleVisited(provider, site),
+                          onWish: () =>
+                              provider.toggleWishlistStatus(site.name),
+                        );
+                      },
+                    ),
+                  ),
+                ],
+              ),
+              if (selected != null)
+                Positioned(
+                  left: 12,
+                  right: 12,
+                  bottom: 12,
+                  child: Center(
+                    child: LandmarkMapCard(
+                      theme: theme,
+                      name: selected.displayName,
+                      photo: _photo(selected, 72),
+                      meta: [meta(selected), tr(selected.type)]
+                          .where((part) => part.isNotEmpty)
+                          .join(' · '),
+                      metaLeading: _typeDot(selected.type),
+                      overview: selected.overview == null
+                          ? ''
+                          : tr(selected.overview!),
+                      visited: visited(selected),
+                      wished: provider.wishlistedSites.contains(selected.name),
+                      maxHeight: constraints.maxHeight - 90,
+                      onClose: () => setState(() => _selectedItem = null),
+                      onVisited: () => _toggleVisited(provider, selected),
+                      onWish: () =>
+                          provider.toggleWishlistStatus(selected.name),
+                      onDetails: () => showUnescoDossier(context, selected),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildHeader(LandmarkMapTheme theme, int visited, int total) {
+    Widget round(IconData icon, String tooltip, VoidCallback onPressed) =>
+        Material(
+          color: const Color(0xFFF3F1ED),
+          shape: const CircleBorder(),
+          child: IconButton(
+            tooltip: tooltip,
+            visualDensity: VisualDensity.compact,
+            icon: Icon(icon, size: 20, color: theme.ink),
+            onPressed: onPressed,
+          ),
+        );
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 6, 14, 0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              round(
+                  Icons.chevron_left,
+                  MaterialLocalizations.of(context).backButtonTooltip,
+                  () => Navigator.maybePop(context)),
+              const Spacer(),
+              round(Icons.tune, tr('Settings'), _showColorSettingsDialog),
+            ],
+          ),
+          CustomPaint(
+            painter: LandmarkSkylinePainter(theme),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(2, 4, 118, 0),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('UNESCO',
+                      style: TextStyle(
+                          fontSize: 10,
+                          letterSpacing: 4,
+                          fontWeight: FontWeight.w700,
+                          color: Color(0xFFC4600A))),
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(tr('World Heritage'),
+                        style: TextStyle(
+                            fontSize: 25,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: -.5,
+                            color: theme.ink)),
+                  ),
+                  Text.rich(TextSpan(children: [
+                    TextSpan(
+                        text: '$visited',
+                        style: TextStyle(
+                            fontSize: 22,
+                            fontWeight: FontWeight.w800,
+                            color: theme.accent)),
+                    TextSpan(
+                        text: ' / $total',
+                        style: TextStyle(fontSize: 13, color: theme.muted)),
+                  ])),
                 ],
               ),
             ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 
-  Widget _buildIconButton({required IconData icon, required VoidCallback onPressed, required String tooltip}) {
-    return IconButton(
-      icon: Icon(icon, size: 22, color: Colors.grey.shade800),
-      onPressed: onPressed,
-      tooltip: tr(tooltip),
-      visualDensity: VisualDensity.compact,
-      splashRadius: 20,
-    );
-  }
-
-  Widget _buildInfoPopup(UnescoSite item) {
-    final provider = context.read<UnescoProvider>();
+  /// Only places already visited get a dot (and wishlisted ones when asked
+  /// for): drawing all of them made the map crawl.
+  Widget _buildMap(LandmarkMapTheme theme, UnescoProvider provider,
+      bool Function(UnescoSite) passes) {
     final countryProvider = context.read<CountryProvider>();
-    final visitedSubCount = provider.getVisitedSubLocationCount(item.name);
-    final totalSubCount = item.locations.length;
-    final themeColor = Theme.of(context).primaryColor;
-
-    String statusText;
-    if (totalSubCount > 1) {
-      statusText = "Progress: $visitedSubCount / $totalSubCount";
-    } else {
-      statusText = "Visits: ${item.visitDates.length}";
-    }
-
-    // Flag logic for popup
-    String? territoryIsoA2 = _getDisplayIsoA2(item, countryProvider);
-    List<String> displayIsos = [];
-    if (territoryIsoA2 != null) {
-      displayIsos = [territoryIsoA2];
-    } else {
-      final List<String> sortedIsoA3 = List.from(item.countriesIsoA3)
-        ..sort((a, b) => a == 'CHN' ? -1 : (b == 'CHN' ? 1 : 0));
-      for (var isoA3 in sortedIsoA3) {
-        final c = countryProvider.allCountries.firstWhereOrNull((c) => c.isoA3 == isoA3);
-        if (c != null) displayIsos.add(c.isoA2);
+    final markers = <Marker>[];
+    for (final site in widget.allItems) {
+      if (!passes(site)) continue;
+      final siteVisited = provider.visitedSites.contains(site.name);
+      final partCount = provider.getVisitedSubLocationCount(site.name);
+      final wished = provider.wishlistedSites.contains(site.name) &&
+          (_showWishlist || _listFilter == LandmarkListFilter.wishlist);
+      if (!siteVisited && partCount == 0 && !wished && !_showUnvisited) {
+        continue;
+      }
+      for (final location in site.locations) {
+        final partVisited =
+            provider.isSubLocationVisited(site.name, location.name);
+        // With single places ticked off, only those are marked.
+        if (partCount > 0 && !partVisited && !_showUnvisited) continue;
+        final marked = partCount > 0 ? partVisited : siteVisited || wished;
+        var color = _getMarkerColor(site, provider, countryProvider, partVisited);
+        if (!siteVisited && !partVisited && wished) color = theme.wish;
+        markers.add(Marker(
+          width: 28,
+          height: 28,
+          point: LatLng(location.latitude, location.longitude),
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => _select(site),
+            child: Center(
+              child: Container(
+                width: marked ? 11 : 6,
+                height: marked ? 11 : 6,
+                decoration: BoxDecoration(
+                  color: marked ? color : theme.muted,
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                      color: Colors.white, width: marked ? 1.6 : .8),
+                ),
+              ),
+            ),
+          ),
+        ));
       }
     }
 
-    return Card(
-      elevation: 6,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Padding(
-              padding: const EdgeInsets.only(top: 2.0),
-              child: Icon(_getTypeIcon(item.type),
-                  size: 14, color: Colors.grey[700]),
+    final selected = _selectedItem;
+    if (selected != null && selected.locations.isNotEmpty) {
+      markers.add(Marker(
+        width: 22,
+        height: 22,
+        point: LatLng(selected.locations.first.latitude,
+            selected.locations.first.longitude),
+        child: IgnorePointer(
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              border: Border.all(color: const Color(0xFFC4600A), width: 2.5),
             ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    item.name,
-                    style: const TextStyle(fontWeight: FontWeight.bold, height: 1.2, fontSize: 13),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  const SizedBox(height: 4),
-                  // Displaying flags instead of ISO codes
-                  if (displayIsos.isNotEmpty)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 4),
-                      child: Row(
-                        children: displayIsos.take(3).map((iso) => Padding(
-                          padding: const EdgeInsets.only(right: 4),
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.circular(2),
-                            child: SizedBox(width: 16, height: 11, child: CountryFlag.fromCountryCode(iso)),
-                          ),
-                        )).toList(),
-                      ),
-                    ),
-                  Row(
-                    children: [
-                      Flexible(
-                        child: Text(tr(statusText),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(fontSize: 10, color: Colors.grey[700])),
-                      ),
-                      const SizedBox(width: 6),
-                      GestureDetector(
-                        onTap: () {
-                          _showUnescoSiteDetailsModal(item, themeColor);
-                          setState(() => _selectedItem = null);
-                        },
-                        child: Icon(Icons.info_outline, size: 13, color: themeColor),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-            IconButton(
-                icon: const Icon(Icons.close, size: 16),
-                padding: EdgeInsets.zero,
-                constraints: const BoxConstraints(),
-                onPressed: () => setState(() => _selectedItem = null)),
-          ],
+          ),
         ),
+      ));
+    }
+
+    return FlutterMap(
+      mapController: _mapController,
+      options: MapOptions(
+        initialCenter: const LatLng(40, 20),
+        initialZoom: 1.2,
+        onPositionChanged: _onMapChanged,
+        onMapReady: () {
+          if (mounted) {
+            setState(() => _isMapReady = true);
+            _filterVisibleItems();
+          }
+        },
+        onTap: (_, __) => setState(() => _selectedItem = null),
+        interactionOptions: const InteractionOptions(
+            flags: InteractiveFlag.all & ~InteractiveFlag.rotate),
+        backgroundColor: theme.sea,
       ),
+      children: [
+        PolygonLayer(
+          polygons: countryProvider.allCountries.expand((country) {
+            return country.polygonsData.map((polygonData) => Polygon(
+                  points: polygonData.first,
+                  holePointsList:
+                      polygonData.length > 1 ? polygonData.sublist(1) : null,
+                  color: theme.land,
+                  borderColor: theme.sea,
+                  borderStrokeWidth: .7,
+                  isFilled: true,
+                ));
+          }).toList(),
+        ),
+        MarkerLayer(markers: markers),
+      ],
     );
   }
 
@@ -958,666 +1028,6 @@ class _UnescoMapScreenState extends State<UnescoMapScreen> {
           },
         );
       },
-    );
-  }
-
-  void _showUnescoSiteDetailsModal(UnescoSite site, Color fallbackThemeColor) {
-    if (site.locations.isNotEmpty) {
-      _mapController.move(
-          LatLng(site.locations.first.latitude, site.locations.first.longitude),
-          5.0);
-    }
-
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent, // 투명 배경 설정
-      builder: (BuildContext sheetContext) {
-        final provider = sheetContext.watch<UnescoProvider>();
-        final countryProvider = sheetContext.read<CountryProvider>();
-        final freshSite = provider.allSites.firstWhere((l) => l.name == site.name);
-        final isVisited = provider.visitedSites.contains(freshSite.name);
-        final isWishlisted = provider.wishlistedSites.contains(freshSite.name);
-        final visitedSubCount = provider.getVisitedSubLocationCount(freshSite.name);
-        final totalSubCount = freshSite.locations.length;
-
-        Color? siteThemeColor;
-        if (freshSite.countriesIsoA3.length == 1) {
-          try {
-            final country = sheetContext
-                .read<CountryProvider>()
-                .allCountries
-                .firstWhere((c) => c.isoA3 == freshSite.countriesIsoA3.first);
-            siteThemeColor = country.themeColor;
-          } catch (e) {}
-        }
-        final themeColor = siteThemeColor ?? fallbackThemeColor;
-        const headerTextColor = Colors.white;
-
-        // Flag logic for modal
-        String? modalFlagIso = _getDisplayIsoA2(freshSite, countryProvider);
-        List<String> displayIsos = [];
-        final List<String> sortedIsoA3 = List.from(freshSite.countriesIsoA3)
-          ..sort((a, b) => a == 'CHN' ? -1 : (b == 'CHN' ? 1 : 0));
-
-        if (modalFlagIso != null) {
-          displayIsos = [modalFlagIso];
-        } else {
-          for (var isoA3 in sortedIsoA3) {
-            final c = countryProvider.allCountries.firstWhereOrNull((c) => c.isoA3 == isoA3);
-            if (c != null) displayIsos.add(c.isoA2);
-          }
-        }
-
-        return Container(
-          decoration: const BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-          ),
-          child: FractionallySizedBox(
-            heightFactor: 0.85,
-            child: Column(
-              children: [
-                // LandmarksList 스타일의 그라데이션 헤더
-                ClipRRect(
-                  borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-                  child: Stack(
-                    children: [
-                      // 배경 그라데이션
-                      Positioned.fill(
-                        child: Container(
-                          decoration: BoxDecoration(
-                            gradient: LinearGradient(
-                              begin: Alignment.topLeft,
-                              end: Alignment.bottomRight,
-                              colors: [themeColor, themeColor.withOpacity(0.9)],
-                            ),
-                          ),
-                        ),
-                      ),
-                      // 다크 오버레이
-                      Positioned.fill(
-                        child: Container(
-                          decoration: BoxDecoration(
-                            gradient: LinearGradient(
-                              begin: Alignment.topCenter,
-                              end: Alignment.bottomCenter,
-                              colors: [Colors.black.withOpacity(0.3), Colors.black.withOpacity(0.8)],
-                            ),
-                          ),
-                        ),
-                      ),
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                TextButton(
-                                  onPressed: () => Navigator.pop(sheetContext),
-                                  child:  Text(tr('Cancel'), style: TextStyle(color: headerTextColor, fontWeight: FontWeight.w600)),
-                                ),
-                                ElevatedButton(
-                                  onPressed: () => Navigator.pop(sheetContext),
-                                  style: ElevatedButton.styleFrom(backgroundColor: headerTextColor),
-                                  child: Text(tr('Done'), style: TextStyle(fontWeight: FontWeight.w600, color: themeColor)),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 12),
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    freshSite.name,
-                                    style: Theme.of(sheetContext).textTheme.titleLarge?.copyWith(
-                                      fontWeight: FontWeight.bold,
-                                      fontSize: 24,
-                                      color: headerTextColor,
-                                    ),
-                                  ),
-                                ),
-                                if (isVisited || visitedSubCount > 0)
-                                  const Icon(Icons.check_circle, color: headerTextColor, size: 24),
-                              ],
-                            ),
-                            const SizedBox(height: 8),
-                            Row(
-                              children: [
-                                Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                                  decoration: BoxDecoration(
-                                    color: headerTextColor.withOpacity(0.2),
-                                    borderRadius: BorderRadius.circular(12),
-                                    border: Border.all(color: headerTextColor.withOpacity(0.4)),
-                                  ),
-                                  child: Row(
-                                    children: [
-                                      Icon(_getTypeIcon(freshSite.type), size: 12, color: headerTextColor),
-                                      const SizedBox(width: 4),
-                                      Text(tr(freshSite.type), style: const TextStyle(color: headerTextColor, fontSize: 11, fontWeight: FontWeight.bold)),
-                                    ],
-                                  ),
-                                ),
-                                const SizedBox(width: 12),
-                                if (displayIsos.isNotEmpty)
-                                  Row(
-                                    children: displayIsos.map((isoA2) => Padding(
-                                      padding: const EdgeInsets.only(right: 8.0),
-                                      child: Container(
-                                        height: 18,
-                                        width: 24,
-                                        decoration: BoxDecoration(
-                                          border: Border.all(color: headerTextColor.withOpacity(0.3), width: 1),
-                                          borderRadius: BorderRadius.circular(2),
-                                        ),
-                                        child: ClipRRect(
-                                          borderRadius: BorderRadius.circular(2),
-                                          child: CountryFlag.fromCountryCode(isoA2),
-                                        ),
-                                      ),
-                                    )).toList(),
-                                  ),
-                              ],
-                            ),
-                            if (totalSubCount > 1)
-                              Padding(
-                                padding: const EdgeInsets.only(top: 12.0),
-                                child: Text(
-                                  tr("$visitedSubCount / $totalSubCount visited"),
-                                  style: Theme.of(sheetContext).textTheme.bodyMedium?.copyWith(
-                                    color: headerTextColor.withOpacity(0.9),
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                Expanded(
-                  child: SingleChildScrollView(
-                    child: Padding(
-                      padding: const EdgeInsets.all(16.0),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                   Text(tr('Wishlist:')),
-                                  IconButton(
-                                    visualDensity: VisualDensity.compact,
-                                    icon: Icon(isWishlisted ? Icons.favorite : Icons.favorite_border, color: isWishlisted ? Colors.red : Colors.grey),
-                                    onPressed: () => provider.toggleWishlistStatus(freshSite.name),
-                                  ),
-                                ],
-                              ),
-                              Flexible(
-                                child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                   Flexible(child: Text(tr('My Rating:'), maxLines: 1, overflow: TextOverflow.ellipsis)),
-                                  const SizedBox(width: 8),
-                                  RatingBar.builder(
-                                    initialRating: freshSite.rating ?? 0.0,
-                                    minRating: 0,
-                                    direction: Axis.horizontal,
-                                    allowHalfRating: true,
-                                    itemCount: 5,
-                                    itemSize: 28.0,
-                                    itemBuilder: (context, _) => const Icon(Icons.star, color: Colors.amber),
-                                    onRatingUpdate: (rating) => provider.updateLandmarkRating(freshSite.name, rating),
-                                  ),
-                                ],
-                              ),
-                              ),
-                            ],
-                          ),
-                          const Divider(height: 20),
-                          if (totalSubCount > 1) ...[
-                            Text(tr("Components / Locations"), style: Theme.of(sheetContext).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
-                            const SizedBox(height: 4),
-                            Container(
-                              decoration: BoxDecoration(border: Border.all(color: Colors.grey.shade300), borderRadius: BorderRadius.circular(8)),
-                              child: Column(
-                                children: freshSite.locations.map((loc) {
-                                  final isLocVisited = provider.isSubLocationVisited(freshSite.name, loc.name);
-                                  return CheckboxListTile(
-                                    title: Text(loc.name, style: const TextStyle(fontSize: 14)),
-                                    value: isLocVisited,
-                                    activeColor: themeColor,
-                                    dense: true,
-                                    controlAffinity: ListTileControlAffinity.leading,
-                                    onChanged: (val) {
-                                      provider.toggleSubLocation(freshSite.name, loc.name);
-                                    },
-                                  );
-                                }).toList(),
-                              ),
-                            ),
-                            const Divider(height: 24),
-                          ],
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Flexible(child: Text(tr('History (${freshSite.visitDates.length} entries)'), maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(sheetContext).textTheme.titleSmall)),
-                              OutlinedButton.icon(
-                                icon: const Icon(Icons.add),
-                                label:  Text(tr('Add Visit')),
-                                onPressed: () => provider.addVisitDate(freshSite.name),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 8),
-                          if (freshSite.visitDates.isNotEmpty)
-                            ...freshSite.visitDates.asMap().entries.map((entry) => _UnescoVisitEditorCard(
-                              key: ValueKey('${freshSite.name}_${entry.key}'),
-                              siteName: freshSite.name,
-                              visitDate: entry.value,
-                              index: entry.key,
-                              onDelete: () => provider.removeVisitDate(freshSite.name, entry.key),
-                              availableLocations: freshSite.locations,
-                            ))
-                          else
-                             Center(child: Text(tr('No visits recorded.'))),
-                          const Divider(height: 24),
-                          LandmarkInfoCard(
-                            overview: freshSite.overview,
-                            historySignificance: freshSite.history_significance,
-                            highlights: freshSite.highlights,
-                            themeColor: themeColor,
-                          ),
-                          const SizedBox(height: 40),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        );
-      },
-    ).then((_) => setState(() {}));
-  }
-
-  Widget _buildChecklistSection(Color themeColor) {
-    final provider = context.watch<UnescoProvider>();
-    return Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.all(8.0),
-          child: TextField(
-            controller: _searchController,
-            decoration: InputDecoration(
-              labelText: tr('Search'),
-              prefixIcon: const Icon(Icons.search),
-              border:
-              OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-              suffixIcon: _searchController.text.isNotEmpty
-                  ? IconButton(
-                  icon: const Icon(Icons.clear),
-                  onPressed: () => _searchController.clear())
-                  : null,
-            ),
-          ),
-        ),
-        Expanded(
-          child: ListView.builder(
-            itemCount: _visibleItems.length,
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            itemBuilder: (context, index) {
-              final item = _visibleItems[index];
-              final isVisited = provider.visitedSites.contains(item.name);
-              final visitedSubCount = provider.getVisitedSubLocationCount(item.name);
-              final totalSubCount = item.locations.length;
-
-              final Color typeColor = _typeColors[item.type] ?? Colors.grey;
-              final Color bgColor = typeColor.withOpacity(0.15);
-
-              // Check if highlighted to show border
-              final bool isHighlighted = _highlightedId == item.name;
-
-              if (totalSubCount > 1) {
-                return Card(
-                  elevation: 0,
-                  color: bgColor,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8),
-                    side: isHighlighted
-                        ? BorderSide(color: Colors.grey.shade700, width: 2)
-                        : BorderSide.none,
-                  ),
-                  margin: const EdgeInsets.only(bottom: 8),
-                  child: ExpansionTile(
-                    shape: const Border(),
-                    collapsedShape: const Border(),
-                    backgroundColor: Colors.transparent,
-                    collapsedBackgroundColor: Colors.transparent,
-                    title: Text(
-                      item.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
-                    ),
-                    trailing: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          tr("$visitedSubCount/$totalSubCount"),
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: visitedSubCount == totalSubCount
-                                ? Colors.green
-                                : Colors.grey[700],
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        IconButton(
-                          icon: const Icon(Icons.info_outline),
-                          onPressed: () =>
-                              _showUnescoSiteDetailsModal(item, themeColor),
-                          tooltip: tr('Info'),
-                          visualDensity: VisualDensity.compact,
-                        ),
-                        AnimatedRotation(
-                          turns: 0,
-                          duration: const Duration(milliseconds: 200),
-                          child: Icon(
-                            Icons.expand_more,
-                            color: isVisited ? themeColor : Colors.grey,
-                          ),
-                        ),
-                      ],
-                    ),
-                    children: item.locations.map((loc) {
-                      final isLocVisited = provider.isSubLocationVisited(item.name, loc.name);
-                      // Generate ID for sub-location
-                      final String subLocId = "${item.name}_${loc.name}";
-                      final bool isSubHighlighted = _highlightedId == subLocId;
-
-                      return Container(
-                        decoration: BoxDecoration(
-                          border: isSubHighlighted
-                              ? Border(left: BorderSide(color: Colors.grey.shade700, width: 4))
-                              : null,
-                        ),
-                        child: ListTile(
-                          title: Text(loc.name, style: const TextStyle(fontSize: 12)),
-                          contentPadding: const EdgeInsets.only(left: 16, right: 8),
-                          dense: true,
-                          onTap: () => _onListItemTap(item, loc),
-                          trailing: Checkbox(
-                            value: isLocVisited,
-                            activeColor: themeColor,
-                            onChanged: (val) {
-                              provider.toggleSubLocation(item.name, loc.name);
-                            },
-                          ),
-                        ),
-                      );
-                    }).toList(),
-                  ),
-                );
-              }
-
-              return Card(
-                elevation: 0,
-                color: bgColor,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8),
-                  // Border for single item
-                  side: isHighlighted
-                      ? BorderSide(color: Colors.grey.shade700, width: 2)
-                      : BorderSide.none,
-                ),
-                margin: const EdgeInsets.only(bottom: 8),
-                child: ListTile(
-                  contentPadding: const EdgeInsets.only(left: 16, right: 8),
-                  title: Text(
-                    item.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
-                  ),
-                  onTap: () => _onListItemTap(item, null),
-                  trailing: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      IconButton(
-                          icon: const Icon(Icons.info_outline),
-                          onPressed: () =>
-                              _showUnescoSiteDetailsModal(item, themeColor),
-                          tooltip: tr('Info')),
-                      Checkbox(
-                        value: isVisited,
-                        onChanged: (bool? value) =>
-                            provider.toggleVisitedStatus(item.name),
-                      ),
-                    ],
-                  ),
-                ),
-              );
-            },
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _UnescoVisitEditorCard extends StatefulWidget {
-  final String siteName;
-  final VisitDate visitDate;
-  final int index;
-  final VoidCallback onDelete;
-  final List<UnescoSubLocation> availableLocations;
-
-  const _UnescoVisitEditorCard({
-    super.key,
-    required this.siteName,
-    required this.visitDate,
-    required this.index,
-    required this.onDelete,
-    required this.availableLocations,
-  });
-
-  @override
-  State<_UnescoVisitEditorCard> createState() => _UnescoVisitEditorCardState();
-}
-
-class _UnescoVisitEditorCardState extends State<_UnescoVisitEditorCard> {
-  late final TextEditingController _titleController;
-  late final TextEditingController _memoController;
-  late List<String> _currentPhotos;
-  int? _year, _month, _day;
-  late String _displayTitle, _displayMemo;
-  bool _isEditing = false;
-  final ExpansionTileController _expansionTileController = ExpansionTileController();
-
-  @override
-  void initState() {
-    super.initState();
-    _displayTitle = widget.visitDate.title;
-    _displayMemo  = widget.visitDate.memo ?? '';
-    _titleController = TextEditingController(text: _displayTitle);
-    _memoController  = TextEditingController(text: _displayMemo);
-    _currentPhotos   = List.from(widget.visitDate.photos);
-    _year = widget.visitDate.year; _month = widget.visitDate.month; _day = widget.visitDate.day;
-    if (_displayTitle.isEmpty && _displayMemo.isEmpty && _currentPhotos.isEmpty) _isEditing = true;
-  }
-
-  @override void dispose() { _titleController.dispose(); _memoController.dispose(); super.dispose(); }
-
-  void _saveChanges() {
-    context.read<UnescoProvider>().updateLandmarkVisit(
-      widget.siteName, widget.index,
-      title: _titleController.text, memo: _memoController.text,
-      year: _year ?? -9999, month: _month ?? -9999, day: _day ?? -9999,
-      photos: _currentPhotos,
-    );
-    setState(() { _displayTitle = _titleController.text; _displayMemo = _memoController.text; _isEditing = false; });
-  }
-
-  void _cancelEditing() {
-    setState(() {
-      _titleController.text = _displayTitle; _memoController.text = _displayMemo;
-      _year = widget.visitDate.year; _month = widget.visitDate.month; _day = widget.visitDate.day;
-      _currentPhotos = List.from(widget.visitDate.photos); _isEditing = false;
-    });
-  }
-
-  Future<void> _selectDate(BuildContext context) async {
-    final p = await showDatePicker(context: context,
-        initialDate: DateTime(_year ?? DateTime.now().year, _month ?? 1, _day ?? 1),
-        firstDate: DateTime(1900), lastDate: DateTime(2100));
-    if (p != null && mounted) setState(() { _year = p.year; _month = p.month; _day = p.day; });
-  }
-
-  void _pickImage(ImageSource source) async {
-    final f = await ImagePicker().pickImage(source: source);
-    if (f != null && mounted) setState(() => _currentPhotos.add(f.path));
-  }
-
-  void _toggleLocationInVisit(String locName, bool isSelected) {
-    final provider = context.read<UnescoProvider>();
-    List<String> currentDetails = List.from(widget.visitDate.visitedDetails);
-    if (isSelected) {
-      if (!currentDetails.contains(locName)) {
-        currentDetails.add(locName);
-        if (!provider.isSubLocationVisited(widget.siteName, locName)) {
-          provider.toggleSubLocation(widget.siteName, locName);
-        }
-      }
-    } else {
-      currentDetails.remove(locName);
-    }
-    provider.updateLandmarkVisit(widget.siteName, widget.index, visitedDetails: currentDetails);
-    setState(() {});
-  }
-
-  Widget _buildPhotoPreview(String path, int i) {
-    return Stack(clipBehavior: Clip.none, children: [
-      Container(width: 60, height: 60, margin: const EdgeInsets.only(right: 12),
-          decoration: BoxDecoration(borderRadius: BorderRadius.circular(8),
-              boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.1), blurRadius: 4, offset: const Offset(0, 2))]),
-          child: ClipRRect(borderRadius: BorderRadius.circular(8), child: Image.file(File(path), fit: BoxFit.cover))),
-      if (_isEditing) Positioned(top: -6, right: 6,
-          child: GestureDetector(onTap: () => setState(() => _currentPhotos.removeAt(i)),
-              child: Container(decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle),
-                  child: const Icon(Icons.cancel, color: Colors.red, size: 22)))),
-    ]);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    Localizations.maybeLocaleOf(context);
-    final themeColor = Theme.of(context).primaryColor;
-    return Card(
-      elevation: 1, margin: const EdgeInsets.symmetric(vertical: 4),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      child: ExpansionTile(
-        controller: _expansionTileController,
-        initiallyExpanded: _isEditing,
-        title: Text(tr(_displayTitle.isNotEmpty ? _displayTitle : 'Visit Record'),
-            maxLines: 1, overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15)),
-        subtitle: Text(tr('Date: $_year-$_month-$_day'), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: Colors.grey[600], fontSize: 13)),
-        trailing: IconButton(
-          icon: const Icon(Icons.delete_outline, color: Colors.red, size: 22),
-          onPressed: () => showDialog(context: context, builder: (ctx) => AlertDialog(
-              title:  Text(tr('Delete Visit Record')),
-              content:  Text(tr('Are you sure you want to delete this visit record?')),
-              actions: [
-                TextButton(onPressed: () => Navigator.pop(ctx), child:  Text(tr('Cancel'))),
-                TextButton(onPressed: () { Navigator.pop(ctx); widget.onDelete(); },
-                    child:  Text(tr('Delete'), style: TextStyle(color: Colors.red))),
-              ])),
-        ),
-        children: [Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(color: Colors.grey[50],
-              borderRadius: const BorderRadius.only(bottomLeft: Radius.circular(12), bottomRight: Radius.circular(12))),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            if (_isEditing) ...[
-              Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                Flexible(child: Text(tr('Visit Date: $_year-$_month-$_day'), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14))),
-                TextButton.icon(icon: const Icon(Icons.edit_calendar, size: 18), label:  Text(tr('Edit Date')),
-                    onPressed: () => _selectDate(context),
-                    style: TextButton.styleFrom(visualDensity: VisualDensity.compact)),
-              ]),
-              const SizedBox(height: 12),
-              TextField(controller: _titleController,
-                  decoration: InputDecoration(labelText: tr('Title'), isDense: true, filled: true, fillColor: Colors.white,
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide.none))),
-              const SizedBox(height: 12),
-              TextField(controller: _memoController, maxLines: 3, minLines: 1,
-                  decoration: InputDecoration(labelText: tr('Memo'), isDense: true, filled: true, fillColor: Colors.white,
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide.none))),
-            ] else if (_displayMemo.isNotEmpty)
-              Padding(padding: const EdgeInsets.only(bottom: 12),
-                  child: Text(tr(_displayMemo), style: TextStyle(fontSize: 14, color: Colors.grey[800], height: 1.4))),
-
-            const SizedBox(height: 12),
-
-            if (widget.availableLocations != null && widget.availableLocations!.isNotEmpty) ...[
-               Text(tr("Locations included in this visit:"),
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Colors.grey)),
-              const SizedBox(height: 4),
-              IgnorePointer(ignoring: !_isEditing,
-                  child: Wrap(spacing: 8.0, runSpacing: 4.0,
-                      children: widget.availableLocations!.map((loc) {
-                        final isChecked = widget.visitDate.visitedDetails.contains(loc.name);
-                        return FilterChip(
-                          label: Text(loc.name, style: const TextStyle(fontSize: 11)),
-                          selected: isChecked,
-                          selectedColor: themeColor.withOpacity(0.2),
-                          checkmarkColor: themeColor,
-                          onSelected: (bool selected) => _toggleLocationInVisit(loc.name, selected),
-                        );
-                      }).toList())),
-              const SizedBox(height: 16),
-            ],
-
-            if (_currentPhotos.isNotEmpty || _isEditing)
-              Padding(padding: const EdgeInsets.only(top: 8),
-                  child: SingleChildScrollView(scrollDirection: Axis.horizontal, clipBehavior: Clip.none,
-                      child: Row(children: [
-                        if (_isEditing) Container(margin: const EdgeInsets.only(right: 12),
-                            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(8),
-                                border: Border.all(color: Colors.grey.shade300)),
-                            child: IconButton(icon: const Icon(Icons.add_photo_alternate, color: Colors.grey),
-                                onPressed: () => _pickImage(ImageSource.gallery))),
-                        ..._currentPhotos.asMap().entries.map((e) => _buildPhotoPreview(e.value, e.key)).toList(),
-                      ]))),
-
-            const SizedBox(height: 16),
-            Row(mainAxisAlignment: MainAxisAlignment.end, children: [
-              if (_isEditing) ...[
-                TextButton(onPressed: _cancelEditing,
-                    child: Text(tr('Cancel'), style: TextStyle(color: Colors.grey[700], fontWeight: FontWeight.w600))),
-                const SizedBox(width: 8),
-                ElevatedButton.icon(onPressed: _saveChanges,
-                    icon: const Icon(Icons.save, size: 18), label:  Text(tr('Save')),
-                    style: ElevatedButton.styleFrom(backgroundColor: themeColor, foregroundColor: Colors.white, elevation: 0)),
-              ] else
-                OutlinedButton.icon(onPressed: () => setState(() => _isEditing = true),
-                    icon: const Icon(Icons.edit, size: 16), label:  Text(tr('Edit Record')),
-                    style: OutlinedButton.styleFrom(foregroundColor: themeColor,
-                        side: BorderSide(color: themeColor.withOpacity(0.5)))),
-            ]),
-          ]),
-        )],
-      ),
     );
   }
 }

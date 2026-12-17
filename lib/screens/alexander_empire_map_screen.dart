@@ -256,7 +256,7 @@ class _AlexanderEmpireMapScreenState extends State<AlexanderEmpireMapScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                   Text(tr('Legend'), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.bold)),
+                   Text(tr('Map Legend'), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.bold)),
                   const SizedBox(height: 8),
                   Row(mainAxisSize: MainAxisSize.min, children: [Container(width: 12, height: 12, decoration: BoxDecoration(color: Colors.amber.shade900.withOpacity(0.5), shape: BoxShape.circle)), const SizedBox(width: 8), Flexible(child: Text(tr('Visited (Inside Empire)'), maxLines: 1, overflow: TextOverflow.ellipsis))]),
                   const SizedBox(height: 4),

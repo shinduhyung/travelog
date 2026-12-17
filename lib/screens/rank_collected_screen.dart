@@ -2,6 +2,7 @@
 
 import 'package:flutter/material.dart';
 import 'package:jidoapp/l10n/app_localizations.dart';
+import 'package:jidoapp/services/christmas_campaign.dart';
 
 class RankCollectedScreen extends StatelessWidget {
   final String rankName;
@@ -122,7 +123,7 @@ class RankCollectedScreen extends StatelessWidget {
               child: Padding(
                 padding: const EdgeInsets.all(12.0),
                 child: Image.asset(
-                  'assets/badge_levels/${rankName.toLowerCase()}.png',
+                  ChristmasCampaign.levelImage(rankName),
                   fit: BoxFit.contain,
                 ),
               ),
