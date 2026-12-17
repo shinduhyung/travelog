@@ -499,6 +499,27 @@ List<List<Offset>> greatCircle(Airport a, Airport b, {int steps = 40}) {
   return parts;
 }
 
+/// Joins the pieces of a route that was broken at the date line into one
+/// unbroken line, carrying on past the edge of the map (x beyond 0..[worldSize]).
+List<Offset> _joinAcrossDateLine(List<List<Offset>> parts) {
+  final joined = <Offset>[];
+  var shift = 0.0;
+  for (final part in parts) {
+    for (final p in part) {
+      if (joined.isNotEmpty) {
+        final previous = joined.last.dx - shift;
+        if (p.dx - previous > worldSize / 2) {
+          shift -= worldSize;
+        } else if (previous - p.dx > worldSize / 2) {
+          shift += worldSize;
+        }
+      }
+      joined.add(Offset(p.dx + shift, p.dy));
+    }
+  }
+  return joined;
+}
+
 final _worldPaths = Expando<ui.Path>();
 
 /// Country outlines as one path, or null when no countries are loaded.
@@ -558,7 +579,12 @@ class RouteMapPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     canvas.drawRect(Offset.zero & size, Paint()..color = sea);
-    final lines = [for (final r in routes) ...greatCircle(r.$1, r.$2)];
+    // A single route over the date line is drawn unbroken, so the map is
+    // framed on the Pacific instead of cutting the route in two.
+    final unwrap = !wholeWorld && routes.length == 1;
+    final lines = unwrap
+        ? [_joinAcrossDateLine(greatCircle(routes.first.$1, routes.first.$2))]
+        : [for (final r in routes) ...greatCircle(r.$1, r.$2)];
     Rect frame;
     if (wholeWorld || lines.isEmpty) {
       final c = mercator(25, 10);
@@ -598,14 +624,22 @@ class RouteMapPainter extends CustomPainter {
     canvas.translate(-frame.left, -frame.top);
     final outline = world;
     if (outline != null) {
-      canvas.drawPath(outline, Paint()..color = land);
-      canvas.drawPath(
-        outline,
-        Paint()
-          ..color = border
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = .7 / scale,
-      );
+      // The land is repeated to the east and west so a frame that runs past
+      // the date line still has map under it.
+      for (final shift in const [-worldSize, 0.0, worldSize]) {
+        if (frame.right < shift || frame.left > shift + worldSize) continue;
+        canvas.save();
+        canvas.translate(shift, 0);
+        canvas.drawPath(outline, Paint()..color = land);
+        canvas.drawPath(
+          outline,
+          Paint()
+            ..color = border
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = .7 / scale,
+        );
+        canvas.restore();
+      }
     }
     final line = Paint()
       ..style = PaintingStyle.stroke
@@ -626,11 +660,18 @@ class RouteMapPainter extends CustomPainter {
       }
       canvas.drawPath(path, line);
     }
-    for (final r in routes) {
-      for (final a in [r.$1, r.$2]) {
-        final p = mercator(a.latitude, a.longitude);
+    if (unwrap && lines.first.length >= 2) {
+      for (final p in [lines.first.first, lines.first.last]) {
         canvas.drawCircle(p, 4 / scale, Paint()..color = colors.first);
         canvas.drawCircle(p, 1.8 / scale, Paint()..color = Colors.white);
+      }
+    } else {
+      for (final r in routes) {
+        for (final a in [r.$1, r.$2]) {
+          final p = mercator(a.latitude, a.longitude);
+          canvas.drawCircle(p, 4 / scale, Paint()..color = colors.first);
+          canvas.drawCircle(p, 1.8 / scale, Paint()..color = Colors.white);
+        }
       }
     }
     canvas.restore();
