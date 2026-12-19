@@ -1,6 +1,7 @@
 // lib/screens/visa_screen.dart
 
 import 'package:flutter/material.dart';
+import 'package:jidoapp/utils/app_date_picker.dart';
 import 'package:jidoapp/l10n/app_localizations.dart';
 import 'package:jidoapp/models/user_visa_model.dart';
 import 'package:jidoapp/providers/country_provider.dart';
@@ -252,7 +253,7 @@ class _VisaScreenState extends State<VisaScreen> {
   }
 
   Future<void> _selectExpiryDate() async {
-    DateTime? picked = await showDatePicker(
+    DateTime? picked = await showAppDatePicker(
       context: context,
       initialDate: DateTime.now(),
       firstDate: DateTime.now().subtract(const Duration(days: 365 * 10)),

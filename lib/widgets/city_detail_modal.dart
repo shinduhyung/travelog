@@ -5,6 +5,7 @@ import 'dart:convert';
 import 'package:jidoapp/utils/storage_name.dart';
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:jidoapp/utils/app_date_picker.dart';
 import 'package:jidoapp/l10n/app_localizations.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -401,7 +402,7 @@ class _CityDetailSheetState extends State<_CityDetailSheet> {
   }
 
   Future<void> _pickLmDate(BuildContext context, String name, LandmarksProvider lp) async {
-    final picked = await showDatePicker(context: context,
+    final picked = await showAppDatePicker(context: context,
         initialDate: DateTime.now(), firstDate: DateTime(1900), lastDate: DateTime(2100),
         builder: (ctx, child) => Theme(data: Theme.of(ctx).copyWith(
             colorScheme: ColorScheme.light(primary: themeColor)), child: child!));
@@ -1020,7 +1021,7 @@ class _LandmarkVisitTileState extends State<_LandmarkVisitTile> {
     return '$_year$m$d';
   }
   Future<void> _pickDate() async {
-    final picked = await showDatePicker(context: context,
+    final picked = await showAppDatePicker(context: context,
         initialDate: DateTime(_year ?? DateTime.now().year, _month ?? 1, _day ?? 1),
         firstDate: DateTime(1900), lastDate: DateTime(2100),
         builder: (ctx, child) => Theme(data: Theme.of(ctx).copyWith(

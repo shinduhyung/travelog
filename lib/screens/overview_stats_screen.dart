@@ -1,6 +1,7 @@
 // lib/screens/overview_stats_screen.dart
 
 import 'package:flutter/material.dart';
+import 'package:jidoapp/utils/app_date_picker.dart';
 import 'package:jidoapp/services/screen_tracking.dart';
 import 'package:jidoapp/l10n/app_localizations.dart';
 import 'package:flutter/foundation.dart';
@@ -210,7 +211,7 @@ class _OverviewTabScreenState extends State<OverviewTabScreen> {
 
   Future<void> _selectCustomDateRange() async {
     final now = DateTime.now();
-    final range = await showDateRangePicker(
+    final range = await showAppDateRangePicker(
       context: context,
       firstDate: DateTime(1900),
       lastDate: now,

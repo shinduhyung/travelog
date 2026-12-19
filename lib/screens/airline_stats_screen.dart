@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:jidoapp/utils/app_date_picker.dart';
 import 'package:jidoapp/l10n/app_localizations.dart';
 import 'package:jidoapp/models/airline_model.dart';
 import 'package:jidoapp/providers/airline_provider.dart';
@@ -384,7 +385,7 @@ class _MostFlownState extends State<_MostFlown> {
 
   Future<void> _pickRange() async {
     final now = DateTime.now();
-    final picked = await showDateRangePicker(
+    final picked = await showAppDateRangePicker(
       context: context,
       firstDate: DateTime(2000),
       lastDate: now,
@@ -863,7 +864,7 @@ class _AirlineTypeStatsCardState extends State<_AirlineTypeStatsCard> {
   }
 
   Future<void> _pickRange() async {
-    final picked = await showDateRangePicker(
+    final picked = await showAppDateRangePicker(
       context: context,
       firstDate: DateTime(2000),
       lastDate: DateTime.now(),

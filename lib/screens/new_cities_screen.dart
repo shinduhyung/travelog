@@ -5,6 +5,7 @@ import 'package:country_flags/country_flags.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:jidoapp/l10n/app_localizations.dart';
+import 'package:jidoapp/widgets/region_filter_bar.dart';
 import 'package:jidoapp/models/city_model.dart';
 import 'package:jidoapp/models/country_model.dart';
 import 'package:jidoapp/providers/city_provider.dart';
@@ -44,6 +45,10 @@ class NewCitiesScreen extends StatefulWidget {
 class _NewCitiesScreenState extends State<NewCitiesScreen> {
   final _search = TextEditingController();
   List<(String, String)>? _entries;
+  RegionFilter _region = const RegionFilter();
+
+  RegionPlace _placeOf(String iso, CountryProvider countries) =>
+      (countries: [?countries.countriesByIso[iso]], city: '');
 
   @override
   void initState() {
@@ -80,7 +85,8 @@ class _NewCitiesScreenState extends State<NewCitiesScreen> {
           preferredSize: const Size.fromHeight(64),
           child: Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-            child: TextField(
+            child: Row(children: [
+              Expanded(child: TextField(
               controller: _search,
               textInputAction: TextInputAction.search,
               decoration: InputDecoration(
@@ -102,7 +108,16 @@ class _NewCitiesScreenState extends State<NewCitiesScreen> {
                   borderSide: BorderSide.none,
                 ),
               ),
-            ),
+              )),
+              const SizedBox(width: 8),
+              RegionFilterButton(
+                filter: _region,
+                accent: _orange,
+                showCity: false,
+                places: () => (_entries ?? const []).map((e) => _placeOf(e.$2, countryProvider)),
+                onChanged: (value) => setState(() => _region = value),
+              ),
+            ]),
           ),
         ),
       ),
@@ -127,6 +142,7 @@ class _NewCitiesScreenState extends State<NewCitiesScreen> {
     final groups = <String, List<City>>{};
     for (final city in NewCities.match(entries, cityProvider.allCities)) {
       final iso = city.countryIsoA2;
+      if (!_region.matches(_placeOf(iso, countryProvider))) continue;
       if (query.isNotEmpty &&
           !city.name.toLowerCase().contains(query) &&
           !AppLocale.instance.matchesCountry(countries[iso]?.name ?? iso, query)) {

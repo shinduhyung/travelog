@@ -2,6 +2,7 @@
 
 import 'package:flutter/material.dart';
 import 'package:jidoapp/l10n/app_localizations.dart';
+import 'package:jidoapp/widgets/region_filter_bar.dart';
 import 'package:flutter/services.dart';
 import 'package:jidoapp/models/airport_model.dart';
 import 'package:jidoapp/models/airport_visit_entry.dart';
@@ -76,6 +77,12 @@ class AirportsScreen extends StatefulWidget {
 class _AirportsScreenState extends State<AirportsScreen> {
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
+  RegionFilter _region = const RegionFilter();
+
+  RegionPlace _placeOf(Airport airport, CountryProvider countries) => (
+        countries: [?countries.countriesByIso[airport.country.toUpperCase()]],
+        city: '',
+      );
 
   AirportColorMode _colorMode = AirportColorMode.byUseCount;
   AirportSortOption _currentSortOption = AirportSortOption.byCounts;
@@ -1433,6 +1440,9 @@ class _AirportsScreenState extends State<AirportsScreen> {
           }
 
           List<Airport> filteredList = airportProvider.allAirports.where((airport) {
+            if (!_region.isEmpty && !_region.matches(_placeOf(airport, countryProvider))) {
+              return false;
+            }
             final query = _searchQuery.toLowerCase();
             final matchesSearchQuery = query.isEmpty ||
                 airport.name.toLowerCase().contains(query) ||
@@ -1542,8 +1552,10 @@ class _AirportsScreenState extends State<AirportsScreen> {
     ];
     return Column(
       children: [
-        Container(
-          margin: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+          child: Row(children: [
+        Expanded(child: Container(
           height: 48,
           decoration: BoxDecoration(
             color: Colors.white,
@@ -1566,6 +1578,22 @@ class _AirportsScreenState extends State<AirportsScreen> {
               contentPadding: const EdgeInsets.symmetric(vertical: 14),
             ),
           ),
+        )),
+            const SizedBox(width: 8),
+            RegionFilterButton(
+              filter: _region,
+              accent: Colors.blue.shade700,
+              showCity: false,
+              places: () {
+                final countries = context.read<CountryProvider>();
+                return context
+                    .read<AirportProvider>()
+                    .allAirports
+                    .map((a) => _placeOf(a, countries));
+              },
+              onChanged: (value) => setState(() => _region = value),
+            ),
+          ]),
         ),
         SizedBox(
           height: 40,

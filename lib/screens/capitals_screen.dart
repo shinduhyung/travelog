@@ -4,6 +4,7 @@ import 'dart:async';
 import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:jidoapp/l10n/app_localizations.dart';
+import 'package:jidoapp/widgets/region_filter_bar.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:jidoapp/models/city_model.dart';
@@ -28,6 +29,27 @@ class _CapitalsScreenState extends State<CapitalsScreen> {
   Timer? _debounce;
   final TextEditingController _searchController = TextEditingController();
   bool _isMapReady = false;
+  RegionFilter _region = const RegionFilter();
+
+  RegionPlace _placeOf(City city, CountryProvider countries) =>
+      (countries: [?countries.countriesByIso[city.countryIsoA2]], city: '');
+
+  void _setRegion(RegionFilter value) {
+    setState(() => _region = value);
+    _updateVisibleCities();
+    if (value.isEmpty || !_isMapReady) return;
+    final points = [
+      for (final c in _getTargetCities(
+          context.read<CityProvider>(), context.read<CountryProvider>()))
+        LatLng(c.latitude, c.longitude),
+    ];
+    if (points.isEmpty) return;
+    _mapController.fitCamera(CameraFit.bounds(
+      bounds: LatLngBounds.fromPoints(points),
+      padding: const EdgeInsets.all(28),
+      maxZoom: 6,
+    ));
+  }
   String? _highlightedCityName;
   String? _tappedCityNameForTag;
 
@@ -71,7 +93,7 @@ class _CapitalsScreenState extends State<CapitalsScreen> {
 
     final visibleCities = targetCities.where((city) {
       final latLng = LatLng(city.latitude, city.longitude);
-      return bounds.contains(latLng);
+      return !_region.isEmpty || bounds.contains(latLng);
     }).toList();
 
     if (mounted) {
@@ -122,6 +144,12 @@ class _CapitalsScreenState extends State<CapitalsScreen> {
           targetCities.add(cityObj);
         }
       }
+    }
+
+    if (!_region.isEmpty) {
+      targetCities = targetCities
+          .where((c) => _region.matches(_placeOf(c, countryProvider)))
+          .toList();
     }
 
     final query = _searchController.text.toLowerCase();
@@ -321,7 +349,8 @@ class _CapitalsScreenState extends State<CapitalsScreen> {
       children: [
         Padding(
           padding: const EdgeInsets.all(12.0),
-          child: TextField(
+          child: Row(children: [
+            Expanded(child: TextField(
             controller: _searchController,
             decoration: InputDecoration(
               hintText: tr(widget.isLargestMode ? 'Search Largest Cities' : 'Search Capitals'),
@@ -340,7 +369,19 @@ class _CapitalsScreenState extends State<CapitalsScreen> {
               )
                   : null,
             ),
-          ),
+            )),
+            const SizedBox(width: 8),
+            RegionFilterButton(
+              filter: _region,
+              accent: Colors.amber,
+              showCountry: false,
+              showCity: false,
+              // One city per country, so the countries stand for the list.
+              places: () => countryProvider.allCountries
+                  .map((c) => (countries: [c], city: '')),
+              onChanged: _setRegion,
+            ),
+          ]),
         ),
 
         Padding(

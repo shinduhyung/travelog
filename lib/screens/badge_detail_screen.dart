@@ -3,6 +3,7 @@ import 'package:jidoapp/widgets/city_tour_navigation.dart';
 
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:jidoapp/utils/app_date_picker.dart';
 import 'package:jidoapp/l10n/app_localizations.dart';
 import 'package:intl/intl.dart';
 import 'package:jidoapp/models/badge_model.dart';
@@ -1562,7 +1563,7 @@ class _LandmarkVisitEditorCardState extends State<_LandmarkVisitEditorCard> {
   }
 
   Future<void> _selectDate(BuildContext context) async {
-    final p = await showDatePicker(context: context,
+    final p = await showAppDatePicker(context: context,
         initialDate: DateTime(_year ?? DateTime.now().year, _month ?? 1, _day ?? 1),
         firstDate: DateTime(1900), lastDate: DateTime(2100));
     if (p != null && mounted) setState(() { _year = p.year; _month = p.month; _day = p.day; });
@@ -1724,7 +1725,7 @@ class _UnescoVisitEditorInBadgeState extends State<_UnescoVisitEditorInBadge> {
   }
 
   Future<void> _selectDate(BuildContext context) async {
-    final p = await showDatePicker(context: context,
+    final p = await showAppDatePicker(context: context,
         initialDate: DateTime(_year ?? DateTime.now().year, _month ?? 1, _day ?? 1),
         firstDate: DateTime(1900), lastDate: DateTime(2100));
     if (p != null && mounted) setState(() { _year = p.year; _month = p.month; _day = p.day; });
@@ -1875,7 +1876,7 @@ class _CityVisitCardState extends State<_CityVisitCard> {
   }
 
   Future<void> _selectDate(BuildContext context, bool isArrival) async {
-    final DateTime? picked = await showDatePicker(
+    final DateTime? picked = await showAppDatePicker(
       context: context,
       initialDate: (isArrival ? _arrivalDate : _departureDate) ?? DateTime.now(),
       firstDate: DateTime(1900),

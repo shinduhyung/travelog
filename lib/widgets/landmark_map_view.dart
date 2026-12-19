@@ -139,10 +139,14 @@ class LandmarkMapFilterBar extends StatelessWidget {
     required this.filter,
     required this.onFilter,
     this.hint = 'Search...',
+    this.trailing,
   });
 
   final LandmarkMapTheme theme;
   final String hint;
+
+  /// Shown beside the search field.
+  final Widget? trailing;
 
   final TextEditingController controller;
   final LandmarkListFilter filter;
@@ -180,7 +184,8 @@ class LandmarkMapFilterBar extends StatelessWidget {
 
     return Column(
       children: [
-        TextField(
+        Row(children: [
+        Expanded(child: TextField(
           controller: controller,
           style: const TextStyle(fontSize: 14),
           decoration: InputDecoration(
@@ -200,7 +205,9 @@ class LandmarkMapFilterBar extends StatelessWidget {
               borderSide: BorderSide(color: theme.accent),
             ),
           ),
-        ),
+        )),
+        if (trailing != null) ...[const SizedBox(width: 8), trailing!],
+        ]),
         const SizedBox(height: 7),
         Container(
           padding: const EdgeInsets.all(3),

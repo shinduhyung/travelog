@@ -1,5 +1,6 @@
 import 'package:jidoapp/widgets/city_tour_navigation.dart';
 import 'package:flutter/material.dart';
+import 'package:jidoapp/utils/app_date_picker.dart';
 import 'package:jidoapp/l10n/app_localizations.dart';
 import 'package:provider/provider.dart';
 import 'package:country_flags/country_flags.dart';
@@ -772,7 +773,7 @@ class _LandmarkVisitEditorCardState extends State<_LandmarkVisitEditorCard> {
   }
 
   Future<void> _selectDate(BuildContext context) async {
-    final p = await showDatePicker(context: context,
+    final p = await showAppDatePicker(context: context,
         initialDate: DateTime(_year ?? DateTime.now().year, _month ?? 1, _day ?? 1),
         firstDate: DateTime(1900), lastDate: DateTime(2100));
     if (p != null && mounted) setState(() { _year = p.year; _month = p.month; _day = p.day; });
@@ -898,7 +899,7 @@ class _FavoritesCityVisitCard extends StatelessWidget {
         subtitle: range.userDefinedDuration != null ? Text(tr('${range.userDefinedDuration} days')) : null,
         trailing: IconButton(icon: const Icon(Icons.delete_outline, color: Colors.redAccent), onPressed: onDelete),
         onTap: () async {
-          final picked = await showDateRangePicker(
+          final picked = await showAppDateRangePicker(
             context: context,
             initialDateRange: (range.arrival != null && range.departure != null) ? DateTimeRange(start: range.arrival!, end: range.departure!) : null,
             firstDate: DateTime(1950),

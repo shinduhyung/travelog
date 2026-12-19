@@ -2,6 +2,7 @@
 
 import 'package:jidoapp/models/airport_model.dart';
 import 'package:flutter/material.dart';
+import 'package:jidoapp/utils/app_date_picker.dart';
 import 'package:jidoapp/l10n/app_localizations.dart';
 import 'package:intl/intl.dart';
 import 'package:jidoapp/models/airline_model.dart';
@@ -780,7 +781,7 @@ class _AirlineDetailScreenState extends State<AirlineDetailScreen> {
                     decoration:  InputDecoration(labelText: tr('Date'), icon: Icon(Icons.calendar_today)),
                     readOnly: true,
                     onTap: () async {
-                      DateTime? picked = await showDatePicker(context: context, initialDate: DateTime.now(), firstDate: DateTime(2000), lastDate: DateTime(2101));
+                      DateTime? picked = await showAppDatePicker(context: context, initialDate: DateTime.now(), firstDate: DateTime(2000), lastDate: DateTime(2101));
                       if (picked != null) {
                         dateController.text = DateFormat('yyyy-MM-dd').format(picked);
                       }

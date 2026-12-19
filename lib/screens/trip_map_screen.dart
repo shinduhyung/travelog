@@ -3,6 +3,7 @@
 import 'dart:math';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'package:jidoapp/utils/app_date_picker.dart';
 import 'package:jidoapp/l10n/app_localizations.dart';
 import 'package:flutter_map/flutter_map.dart'; // 이 단일 임포트만으로 모든 관련 클래스를 사용하도록 합니다.
 import 'package:latlong2/latlong.dart';
@@ -2454,7 +2455,7 @@ class _TripMapScreenState extends State<TripMapScreen>
 // 날짜 선택 필드
                     GestureDetector(
                       onTap: () async {
-                        final DateTime? picked = await showDatePicker(
+                        final DateTime? picked = await showAppDatePicker(
                           context: dialogContext,
                           initialDate: selectedDate ?? DateTime.now(),
                           firstDate: DateTime(2020),
@@ -2786,7 +2787,7 @@ class _TripMapScreenState extends State<TripMapScreen>
                     // 날짜 선택 필드
                     GestureDetector(
                       onTap: () async {
-                        final DateTime? picked = await showDatePicker(
+                        final DateTime? picked = await showAppDatePicker(
                           context: dialogContext,
                           initialDate: selectedDate ?? DateTime.now(),
                           firstDate: DateTime(2020),

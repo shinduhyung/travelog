@@ -32,6 +32,7 @@ import 'dart:convert';
 import 'package:jidoapp/widgets/city_report_screen.dart';
 import 'package:jidoapp/utils/storage_name.dart';
 import 'package:flutter/material.dart';
+import 'package:jidoapp/utils/app_date_picker.dart';
 import 'package:jidoapp/l10n/app_localizations.dart';
 import 'package:flutter/services.dart' show rootBundle, AssetManifest;
 import 'package:provider/provider.dart';
@@ -1518,7 +1519,7 @@ class _FlightSearchCardState extends State<_FlightSearchCard> {
   }
 
   Future<void> _pickDate() async {
-    final picked = await showDatePicker(
+    final picked = await showAppDatePicker(
       context: context,
       initialDate: _date,
       firstDate: DateTime.now(),

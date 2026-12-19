@@ -1,5 +1,6 @@
 // lib/screens/ai_summary_screen.dart
 import 'package:flutter/material.dart';
+import 'package:jidoapp/utils/app_date_picker.dart';
 import 'package:jidoapp/services/screen_tracking.dart';
 import 'package:jidoapp/l10n/app_localizations.dart';
 import 'package:flutter/services.dart'; // 👈 이 줄을 추가하세요.
@@ -2218,7 +2219,7 @@ class _AiSummaryScreenState extends State<AiSummaryScreen> {
     }
 
     Future<void> _selectDate(BuildContext context, TextEditingController controller) async {
-      final DateTime? picked = await showDatePicker(
+      final DateTime? picked = await showAppDatePicker(
         context: context,
         initialDate: DateTime.now(),
         firstDate: DateTime(1900),
@@ -2688,7 +2689,7 @@ class _AiSummaryScreenState extends State<AiSummaryScreen> {
     }
 
     Future<void> _selectDate(BuildContext context, TextEditingController controller) async {
-      final DateTime? picked = await showDatePicker(
+      final DateTime? picked = await showAppDatePicker(
         context: context,
         initialDate: DateTime.tryParse(controller.text) ?? DateTime.now(),
         firstDate: DateTime(1900),
@@ -3369,7 +3370,7 @@ class _AiSummaryScreenState extends State<AiSummaryScreen> {
     bool isAirlineListVisible = false;
 
     Future<void> _selectFlightDate(BuildContext context) async {
-      final DateTime? picked = await showDatePicker(
+      final DateTime? picked = await showAppDatePicker(
         context: context,
         initialDate: DateTime.now(),
         firstDate: DateTime(1900),
@@ -3687,7 +3688,7 @@ class _AiSummaryScreenState extends State<AiSummaryScreen> {
     bool isAirlineListVisible = false;
 
     Future<void> _selectFlightDate(BuildContext context) async {
-      final DateTime? picked = await showDatePicker(
+      final DateTime? picked = await showAppDatePicker(
         context: context,
         initialDate: DateTime.tryParse(flightDateController.text) ?? DateTime.now(),
         firstDate: DateTime(1900),
@@ -4243,7 +4244,7 @@ class _AiSummaryScreenState extends State<AiSummaryScreen> {
     final TextEditingController durationMinutesController = TextEditingController();
 
     Future<void> _selectDate(BuildContext context) async {
-      final DateTime? picked = await showDatePicker(
+      final DateTime? picked = await showAppDatePicker(
         context: context,
         initialDate: DateTime.now(),
         firstDate: DateTime(1900),
@@ -4445,7 +4446,7 @@ class _AiSummaryScreenState extends State<AiSummaryScreen> {
     final TextEditingController durationMinutesController = TextEditingController(text: initialDurationMinutes.toString());
 
     Future<void> _selectDate(BuildContext context) async {
-      final DateTime? picked = await showDatePicker(
+      final DateTime? picked = await showAppDatePicker(
         context: context,
         initialDate: DateTime.tryParse(dateController.text) ?? DateTime.now(),
         firstDate: DateTime(1900),
@@ -4895,7 +4896,7 @@ class _AiSummaryScreenState extends State<AiSummaryScreen> {
     final TextEditingController durationMinutesController = TextEditingController();
 
     Future<void> _selectDate(BuildContext context) async {
-      final DateTime? picked = await showDatePicker(
+      final DateTime? picked = await showAppDatePicker(
         context: context,
         initialDate: DateTime.now(),
         firstDate: DateTime(1900),
@@ -5092,7 +5093,7 @@ class _AiSummaryScreenState extends State<AiSummaryScreen> {
     final TextEditingController durationMinutesController = TextEditingController(text: initialDurationMinutes.toString());
 
     Future<void> _selectDate(BuildContext context) async {
-      final DateTime? picked = await showDatePicker(
+      final DateTime? picked = await showAppDatePicker(
         context: context,
         initialDate: DateTime.tryParse(dateController.text) ?? DateTime.now(),
         firstDate: DateTime(1900),
@@ -5539,7 +5540,7 @@ class _AiSummaryScreenState extends State<AiSummaryScreen> {
     final TextEditingController durationMinutesController = TextEditingController();
 
     Future<void> _selectDate(BuildContext context) async {
-      final DateTime? picked = await showDatePicker(
+      final DateTime? picked = await showAppDatePicker(
         context: context,
         initialDate: DateTime.now(),
         firstDate: DateTime(1900),
@@ -5736,7 +5737,7 @@ class _AiSummaryScreenState extends State<AiSummaryScreen> {
     final TextEditingController durationMinutesController = TextEditingController(text: initialDurationMinutes.toString());
 
     Future<void> _selectDate(BuildContext context) async {
-      final DateTime? picked = await showDatePicker(
+      final DateTime? picked = await showAppDatePicker(
         context: context,
         initialDate: DateTime.tryParse(dateController.text) ?? DateTime.now(),
         firstDate: DateTime(1900),
@@ -6183,7 +6184,7 @@ class _AiSummaryScreenState extends State<AiSummaryScreen> {
     final TextEditingController durationMinutesController = TextEditingController();
 
     Future<void> _selectDate(BuildContext context) async {
-      final DateTime? picked = await showDatePicker(
+      final DateTime? picked = await showAppDatePicker(
         context: context,
         initialDate: DateTime.now(),
         firstDate: DateTime(1900),
@@ -6380,7 +6381,7 @@ class _AiSummaryScreenState extends State<AiSummaryScreen> {
     final TextEditingController durationMinutesController = TextEditingController(text: initialDurationMinutes.toString());
 
     Future<void> _selectDate(BuildContext context) async {
-      final DateTime? picked = await showDatePicker(
+      final DateTime? picked = await showAppDatePicker(
         context: context,
         initialDate: DateTime.tryParse(dateController.text) ?? DateTime.now(),
         firstDate: DateTime(1900),
@@ -6982,7 +6983,7 @@ class _AiSummaryScreenState extends State<AiSummaryScreen> {
             }
 
             Future<void> _pickDate() async {
-              final DateTime? picked = await showDatePicker(
+              final DateTime? picked = await showAppDatePicker(
                 context: context,
                 initialDate: DateTime.now(),
                 firstDate: DateTime(1900),
@@ -7104,7 +7105,7 @@ class _AiSummaryScreenState extends State<AiSummaryScreen> {
             builder: (context, setDialogState) {
               Future<void> _pickDate() async {
                 final DateTime initial = DateTime.tryParse(dateController.text) ?? DateTime.now();
-                final DateTime? picked = await showDatePicker(
+                final DateTime? picked = await showAppDatePicker(
                   context: context,
                   initialDate: initial,
                   firstDate: DateTime(1900),
@@ -7519,7 +7520,7 @@ class _AiSummaryScreenState extends State<AiSummaryScreen> {
 
     Future<void> _pickDate(StateSetter setDialogState) async {
       final DateTime initialDate = DateTime.tryParse(dateController.text) ?? DateTime.now();
-      final DateTime? picked = await showDatePicker(
+      final DateTime? picked = await showAppDatePicker(
         context: context,
         initialDate: initialDate,
         firstDate: DateTime(1990),
@@ -7648,7 +7649,7 @@ class _AiSummaryScreenState extends State<AiSummaryScreen> {
         return StatefulBuilder(
           builder: (context, setDialogState) {
             Future<void> _pickDate() async {
-              final DateTime? picked = await showDatePicker(
+              final DateTime? picked = await showAppDatePicker(
                 context: context,
                 initialDate: DateTime.now(),
                 firstDate: DateTime(1990),

@@ -282,6 +282,9 @@ class _CountriesMapScreenState extends State<CountriesMapScreen> {
       }
     }
 
+    // 디자인 선택은 이 화면 안에서만 유효하다. 화면을 벗어나면 기본 지도로 복귀.
+    SharedPreferences.getInstance().then((p) => p.remove(_mapThemeKey));
+
     SystemChrome.setPreferredOrientations(DeviceOrientation.values);
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     super.dispose();

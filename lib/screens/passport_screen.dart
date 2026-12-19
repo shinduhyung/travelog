@@ -2,6 +2,7 @@
 
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:jidoapp/utils/app_date_picker.dart';
 import 'package:jidoapp/l10n/app_localizations.dart';
 import 'package:jidoapp/models/country_model.dart';
 import 'package:cached_network_image/cached_network_image.dart';
@@ -654,7 +655,7 @@ class _PassportScreenState extends State<PassportScreen> {
       last = DateTime(2100);
     }
 
-    DateTime? picked = await showDatePicker(
+    DateTime? picked = await showAppDatePicker(
       context: context,
       initialDate: initial,
       firstDate: first,

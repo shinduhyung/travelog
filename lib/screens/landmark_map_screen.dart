@@ -9,6 +9,7 @@ import 'package:collection/collection.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:jidoapp/l10n/app_localizations.dart';
+import 'package:jidoapp/widgets/region_filter_bar.dart';
 import 'package:flutter/services.dart';
 import 'package:country_flags/country_flags.dart';
 import 'package:flutter_colorpicker/flutter_colorpicker.dart';
@@ -107,6 +108,42 @@ class _LandmarkMapScreenState extends State<LandmarkMapScreen> {
 
   late final LandmarkMapTheme _theme = LandmarkMapTheme.of(widget.title);
   LandmarkListFilter _listFilter = LandmarkListFilter.all;
+  RegionFilter _region = const RegionFilter();
+
+  RegionPlace _placeOf(Landmark item, CountryProvider countries) => (
+        countries: [
+          for (final iso in item.countriesIsoA3) ?countries.countriesByIso[iso],
+        ],
+        city: item.city,
+      );
+
+  void _setRegion(RegionFilter value) {
+    setState(() {
+      _region = value;
+      _selectedItem = null;
+    });
+    _filterVisibleItems();
+    if (value.isEmpty || !_isMapReady) return;
+    final countries = context.read<CountryProvider>();
+    final matching = widget.allItems
+        .where((item) =>
+            value.matches(_placeOf(item, countries)) &&
+            (item.latitude != 0 || item.longitude != 0))
+        .toList();
+    // A place shared with other countries may be pinned far outside this one.
+    final local =
+        matching.where((item) => item.countriesIsoA3.length == 1).toList();
+    final points = [
+      for (final item in local.isEmpty ? matching : local)
+        LatLng(item.latitude, item.longitude),
+    ];
+    if (points.isEmpty) return;
+    _mapController.fitCamera(CameraFit.bounds(
+      bounds: LatLngBounds.fromPoints(points),
+      padding: const EdgeInsets.all(28),
+      maxZoom: 10,
+    ));
+  }
 
   // Toggles
   bool _showUnvisited = false;
@@ -300,11 +337,18 @@ class _LandmarkMapScreenState extends State<LandmarkMapScreen> {
 
   void _filterVisibleItems() {
     if (!mounted) return;
-    final bounds = _isMapReady ? _mapController.camera.visibleBounds : null;
+    // A chosen region lists all its places, wherever the map is looking.
+    final bounds = _isMapReady && _region.isEmpty
+        ? _mapController.camera.visibleBounds
+        : null;
+    final countries = context.read<CountryProvider>();
     final searchQuery = _searchController.text.toLowerCase();
 
     final newVisibleItems = widget.allItems.where((item) {
       if (item.latitude == 0.0 && item.longitude == 0.0) return false;
+      if (!_region.isEmpty && !_region.matches(_placeOf(item, countries))) {
+        return false;
+      }
       final isInBounds = bounds?.contains(LatLng(item.latitude, item.longitude)) ?? true;
       final matchesSearch = item.name.toLowerCase().contains(searchQuery);
       return isInBounds && matchesSearch;
@@ -469,6 +513,16 @@ class _LandmarkMapScreenState extends State<LandmarkMapScreen> {
                     child: LandmarkMapFilterBar(
  theme: theme,
                       controller: _searchController,
+                      trailing: RegionFilterButton(
+                        filter: _region,
+                        accent: theme.accent,
+                        places: () {
+                          final countries = context.read<CountryProvider>();
+                          return widget.allItems
+                              .map((item) => _placeOf(item, countries));
+                        },
+                        onChanged: _setRegion,
+                      ),
                       filter: _listFilter,
                       onFilter: (value) => setState(() {
                         _listFilter = value;

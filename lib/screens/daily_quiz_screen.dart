@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:jidoapp/utils/app_date_picker.dart';
 import 'package:jidoapp/l10n/app_localizations.dart';
 import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -2321,7 +2322,7 @@ class _LandmarkVisitEditorCardState extends State<_LandmarkVisitEditorCard> {
       _day ?? DateTime.now().day,
     );
 
-    final DateTime? picked = await showDatePicker(
+    final DateTime? picked = await showAppDatePicker(
       context: context,
       initialDate: initialDate,
       firstDate: DateTime(1900),

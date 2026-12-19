@@ -1,6 +1,7 @@
 // lib/screens/film_festivals_screen.dart
 
 import 'package:flutter/material.dart';
+import 'package:jidoapp/utils/app_date_picker.dart';
 import 'package:jidoapp/l10n/app_localizations.dart';
 import 'package:provider/provider.dart';
 import 'package:collection/collection.dart';
@@ -345,7 +346,7 @@ class _LandmarkVisitEditorCardState extends State<_LandmarkVisitEditorCard> {
   }
 
   Future<void> _selectDate(BuildContext context) async {
-    final picked = await showDatePicker(
+    final picked = await showAppDatePicker(
       context: context,
       initialDate: DateTime(_year ?? DateTime.now().year, _month ?? 1, _day ?? 1),
       firstDate: DateTime(1900), lastDate: DateTime(2100),

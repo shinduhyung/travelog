@@ -2,6 +2,7 @@
 
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:jidoapp/utils/app_date_picker.dart';
 import 'package:jidoapp/l10n/app_localizations.dart';
 import 'package:provider/provider.dart';
 import 'package:image_picker/image_picker.dart';
@@ -109,7 +110,7 @@ class _LandmarkVisitEditorCardState extends State<LandmarkVisitEditorCard> {
       _day ?? DateTime.now().day,
     );
 
-    final DateTime? picked = await showDatePicker(
+    final DateTime? picked = await showAppDatePicker(
       context: context,
       initialDate: initialDate,
       firstDate: DateTime(1900),

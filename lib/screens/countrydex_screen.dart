@@ -5,6 +5,7 @@ import 'package:jidoapp/services/subscription_service.dart';
 import 'package:jidoapp/widgets/country_region_access_gate.dart';
 import 'package:flutter/material.dart';
 import 'package:jidoapp/l10n/app_localizations.dart';
+import 'package:jidoapp/widgets/region_filter_bar.dart';
 import 'package:jidoapp/models/country_model.dart';
 import 'package:jidoapp/models/visit_details_model.dart';
 import 'package:jidoapp/models/admin_region.dart';
@@ -69,6 +70,8 @@ class _CountryDexScreenState extends State<CountryDexScreen> {
       }
     });
   }
+
+  RegionFilter _region = const RegionFilter();
 
   @override
   void dispose() {
@@ -206,7 +209,8 @@ class _CountryDexScreenState extends State<CountryDexScreen> {
         // 1. Country Search Bar
         Padding(
           padding: const EdgeInsets.all(16.0),
-          child: TextField(
+          child: Row(children: [
+            Expanded(child: TextField(
             controller: _searchController, // Attached the controller here
             onChanged: (value) {
               setState(() {
@@ -239,7 +243,20 @@ class _CountryDexScreenState extends State<CountryDexScreen> {
                 horizontal: 20,
               ),
             ),
-          ),
+            )),
+            const SizedBox(width: 8),
+            RegionFilterButton(
+              filter: _region,
+              accent: mintDark,
+              showCountry: false,
+              showCity: false,
+              places: () => context
+                  .read<CountryProvider>()
+                  .filteredCountries
+                  .map((c) => (countries: [c], city: '')),
+              onChanged: (value) => setState(() => _region = value),
+            ),
+          ]),
         ),
 
         // 2. Visit Order Sort Direction Button
@@ -321,7 +338,9 @@ class _CountryDexScreenState extends State<CountryDexScreen> {
 
               // 1st Filtering: Provider's filter + Search Query
               List<Country> countriesToDisplay = provider.filteredCountries
-                  .where((c) => AppLocale.instance.matchesCountry(c.name, _searchQuery))
+                  .where((c) =>
+                      _region.matches((countries: [c], city: '')) &&
+                      AppLocale.instance.matchesCountry(c.name, _searchQuery))
                   .toList();
 
               final visitDetailsMap = provider.visitDetails;

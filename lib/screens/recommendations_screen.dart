@@ -3,6 +3,7 @@ import 'package:jidoapp/widgets/discover_scaffold.dart';
 // lib/screens/recommendations_screen.dart
 
 import 'package:flutter/material.dart';
+import 'package:jidoapp/utils/app_date_picker.dart';
 import 'package:jidoapp/l10n/app_localizations.dart';
 import 'package:provider/provider.dart';
 import 'package:country_flags/country_flags.dart';
@@ -1173,7 +1174,7 @@ class _LandmarkVisitEditorCardState extends State<_LandmarkVisitEditorCard> {
   }
 
   Future<void> _selectDate(BuildContext context) async {
-    final p = await showDatePicker(
+    final p = await showAppDatePicker(
       context: context,
       initialDate: DateTime(
         _year ?? DateTime.now().year,
@@ -1498,7 +1499,7 @@ class _RecommendationCityVisitCard extends StatelessWidget {
           onPressed: onDelete,
         ),
         onTap: () async {
-          final picked = await showDateRangePicker(
+          final picked = await showAppDateRangePicker(
             context: context,
             initialDateRange: (range.arrival != null && range.departure != null)
                 ? DateTimeRange(start: range.arrival!, end: range.departure!)

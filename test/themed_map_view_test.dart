@@ -13,7 +13,7 @@ void main() {
     await tester.runAsync(() async {
       // 실제 화면처럼 빌드할 때마다 새 Set을 넘긴다.
       Widget build() => MaterialApp(home: ThemedMapView(theme: MapTheme.modern.first, visited: {'KOR', 'JPN'}));
-      for (var i = 0; i < 900 && !(tester.any(find.byType(ThemedMapView)) && tester.state<ThemedMapViewState>(find.byType(ThemedMapView)).isReady); i++) {
+      for (var i = 0; i < 200 && !(tester.any(find.byType(ThemedMapView)) && tester.state<ThemedMapViewState>(find.byType(ThemedMapView)).isReady); i++) {
         await tester.pumpWidget(build());
         await Future<void>.delayed(const Duration(milliseconds: 50));
       }

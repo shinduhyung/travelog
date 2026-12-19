@@ -5,6 +5,7 @@ import 'dart:async';
 import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:jidoapp/l10n/app_localizations.dart';
+import 'package:jidoapp/widgets/region_filter_bar.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
@@ -117,6 +118,30 @@ class _CitiesScreenState extends State<CitiesScreen> {
   bool _filterWishlist = false;
   bool _filterHome = false;
   bool _filterLived = false;
+  RegionFilter _region = const RegionFilter();
+
+  RegionPlace _placeOf(City city, CountryProvider countries) => (
+    countries: [?countries.countriesByIso[city.countryIsoA2]],
+    city: '',
+  );
+
+  void _setRegion(RegionFilter value) {
+    setState(() => _region = value);
+    _updateVisibleCities();
+    if (value.isEmpty || !_isMapReady) return;
+    final countries = context.read<CountryProvider>();
+    final points = [
+      for (final city in context.read<CityProvider>().allCities)
+        if (value.matches(_placeOf(city, countries)))
+          LatLng(city.latitude, city.longitude),
+    ];
+    if (points.isEmpty) return;
+    _mapController.fitCamera(CameraFit.bounds(
+      bounds: LatLngBounds.fromPoints(points),
+      padding: const EdgeInsets.all(28),
+      maxZoom: 9,
+    ));
+  }
 
   SizingMode? _sizingMode = SizingMode.population;
   double _fixedMarkerRadius = 2.5;
@@ -257,9 +282,13 @@ class _CitiesScreenState extends State<CitiesScreen> {
     final cityProvider = Provider.of<CityProvider>(context, listen: false);
     final bounds = _mapController.camera.visibleBounds;
     final searchQuery = _searchController.text.toLowerCase();
+    final countries = context.read<CountryProvider>();
 
     final newVisibleCities = cityProvider.allCities.where((city) {
-      final isInBounds = bounds.contains(LatLng(city.latitude, city.longitude));
+      // A chosen region lists all its cities, wherever the map is looking.
+      final isInBounds = _region.isEmpty
+          ? bounds.contains(LatLng(city.latitude, city.longitude))
+          : _region.matches(_placeOf(city, countries));
       final matchesSearch = city.name.toLowerCase().contains(searchQuery);
 
       if (!isInBounds) return false;
@@ -1186,7 +1215,8 @@ class _CitiesScreenState extends State<CitiesScreen> {
       children: [
         Padding(
           padding: const EdgeInsets.all(8.0),
-          child: TextField(
+          child: Row(children: [
+            Expanded(child: TextField(
             controller: _searchController,
             decoration: InputDecoration(
               labelText: tr('Search Cities'),
@@ -1198,7 +1228,17 @@ class _CitiesScreenState extends State<CitiesScreen> {
                   onPressed: () => _searchController.clear())
                   : null,
             ),
-          ),
+            )),
+            const SizedBox(width: 8),
+            RegionFilterButton(
+              filter: _region,
+              accent: Colors.amber,
+              showCity: false,
+              places: () => cityProvider.allCities
+                  .map((c) => _placeOf(c, countryProvider)),
+              onChanged: _setRegion,
+            ),
+          ]),
         ),
         _buildFilterSwitches(),
         Expanded(

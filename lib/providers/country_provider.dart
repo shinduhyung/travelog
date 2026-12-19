@@ -828,6 +828,21 @@ class CountryProvider with ChangeNotifier {
 
   List<Country> get filteredCountries => allCountries;
 
+  /// Countries and territories by ISO A2 and A3 code, whatever the territory
+  /// setting, so that every place can be traced to its region.
+  Map<String, Country> get countriesByIso {
+    if (!identical(_countriesByIsoSource, _rawCountries)) {
+      _countriesByIsoSource = _rawCountries;
+      _countriesByIso = {
+        for (final c in _rawCountries) ...{c.isoA2: c, c.isoA3: c},
+      };
+    }
+    return _countriesByIso;
+  }
+
+  List<Country>? _countriesByIsoSource;
+  Map<String, Country> _countriesByIso = const {};
+
   Set<String> get visitedCountries => _visitDetails.keys
       .where((name) => _visitDetails[name]?.isVisited ?? false)
       .toSet();

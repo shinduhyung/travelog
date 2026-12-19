@@ -577,7 +577,7 @@ class _CountriesMenuScreenState extends State<CountriesMenuScreen> {
     if (!mounted) return;
     await showMapThemePicker(
       context,
-      selected: MapTheme.usable(prefs.getString(mapThemePrefKey)),
+      selected: null,
       onSelected: (theme) async {
         if (theme == null) {
           await prefs.remove(mapThemePrefKey);

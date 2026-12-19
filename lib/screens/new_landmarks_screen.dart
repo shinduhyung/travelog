@@ -3,6 +3,7 @@ import 'package:country_flags/country_flags.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:jidoapp/l10n/app_localizations.dart';
+import 'package:jidoapp/widgets/region_filter_bar.dart';
 import 'package:jidoapp/models/country_model.dart';
 import 'package:jidoapp/models/landmarks_model.dart';
 import 'package:jidoapp/providers/country_provider.dart';
@@ -30,6 +31,7 @@ class NewLandmarksScreen extends StatefulWidget {
 class _NewLandmarksScreenState extends State<NewLandmarksScreen> {
   final _search = TextEditingController();
   Set<String>? _names;
+  RegionFilter _region = const RegionFilter();
 
   @override
   void initState() {
@@ -103,7 +105,8 @@ class _NewLandmarksScreenState extends State<NewLandmarksScreen> {
           preferredSize: const Size.fromHeight(64),
           child: Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-            child: TextField(
+            child: Row(children: [
+              Expanded(child: TextField(
               controller: _search,
               textInputAction: TextInputAction.search,
               decoration: InputDecoration(
@@ -125,7 +128,24 @@ class _NewLandmarksScreenState extends State<NewLandmarksScreen> {
                   borderSide: BorderSide.none,
                 ),
               ),
-            ),
+              )),
+              const SizedBox(width: 8),
+              RegionFilterButton(
+                filter: _region,
+                accent: _teal,
+                showCity: false,
+                places: () => provider.allLandmarks
+                    .where((l) => _names?.contains(l.name) ?? false)
+                    .map((l) => (
+                          countries: [
+                            for (final iso in l.countriesIsoA3)
+                              ?countryProvider.countriesByIso[iso],
+                          ],
+                          city: '',
+                        )),
+                onChanged: (value) => setState(() => _region = value),
+              ),
+            ]),
           ),
         ),
       ),
@@ -147,6 +167,12 @@ class _NewLandmarksScreenState extends State<NewLandmarksScreen> {
       if (!names.contains(landmark.name)) continue;
       // A landmark shared by two countries is listed under both.
       for (final iso in landmark.countriesIsoA3) {
+        if (!_region.matches((
+          countries: [?countryProvider.countriesByIso[iso]],
+          city: '',
+        ))) {
+          continue;
+        }
         if (query.isNotEmpty &&
             !landmark.name.toLowerCase().contains(query) &&
             !AppLocale.instance.matchesCountry(

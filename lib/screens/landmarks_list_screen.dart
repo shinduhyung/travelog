@@ -5,6 +5,7 @@ import 'package:jidoapp/utils/storage_name.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:jidoapp/l10n/app_localizations.dart';
+import 'package:jidoapp/widgets/region_filter_bar.dart';
 import 'package:provider/provider.dart';
 import 'package:flutter_rating_bar/flutter_rating_bar.dart';
 import 'package:image_picker/image_picker.dart';
@@ -43,6 +44,14 @@ class _LandmarksListScreenState extends State<LandmarksListScreen> {
   // State Variables
   LandmarkSortOption _sortOption = LandmarkSortOption.country;
   bool _showVisitedOnly = false;
+  RegionFilter _region = const RegionFilter();
+
+  RegionPlace _placeOf(Landmark item, CountryProvider cp) => (
+        countries: [
+          for (final iso in item.countriesIsoA3) ?cp.countriesByIso[iso],
+        ],
+        city: item.city,
+      );
 
   @override
   void initState() {
@@ -273,6 +282,9 @@ class _LandmarksListScreenState extends State<LandmarksListScreen> {
       if (_showVisitedOnly && !provider.visitedLandmarks.contains(item.name)) {
         return false;
       }
+      if (!_region.isEmpty && !_region.matches(_placeOf(item, countryProvider))) {
+        return false;
+      }
       if (searchQuery.isNotEmpty) {
         final matchesName = item.name.toLowerCase().contains(searchQuery);
         final matchesCountry = item.countriesIsoA3.any((iso) =>
@@ -486,8 +498,13 @@ class _LandmarksListScreenState extends State<LandmarksListScreen> {
         final Map<String, List<Landmark>> groupedMap = _processData(allRelatedItems, provider, countryProvider);
         final List<String> sortedGroupKeys = groupedMap.keys.toList();
 
-        final visitedCount = allRelatedItems.where((i) => provider.visitedLandmarks.contains(i.name)).length;
-        final totalCount = allRelatedItems.length;
+        final regionItems = _region.isEmpty
+            ? allRelatedItems
+            : allRelatedItems
+                .where((i) => _region.matches(_placeOf(i, countryProvider)))
+                .toList();
+        final visitedCount = regionItems.where((i) => provider.visitedLandmarks.contains(i.name)).length;
+        final totalCount = regionItems.length;
         final percentage = totalCount > 0 ? (visitedCount / totalCount) : 0.0;
         final themeColor = Theme.of(context).primaryColor;
         final imagePath = _getHeaderImagePath();
@@ -499,7 +516,7 @@ class _LandmarksListScreenState extends State<LandmarksListScreen> {
               slivers: [
                 SliverToBoxAdapter(
                   child: _buildHeader(context, imagePath, _headerColors[imagePath] ?? themeColor,
-                      percentage, visitedCount, totalCount, allRelatedItems),
+                      percentage, visitedCount, totalCount, regionItems),
                 ),
 
                 SliverToBoxAdapter(
@@ -507,7 +524,8 @@ class _LandmarksListScreenState extends State<LandmarksListScreen> {
                     padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
                     child: Column(
                       children: [
-                        Container(
+                        Row(children: [
+                        Expanded(child: Container(
                           decoration: BoxDecoration(
                             color: Colors.white,
                             borderRadius: BorderRadius.circular(16),
@@ -528,7 +546,16 @@ class _LandmarksListScreenState extends State<LandmarksListScreen> {
                               suffixIcon: _searchController.text.isNotEmpty ? IconButton(icon: Icon(Icons.clear, color: Colors.grey[400]), onPressed: () => _searchController.clear()) : null,
                             ),
                           ),
-                        ),
+                        )),
+                        const SizedBox(width: 8),
+                        RegionFilterButton(
+                            filter: _region,
+                            accent: themeColor,
+                            places: () => allRelatedItems
+                                .map((i) => _placeOf(i, countryProvider)),
+                            onChanged: (value) => setState(() => _region = value),
+                          ),
+                        ]),
                         const SizedBox(height: 12),
 
                         Row(

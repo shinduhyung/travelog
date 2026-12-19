@@ -2,6 +2,7 @@
 
 import 'package:flutter/material.dart';
 import 'package:jidoapp/l10n/app_localizations.dart';
+import 'package:jidoapp/widgets/region_filter_bar.dart';
 import 'package:provider/provider.dart';
 import 'dart:ui'; // BackdropFilter, ImageFilter 사용을 위해 추가
 import 'package:collection/collection.dart';
@@ -37,6 +38,14 @@ class _UnescoSitesScreenState extends State<UnescoSitesScreen> {
   String? _typeFilter; // null shows every type
   bool _visitedOnly = false;
   bool _wishlistOnly = false;
+  RegionFilter _region = const RegionFilter();
+
+  RegionPlace _placeOf(UnescoSite site, CountryProvider countries) => (
+        countries: [
+          for (final iso in site.countriesIsoA3) ?countries.countriesByIso[iso],
+        ],
+        city: site.city,
+      );
 
   // Visit Log States
   bool _isLogExpanded = false;
@@ -99,6 +108,7 @@ class _UnescoSitesScreenState extends State<UnescoSitesScreen> {
                 iso.toLowerCase().contains(query));
         if (!matches) return false;
       }
+      if (!_region.isEmpty && !_region.matches(_placeOf(item, countryProvider))) return false;
       if (_visitedOnly && !_isAnyVisited(provider, item)) return false;
       if (_wishlistOnly && !provider.wishlistedSites.contains(item.name)) return false;
       return _typeFilter == null || item.type == _typeFilter;
@@ -107,7 +117,9 @@ class _UnescoSitesScreenState extends State<UnescoSitesScreen> {
 
     final grouped = <String, List<UnescoSite>>{};
     for (final item in filtered) {
-      final iso = item.countriesIsoA3.isNotEmpty ? item.countriesIsoA3.first : 'Other';
+      // A shared site is listed under the country being filtered for.
+      final iso = _region.country ??
+          (item.countriesIsoA3.isNotEmpty ? item.countriesIsoA3.first : 'Other');
       grouped.putIfAbsent(names[iso] ?? iso, () => []).add(item);
     }
     return {for (final key in grouped.keys.toList()..sort()) key: grouped[key]!};
@@ -183,7 +195,25 @@ class _UnescoSitesScreenState extends State<UnescoSitesScreen> {
                   _buildLogCard(context, provider),
                   const SizedBox(height: 10),
                 ],
-                _buildSearchField(),
+                Row(children: [
+                  Expanded(child: _buildSearchField()),
+                  const SizedBox(width: 8),
+                  Builder(builder: (context) {
+                    final countries = context.read<CountryProvider>();
+                    return RegionFilterButton(
+                      filter: _region,
+                      accent: _accentDeep,
+                      places: () => provider.allSites
+                          .map((site) => _placeOf(site, countries)),
+                      onChanged: (value) => setState(() {
+                        _region = value;
+                        // One country left: show its sites straight away.
+                        _expandedCountry =
+                            countries.isoToCountryNameMap[value.country];
+                      }),
+                    );
+                  }),
+                ]),
                 const SizedBox(height: 10),
                 _buildTypeFilters(),
                 const SizedBox(height: 4),

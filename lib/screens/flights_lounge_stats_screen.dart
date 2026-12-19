@@ -1,6 +1,7 @@
 // lib/screens/flights_lounge_stats_screen.dart
 
 import 'package:flutter/material.dart';
+import 'package:jidoapp/utils/app_date_picker.dart';
 import 'package:jidoapp/l10n/app_localizations.dart';
 import 'package:provider/provider.dart';
 import 'package:jidoapp/providers/airport_provider.dart';
@@ -207,7 +208,7 @@ class _LoungeStatsScreenState extends State<LoungeStatsScreen> {
   }
 
   void _showCustomDateRangePicker() async {
-    final picked = await showDateRangePicker(
+    final picked = await showAppDateRangePicker(
       context: context,
       firstDate: DateTime(2000),
       lastDate: DateTime.now(),
