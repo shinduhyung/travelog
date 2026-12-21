@@ -78,7 +78,7 @@ class CityStamp extends StatelessWidget {
   Widget build(BuildContext context) {
     final asset = kCityStampAssets[city];
     return Semantics(
-      label: tr(city),
+      label: city,
       image: true,
       child: Transform.rotate(
         angle: angle * math.pi / 180,
@@ -87,7 +87,7 @@ class CityStamp extends StatelessWidget {
           height: size,
           child: asset != null
               ? Image.asset(asset, filterQuality: FilterQuality.medium, excludeFromSemantics: true)
-              : _NameStamp(name: tr(city), size: size),
+              : _NameStamp(name: city, size: size),
         ),
       ),
     );
@@ -401,7 +401,7 @@ class CityPassportPage extends StatelessWidget {
                   const SizedBox(width: 10),
                   Flexible(
                     child: Text(
-                      tr(city).toUpperCase(),
+                      city.toUpperCase(),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
@@ -450,7 +450,7 @@ class CityPassportPage extends StatelessWidget {
           child: Semantics(
             button: true,
             checked: landmark.visited,
-            label: tr(landmark.name),
+            label: landmark.name,
             child: SizedBox(
               width: size,
               height: size,
@@ -466,7 +466,7 @@ class CityPassportPage extends StatelessWidget {
           child: Padding(
             padding: const EdgeInsets.fromLTRB(2, 5, 2, 0),
             child: Text(
-              tr(landmark.name),
+              landmark.name,
               textAlign: TextAlign.center,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,

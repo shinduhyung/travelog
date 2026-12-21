@@ -7,6 +7,7 @@ import 'package:jidoapp/models/country_model.dart';
 import 'package:jidoapp/providers/country_provider.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:provider/provider.dart';
+import 'package:jidoapp/widgets/bordered_polygon_layer.dart';
 
 class ClimateMapScreen extends StatefulWidget {
   const ClimateMapScreen({super.key});
@@ -96,7 +97,7 @@ class _ClimateMapScreenState extends State<ClimateMapScreen> {
               ),
             ),
             children: [
-              PolygonLayer(polygons: allMapPolygons),
+              BorderedPolygonLayer(polygons: allMapPolygons),
             ],
           ),
           Positioned(

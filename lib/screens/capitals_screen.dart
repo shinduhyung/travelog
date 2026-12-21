@@ -14,6 +14,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:provider/provider.dart';
 import 'package:collection/collection.dart';
 import 'package:country_flags/country_flags.dart';
+import 'package:jidoapp/widgets/bordered_polygon_layer.dart';
 
 class CapitalsScreen extends StatefulWidget {
   final bool isLargestMode;
@@ -278,7 +279,7 @@ class _CapitalsScreenState extends State<CapitalsScreen> {
             onTap: _onMapTap,
           ),
           children: [
-            PolygonLayer(
+            BorderedPolygonLayer(
               polygons: countryProvider.allCountries.expand((country) {
                 return country.polygonsData.map((polygonData) => Polygon(
                   points: polygonData.first,

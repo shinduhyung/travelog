@@ -305,6 +305,22 @@ class AppLocale extends ChangeNotifier with WidgetsBindingObserver {
         (aliases[localized]?.any((alias) => alias.contains(search)) ?? false);
   }
 
+  final _placeNames = <String>{};
+
+  /// Landmark and World Heritage names stay English in every language: only
+  /// some of them exist in the catalogs, so translating them mixes languages.
+  /// Catches names that reach [translate] through shared widgets. Names that
+  /// could also be interface words must be shown without tr().
+  void keepInEnglish(Iterable<String> names) {
+    _placeNames.addAll(names.map((name) => name.toLowerCase()));
+    _cache.clear();
+  }
+
+  bool _isPlaceName(String value) =>
+      value.length < 250 &&
+      _placeNames.contains(value.trim().toLowerCase()) &&
+      !_countries.containsKey(value.trim());
+
   String countryName(String name) =>
       isEnglish ? name : (_countries[name] ?? name);
 
@@ -342,6 +358,7 @@ class AppLocale extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   String _translateFromCatalog(String value) {
+    if (_isPlaceName(value)) return value;
     final exact = _messages[value] ?? _countries[value];
     if (exact != null) return exact;
     final trimmed = value.trim();

@@ -8,6 +8,7 @@ import 'package:jidoapp/providers/language_provider.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:jidoapp/widgets/bordered_polygon_layer.dart';
 
 // isDominant 헬퍼 함수
 bool isDominant(String language, Country country) {
@@ -143,7 +144,7 @@ class _LanguageMapScreenState extends State<LanguageMapScreen> {
               ),
             ),
             children: [
-              PolygonLayer(polygons: allMapPolygons),
+              BorderedPolygonLayer(polygons: allMapPolygons),
             ],
           ),
           _buildMapLegend(context),

@@ -18,6 +18,7 @@ import 'package:intl/intl.dart';
 
 import 'package:jidoapp/models/city_model.dart';
 import 'package:jidoapp/models/landmarks_model.dart';
+import 'package:jidoapp/widgets/landmark_photo.dart';
 import 'package:jidoapp/models/visit_date_model.dart';
 import 'package:jidoapp/models/visit_details_model.dart';
 import 'package:jidoapp/providers/city_provider.dart';
@@ -117,13 +118,6 @@ class _CityDetailSheetState extends State<_CityDetailSheet> {
     }
   }
 
-  String _toSnake(String s) {
-    String r = s.toLowerCase();
-    r = r.replaceAll(RegExp(r"[''`]"), '');
-    r = r.replaceAll(RegExp(r'[^a-z0-9\s]'), '');
-    return r.trim().replaceAll(RegExp(r'\s+'), '_');
-  }
-
   String get _heroUrl {
     // 예외: San José (코스타리카) vs San Jose (미국)
     String filename;
@@ -134,8 +128,6 @@ class _CityDetailSheetState extends State<_CityDetailSheet> {
     }
     return 'https://firebasestorage.googleapis.com/v0/b/proboscis-2025.firebasestorage.app/o/ranked_cities%2F$filename.jpg.jpg?alt=media';
   }
-  String _lmUrl(String name) =>
-      'https://firebasestorage.googleapis.com/v0/b/proboscis-2025.firebasestorage.app/o/countrydex%2F${_toSnake(name)}.jpg?alt=media';
 
   String _flag(String iso) {
     if (iso.length != 2) return '';
@@ -243,10 +235,10 @@ class _CityDetailSheetState extends State<_CityDetailSheet> {
         child: Column(children: [
           Expanded(child: Stack(children: [
             ClipRRect(borderRadius: const BorderRadius.vertical(top: Radius.circular(14)),
-                child: CachedNetworkImage(imageUrl: _lmUrl(lm.name), fit: BoxFit.cover,
+                child: LandmarkPhoto(urls: landmarkCardImageUrls(lm),
                     width: double.infinity, height: double.infinity,
-                    placeholder: (_, __) => Container(color: themeColor.withOpacity(0.12)),
-                    errorWidget: (_, __, ___) => Container(color: themeColor.withOpacity(0.12),
+                    placeholder: Container(color: themeColor.withOpacity(0.12)),
+                    fallback: Container(color: themeColor.withOpacity(0.12),
                         child: Icon(Icons.landscape_outlined, color: themeColor.withOpacity(0.4), size: 32)))),
             if (isVisited) Positioned(top: 6, right: 6,
                 child: Container(padding: const EdgeInsets.all(2),

@@ -111,7 +111,7 @@ class LandmarkChecklist {
       return item.city;
     }
     // 기본값이면 국가명으로 대체
-    return provider.getCountryNames(item.countriesIsoA3);
+    return tr(provider.getCountryNames(item.countriesIsoA3));
   }
   // --------------------------------------------------------
 
@@ -225,7 +225,7 @@ class LandmarkChecklist {
                 subtitle: Padding(
                   padding: const EdgeInsets.only(top: 4),
                   child: Text(
-                    tr(_getDisplayCityName(landmark, landmarksProvider)),
+                    _getDisplayCityName(landmark, landmarksProvider),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
@@ -408,7 +408,7 @@ class LandmarkChecklist {
                     Padding(
                       padding: const EdgeInsets.only(top: 4),
                       child: Text(
-                        tr(_getDisplayCityName(landmark, landmarksProvider)),
+                        _getDisplayCityName(landmark, landmarksProvider),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(

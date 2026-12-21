@@ -637,7 +637,7 @@ class _TopLandmarksScreenState extends State<TopLandmarksScreen> {
                                           ),
                                           const SizedBox(height: 4),
                                           Text(
-                                            tr(_getDisplayCityName(item)),
+                                            _getDisplayCityName(item),
                                             maxLines: 1,
                                             overflow: TextOverflow.ellipsis,
                                             style: TextStyle(
@@ -773,7 +773,7 @@ class _TopLandmarksScreenState extends State<TopLandmarksScreen> {
                     )
                   else
                     Text(
-                      tr(_getDisplayCityName(item)),
+                      _getDisplayCityName(item),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
@@ -999,7 +999,7 @@ class _TopLandmarksScreenState extends State<TopLandmarksScreen> {
                                         if (displayCity.trim().isNotEmpty) ...[
                                           const SizedBox(height: 6),
                                           Text(
-                                            tr(displayCity),
+                                            displayCity,
                                             maxLines: 1,
                                             overflow: TextOverflow.ellipsis,
                                             style: TextStyle(

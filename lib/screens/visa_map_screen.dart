@@ -6,6 +6,7 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:jidoapp/models/country_model.dart';
 import 'package:jidoapp/models/visa_data_model.dart';
 import 'package:latlong2/latlong.dart';
+import 'package:jidoapp/widgets/bordered_polygon_layer.dart';
 
 class VisaMapScreen extends StatelessWidget {
   final List<Country> allCountries;
@@ -72,7 +73,7 @@ class VisaMapScreen extends StatelessWidget {
                 ),
               ),
               children: [
-                PolygonLayer(polygons: allPolygons),
+                BorderedPolygonLayer(polygons: allPolygons),
               ],
             ),
             // Floating title overlay for the map

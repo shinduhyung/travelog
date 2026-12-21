@@ -817,22 +817,15 @@ class _PassportScreenState extends State<PassportScreen> {
           }
         });
 
-        List<_RankedPassportItem> displayList = [];
-        int currentRank = 0;
-        int lastScore = -1;
-
-        for (var entry in filteredPassportList) {
-          int score = entry.value.visaFreeCountries;
-          if (score != lastScore) {
-            currentRank++;
-            lastScore = score;
-          }
-          displayList.add(_RankedPassportItem(
-            rank: currentRank,
-            iso: entry.key,
-            data: entry.value,
-          ));
-        }
+        // Ranks come from the full list, so a search does not renumber them.
+        final displayList = [
+          for (final entry in filteredPassportList)
+            _RankedPassportItem(
+              rank: entry.value.powerRank,
+              iso: entry.key,
+              data: entry.value,
+            ),
+        ];
 
         return Column(
           children: [

@@ -19,6 +19,7 @@ import 'package:jidoapp/providers/trip_log_provider.dart';
 import 'package:jidoapp/providers/unesco_provider.dart';
 import 'package:jidoapp/providers/visa_provider.dart';
 import 'package:jidoapp/services/subscription_service.dart';
+import 'package:jidoapp/widgets/map_border_style.dart';
 import 'package:jidoapp/widgets/subscription_sheet.dart';
 import 'package:provider/provider.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -36,6 +37,7 @@ class SettingsScreen extends StatefulWidget {
 class _SettingsScreenState extends State<SettingsScreen> {
   ThemeMode _themeMode = ThemeMode.system;
   bool _useWhiteBorders = false;
+  double _borderThickness = MapBorderStyle.standard;
   bool _isLoading = true;
 
   @override
@@ -48,6 +50,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final prefs = await SharedPreferences.getInstance();
     final themeString = prefs.getString('themeMode') ?? 'system';
     _useWhiteBorders = prefs.getBool('useWhiteBorders') ?? false;
+    _borderThickness = MapBorderStyle.read(prefs).thickness;
 
     if (mounted) {
       setState(() {
@@ -416,6 +419,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ),
                     value: _useWhiteBorders,
                     onChanged: _setUseWhiteBorders,
+                  ),
+                  ListTile(
+                    leading: const Icon(Icons.line_weight_rounded),
+                    title: Text(tr('Border Thickness')),
+                    subtitle: Slider(
+                      value: _borderThickness,
+                      max: MapBorderStyle.max,
+                      divisions: 20,
+                      onChanged: (value) =>
+                          setState(() => _borderThickness = value),
+                      onChangeEnd: MapBorderStyle.save,
+                    ),
                   ),
                   const Divider(),
 

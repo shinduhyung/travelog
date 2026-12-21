@@ -34,6 +34,7 @@ import 'package:jidoapp/screens/login_prompt_screen.dart';
 import 'package:jidoapp/screens/countries_share.dart';
 import 'package:screenshot/screenshot.dart';
 import 'package:jidoapp/services/home_widget_service.dart';
+import 'package:jidoapp/widgets/map_border_style.dart';
 
 class CountriesMenuScreen extends StatefulWidget {
   final bool isActive;
@@ -927,7 +928,9 @@ class _CountriesMenuScreenState extends State<CountriesMenuScreen> {
                                                 urlTemplate: '',
                                                 backgroundColor: Colors.white,
                                               ),
-                                              VisitedWorldMapLayer(
+                                              ValueListenableBuilder(
+                                                valueListenable: MapBorderStyle.current,
+                                                builder: (context, border, _) => VisitedWorldMapLayer(
                                                 countries:
                                                     provider.allCountries,
                                                 visitedCountries:
@@ -935,6 +938,15 @@ class _CountriesMenuScreenState extends State<CountriesMenuScreen> {
                                                 continentColors:
                                                     provider.continentColors,
                                                 showRegions: _showRegions,
+                                                countryBorderWidth: border.width(
+                                                  0.5,
+                                                  maxScale: MapBorderStyle.previewMapScale,
+                                                ),
+                                                regionBorderWidth: border.width(
+                                                  0.2,
+                                                  maxScale: MapBorderStyle.previewMapScale,
+                                                ),
+                                              ),
                                               ),
                                             ],
                                           ),

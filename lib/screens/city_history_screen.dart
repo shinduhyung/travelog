@@ -7,6 +7,7 @@ import 'package:jidoapp/models/city_model.dart';
 import 'package:jidoapp/providers/city_provider.dart';
 import 'package:jidoapp/screens/city_stats_map_screen.dart';
 import 'package:jidoapp/screens/cities_screen.dart';
+import 'package:jidoapp/widgets/city_rank_widgets.dart';
 import 'package:collection/collection.dart';
 import 'dart:math' as math;
 
@@ -28,7 +29,6 @@ String _cf(City city){final iso=city.countryIsoA2.trim();return iso.length==2?_f
 const Map<String,String> _im={'Afghanistan':'AF','Albania':'AL','Algeria':'DZ','Argentina':'AR','Armenia':'AM','Australia':'AU','Austria':'AT','Azerbaijan':'AZ','Bahrain':'BH','Bangladesh':'BD','Belarus':'BY','Belgium':'BE','Bolivia':'BO','Brazil':'BR','Bulgaria':'BG','Cambodia':'KH','Canada':'CA','Chile':'CL','China':'CN','Colombia':'CO','Croatia':'HR','Cuba':'CU','Czech Republic':'CZ','Czechia':'CZ','Denmark':'DK','Ecuador':'EC','Egypt':'EG','Ethiopia':'ET','Finland':'FI','France':'FR','Georgia':'GE','Germany':'DE','Ghana':'GH','Greece':'GR','Guatemala':'GT','Hong Kong':'HK','Hungary':'HU','India':'IN','Indonesia':'ID','Iran':'IR','Iraq':'IQ','Ireland':'IE','Israel':'IL','Italy':'IT','Jamaica':'JM','Japan':'JP','Jordan':'JO','Kazakhstan':'KZ','Kenya':'KE','Kuwait':'KW','Lebanon':'LB','Libya':'LY','Malaysia':'MY','Mexico':'MX','Morocco':'MA','Myanmar':'MM','Nepal':'NP','Netherlands':'NL','New Zealand':'NZ','Nigeria':'NG','Norway':'NO','Pakistan':'PK','Panama':'PA','Paraguay':'PY','Peru':'PE','Philippines':'PH','Poland':'PL','Portugal':'PT','Qatar':'QA','Romania':'RO','Russia':'RU','Saudi Arabia':'SA','Senegal':'SN','Serbia':'RS','Singapore':'SG','Slovakia':'SK','Slovenia':'SI','South Africa':'ZA','South Korea':'KR','Korea':'KR','Republic of Korea':'KR','Spain':'ES','Sri Lanka':'LK','Sudan':'SD','Sweden':'SE','Switzerland':'CH','Syria':'SY','Taiwan':'TW','Tanzania':'TZ','Thailand':'TH','Tunisia':'TN','Turkey':'TR','Turkiye':'TR','Ukraine':'UA','United Arab Emirates':'AE','UAE':'AE','United Kingdom':'GB','UK':'GB','United States':'US','USA':'US','United States of America':'US','Uruguay':'UY','Uzbekistan':'UZ','Venezuela':'VE','Vietnam':'VN','Yemen':'YE','Zimbabwe':'ZW','North Korea':'KP','Democratic Republic of the Congo':'CD','Congo':'CG','Ivory Coast':'CI','Dominican Republic':'DO','El Salvador':'SV','Costa Rica':'CR','Honduras':'HN','Nicaragua':'NI','Puerto Rico':'PR'};
 
 class _C{static const Color bg=Color(0xFFF7F7F5),surface=Colors.white,ink=Color(0xFF141414),inkMid=Color(0xFF5C5C5C),inkLight=Color(0xFFAAAAAA),divider=Color(0xFFE8E8E4);}
-const Map<String,Color> _cc={'Asia':Color(0xFFF48FB1),'Europe':Color(0xFFFFCA28),'Africa':Color(0xFF8D6E63),'North America':Color(0xFF90CAF9),'South America':Color(0xFF66BB6A),'Oceania':Color(0xFFCE93D8)};
 class _HC{static const Color history=Color(0xFF7A5C3C),imperial=Color(0xFF6B3D99);}
 
 class CityHistoryTabScreen extends StatelessWidget{
@@ -48,9 +48,9 @@ class CityHistoryTabScreen extends StatelessWidget{
       final pct=imperialNames.isNotEmpty?imperialVisited/imperialNames.length:0.0;
 
       return SingleChildScrollView(physics:const BouncingScrollPhysics(),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-        const _SH(label:'RANKINGS'),
+        const SizedBox(height:16),
         Padding(padding:const EdgeInsets.symmetric(horizontal:16),child:_OldestCard(allData:allOldest,visitedNames:visited,useDefaultColor:provider.useDefaultCityRankingBarColor)),
-        const _SH(label:'COLLECTIONS'),
+        const SizedBox(height:16),
         // Summary bar: "0 of 1 collections" (단 1개)
         Padding(padding:const EdgeInsets.symmetric(horizontal:16),child:Container(
           padding:const EdgeInsets.all(16),
@@ -79,8 +79,6 @@ class CityHistoryScreen extends StatelessWidget{
   const CityHistoryScreen({super.key});
   @override Widget build(BuildContext context)=>const CityHistoryTabScreen();
 }
-
-class _SH extends StatelessWidget{final String label;const _SH({required this.label});@override Widget build(BuildContext context)=>Padding(padding:const EdgeInsets.fromLTRB(16,24,16,12),child:Row(children:[Flexible(child:Text(tr(label),maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:11,fontWeight:FontWeight.w700,letterSpacing:2.0,color:_C.inkLight))),const SizedBox(width:12),Expanded(child:Container(height:1,color:_C.divider))]));}
 
 class _OldestCard extends StatefulWidget{
   final List<City> allData;final Set<String> visitedNames;final bool useDefaultColor;
@@ -120,32 +118,9 @@ class _OldestCardState extends State<_OldestCard>{
             final age=item.altitude;
             final topVal=_list.isNotEmpty?_list.first.altitude.abs():1;
             final barFrac=topVal==0?0.0:(age.abs()/topVal).toDouble().clamp(0.0,1.0);
-            final barColor=widget.useDefaultColor?_HC.history:(_cc[item.continent]??_HC.history);
+            final barColor=widget.useDefaultColor?_HC.history:cityRankContinentColor(item,fallback:_HC.history);
             final ageStr=age<0?'${age.abs()} BC':'$age AD';
-            return GestureDetector(
-              onTap:()=>_showCityModal(context,item),
-              child:Container(
-                margin:const EdgeInsets.symmetric(vertical:3),
-                padding:const EdgeInsets.symmetric(horizontal:10,vertical:10),
-                decoration:BoxDecoration(color:isV?_HC.history.withOpacity(0.05):Colors.transparent,borderRadius:BorderRadius.circular(8),border:Border(left:BorderSide(color:isV?_HC.history:Colors.transparent,width:2.5))),
-                child:Row(children:[
-                  SizedBox(width:28,child:Text(tr(rank<=3?(rank==1?'🥇':rank==2?'🥈':'🥉'):'$rank'),style:TextStyle(fontSize:rank<=3?16:12,fontWeight:FontWeight.w700,color:_C.inkLight),textAlign:TextAlign.center)),
-                  const SizedBox(width:10),
-                  Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-                    Row(children:[
-                      Expanded(child:Text(item.name,style:TextStyle(fontSize:13,fontWeight:isV?FontWeight.w700:FontWeight.w500,color:_C.ink),overflow:TextOverflow.ellipsis)),
-                      if(isV)...[const SizedBox(width:4),const Icon(Icons.check_circle_rounded,size:14,color:_HC.history)],
-                      const SizedBox(width:6),
-                      Text(tr(ageStr),style:const TextStyle(fontSize:13,fontWeight:FontWeight.w700,color:_C.ink)),
-                    ]),
-                    const SizedBox(height:5),
-                    ClipRRect(borderRadius:BorderRadius.circular(3),child:LinearProgressIndicator(value:barFrac,minHeight:3,backgroundColor:_C.divider,valueColor:AlwaysStoppedAnimation<Color>(barColor))),
-                    const SizedBox(height:3),
-                    Row(children:[Text(tr(_cf(item)),style:const TextStyle(fontSize:11)),const SizedBox(width:4),Flexible(child:Text(tr(item.country),maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:10,color:_C.inkLight)))]),
-                  ])),
-                ]),
-              ),
-            );
+            return CityRankRow(rank:rank,city:item,valueText:ageStr,barFraction:barFrac,visited:isV,barColor:barColor,onTap:()=>_showCityModal(context,item));
           },
         )),
       ]),

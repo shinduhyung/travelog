@@ -191,7 +191,7 @@ class TopOrchestrasScreen extends StatelessWidget {
                                 ),
                                 const SizedBox(height: 4),
                                 Text(
-                                  tr(name),
+                                  name,
                                   style: TextStyle(
                                     fontSize: 13,
                                     color: Colors.grey[600],

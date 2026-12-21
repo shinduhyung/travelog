@@ -276,7 +276,7 @@ class _TopCathedralsScreenState extends State<TopCathedralsScreen> {
     required Landmark? landmark,
     required bool visited,
   }) {
-    final name = tr(cathedral.name);
+    final name = cathedral.name;
     final ground = top + itemHeight;
     void open() => _open(cathedral, landmark);
     return [
@@ -354,7 +354,7 @@ class _TopCathedralsScreenState extends State<TopCathedralsScreen> {
                             ),
                           ),
                           Text(
-                            tr(cathedral.shortName),
+                            cathedral.shortName,
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                             textAlign: left ? TextAlign.left : TextAlign.right,
@@ -401,7 +401,7 @@ class _TopCathedralsScreenState extends State<TopCathedralsScreen> {
         key: ValueKey('visit-${cathedral.art}'),
         onPressed: onDot,
         tooltip:
-            '${tr(visited ? 'Visited' : 'Add Visit')} · ${tr(cathedral.name)}',
+            '${tr(visited ? 'Visited' : 'Add Visit')} · ${cathedral.name}',
         padding: EdgeInsets.zero,
         icon: Container(
           width: 19,

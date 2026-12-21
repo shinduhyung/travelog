@@ -27,7 +27,7 @@ import landmarks as lmk
 
 HERE = ds.HERE
 ASSETS = ds.ROOT / "assets"
-PARTNER = "partner_id=EMZVISH&utm_medium=online_publisher"
+PARTNER = "partner_id=EMZVISH&utm_medium=online_publisher&mkt_cmp=true"  # mkt_cmp: phones open the tour, not a search list
 
 SYSTEM = ("You are a careful travel editor. Reply with one JSON object only. Use only names and URLs "
           "given in the input; never invent landmarks, tours, prices or facts. Write in plain English.")

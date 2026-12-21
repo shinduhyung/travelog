@@ -505,7 +505,7 @@ class _CityTiersScreenState extends State<CityTiersScreen> {
                     SizedBox(
                       width: 110,
                       child: Text(
-                        tr(n),
+                        n,
                         maxLines: 1,
                         style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
                         overflow: TextOverflow.ellipsis,

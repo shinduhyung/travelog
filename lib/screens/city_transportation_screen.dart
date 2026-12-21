@@ -11,6 +11,7 @@ import 'package:collection/collection.dart';
 import 'dart:math' as math;
 import 'package:jidoapp/screens/cities_screen.dart';
 import 'package:jidoapp/widgets/stat_lock_guard.dart';
+import 'package:jidoapp/widgets/city_rank_widgets.dart';
 
 // ====================================================================
 // 모달 헬퍼 (allCities에서 풀 데이터 City 조회 → 국가 테마색 보장)
@@ -51,9 +52,9 @@ class CityTransportationScreen extends StatelessWidget{
       ];
       final completed=groups.where((g){final ns=g.names??g.cities!.map((c)=>c.name).toList();return ns.isNotEmpty&&ns.every((n)=>visited.contains(n));}).length;
       return SingleChildScrollView(physics:const BouncingScrollPhysics(),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-        const _SH(label:'RANKINGS'),
+        const SizedBox(height:16),
         Padding(padding:const EdgeInsets.symmetric(horizontal:16),child:_RCard(provider:provider)),
-        const _SH(label:'COLLECTIONS'),
+        const SizedBox(height:16),
         Padding(padding:const EdgeInsets.symmetric(horizontal:16),child:_SumBar(groups:groups,visited:visited,completed:completed)),
         const SizedBox(height:16),
         ...groups.map((g)=>Padding(padding:const EdgeInsets.fromLTRB(16,0,16,12),child:_ColCard(data:g,visitedNames:visited,provider:provider))),
@@ -63,7 +64,6 @@ class CityTransportationScreen extends StatelessWidget{
   }
 }
 
-class _SH extends StatelessWidget{final String label;const _SH({required this.label});@override Widget build(BuildContext context)=>Padding(padding:const EdgeInsets.fromLTRB(16,24,16,12),child:Row(children:[Flexible(child:Text(tr(label),maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:11,fontWeight:FontWeight.w700,letterSpacing:2.0,color:_C.inkLight))),const SizedBox(width:12),Expanded(child:Container(height:1,color:_C.divider))]));}
 
 // ── Ranking Card
 class _RCard extends StatefulWidget{final CityProvider provider;const _RCard({required this.provider});@override State<_RCard> createState()=>_RCardState();}
@@ -92,27 +92,7 @@ class _RCardState extends State<_RCard>{
         Container(
           padding:const EdgeInsets.all(12),
           decoration:const BoxDecoration(border:Border(bottom:BorderSide(color:_C.divider))),
-          child:Row(
-            children:_ranks.map((r){
-              final active=r==_sel;
-              return Expanded(
-                child:GestureDetector(
-                  onTap:()=>setState((){_sel=r;_prep();}),
-                  child:AnimatedContainer(
-                    duration:const Duration(milliseconds:200),
-                    padding:const EdgeInsets.symmetric(vertical:10),
-                    margin:const EdgeInsets.symmetric(horizontal:3),
-                    decoration:BoxDecoration(color:active?_C.ink:Colors.transparent,borderRadius:BorderRadius.circular(8)),
-                    child:Row(mainAxisAlignment:MainAxisAlignment.center,children:[
-                      Icon(r.icon,size:15,color:active?Colors.white:_C.inkLight),
-                      const SizedBox(width:6),
-                      Flexible(child:FittedBox(fit:BoxFit.scaleDown,child:Text(tr(r.title),maxLines:1,style:TextStyle(fontSize:12,fontWeight:active?FontWeight.w700:FontWeight.w400,color:active?Colors.white:_C.inkLight)))),
-                    ]),
-                  ),
-                ),
-              );
-            }).toList(),
-          ),
+          child:RankMetricDropdown<RankingInfo>(items:_ranks,value:_sel,label:(r)=>r.title,icon:(r)=>r.icon,onChanged:(r)=>setState((){_sel=r;_prep();})),
         ),
         SizedBox(height:360,child:StatLockGuard(
               statKey: 'city.travel.transport.${_sel.title}',
@@ -131,35 +111,7 @@ class _RCardState extends State<_RCard>{
             final barFrac=top==0?0.0:(value/top).toDouble().clamp(0.0,1.0);
             final barColor=widget.provider.useDefaultCityRankingBarColor?_sel.themeColor:(_cc[item.continent]??_sel.themeColor);
             final dStr=_sel.metricKey=='traffic'?_ft(value.toDouble()):fmt.format(value);
-            return GestureDetector(
-              onTap:()=>_showCityModal(context,item),
-              child:Container(
-                margin:const EdgeInsets.symmetric(vertical:3),
-                padding:const EdgeInsets.symmetric(horizontal:10,vertical:10),
-                decoration:BoxDecoration(
-                  color:isVisited?_sel.themeColor.withOpacity(0.05):Colors.transparent,
-                  borderRadius:BorderRadius.circular(8),
-                  border:Border(left:BorderSide(color:isVisited?_sel.themeColor:Colors.transparent,width:2.5)),
-                ),
-                child:Row(children:[
-                  SizedBox(width:28,child:Text(tr(rank<=3?(rank==1?'🥇':rank==2?'🥈':'🥉'):'$rank'),
-                      style:TextStyle(fontSize:rank<=3?16:12,fontWeight:FontWeight.w700,color:_C.inkLight),textAlign:TextAlign.center)),
-                  const SizedBox(width:10),
-                  Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-                    Row(children:[
-                      Expanded(child:Text(item.name,style:TextStyle(fontSize:13,fontWeight:isVisited?FontWeight.w700:FontWeight.w500,color:_C.ink),overflow:TextOverflow.ellipsis)),
-                      if(isVisited)...[const SizedBox(width:4),Icon(Icons.check_circle_rounded,size:14,color:_sel.themeColor)],
-                      const SizedBox(width:6),
-                      Text(tr(dStr),style:const TextStyle(fontSize:13,fontWeight:FontWeight.w700,color:_C.ink)),
-                    ]),
-                    const SizedBox(height:5),
-                    ClipRRect(borderRadius:BorderRadius.circular(3),child:LinearProgressIndicator(value:barFrac,minHeight:3,backgroundColor:_C.divider,valueColor:AlwaysStoppedAnimation<Color>(barColor))),
-                    const SizedBox(height:3),
-                    Row(children:[Text(tr(_cf(item)),style:const TextStyle(fontSize:11)),const SizedBox(width:4),Flexible(child:Text(tr(item.country),maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:10,color:_C.inkLight)))]),
-                  ])),
-                ]),
-              ),
-            );
+            return CityRankRow(rank:rank,city:item,valueText:dStr,barFraction:barFrac,visited:isVisited,barColor:barColor,onTap:()=>_showCityModal(context,item));
           },
         ),
             ),

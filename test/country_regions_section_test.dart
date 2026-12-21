@@ -5,6 +5,7 @@ import 'package:jidoapp/models/admin_region.dart';
 import 'package:jidoapp/models/country_model.dart';
 import 'package:jidoapp/providers/subregion_provider.dart';
 import 'package:jidoapp/services/admin_region_repository.dart';
+import 'package:jidoapp/widgets/country_region_access_gate.dart';
 import 'package:jidoapp/widgets/country_regions_section.dart';
 
 // These UI tests do not initialize Firebase or touch actual account records.
@@ -76,7 +77,7 @@ void main() {
   );
 
   testWidgets(
-    'whole-area fallback explains missing boundaries without visit counts',
+    'single-region country uses the normal premium gate, not an outline',
     (tester) async {
       final regions = await tester.runAsync(
         () => AdminRegionRepository.regionsFor('VA'),
@@ -92,8 +93,9 @@ void main() {
       await tester.pumpAndSettle();
       expect(
         find.textContaining('Subdivision boundaries are unavailable'),
-        findsOneWidget,
+        findsNothing,
       );
+      expect(find.byType(CountryRegionAccessGate), findsOneWidget);
       expect(find.textContaining('regions visited'), findsNothing);
       expect(find.byTooltip('Region list'), findsNothing);
       expect(find.byTooltip('Full screen'), findsNothing);

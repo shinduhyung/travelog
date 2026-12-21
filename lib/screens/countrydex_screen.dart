@@ -61,12 +61,7 @@ class _CountryDexScreenState extends State<CountryDexScreen> {
     _loadSortOption(); // Load saved sort option
     AdminRegionRepository.loadAll().then((regions) {
       if (mounted) {
-        setState(
-          () => _regionsByIsoA2 = regions.map(
-            (iso, list) =>
-                MapEntry(iso, list.where((r) => !r.isWholeArea).toList()),
-          ),
-        );
+        setState(() => _regionsByIsoA2 = regions);
       }
     });
   }

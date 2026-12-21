@@ -546,7 +546,7 @@ class _Label extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final name = tr(view.name);
+    final name = view.name;
     return Column(
       children: [
         GestureDetector(
@@ -589,7 +589,7 @@ class _Label extends StatelessWidget {
                   ),
                 ),
                 Text(
-                  tr(view.city),
+                  view.city,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(

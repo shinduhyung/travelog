@@ -1169,7 +1169,7 @@ class _ExplorerState extends State<_Explorer> {
         context: context,
         builder: (context) => AlertDialog(
           title: Text(tr('Confirm Removal')),
-          content: Text(tr('Remove all records for ${l.name}?')),
+          content: Text(tr('Remove all records for ${l.name}?', entities: [l.name])),
           actions: [
             TextButton(
                 onPressed: () => Navigator.pop(context, false),

@@ -30,6 +30,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:jidoapp/providers/auth_provider.dart';
 import 'package:jidoapp/screens/login_prompt_screen.dart';
 import 'package:jidoapp/utils/premium_access_manager.dart';
+import 'package:jidoapp/widgets/bordered_polygon_layer.dart';
+import 'package:jidoapp/widgets/map_border_style.dart';
 
 class CitiesMenuScreen extends StatefulWidget {
   const CitiesMenuScreen({super.key});
@@ -785,7 +787,8 @@ class _CitiesMenuScreenState extends State<CitiesMenuScreen> {
                                                 backgroundColor: Colors.white,
                                               ),
                                               children: [
-                                                PolygonLayer(
+                                                BorderedPolygonLayer(
+                                                  maxScale: MapBorderStyle.previewMapScale,
                                                   polygons: countryProvider
                                                       .allCountries
                                                       .expand((country) {

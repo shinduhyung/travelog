@@ -28,6 +28,7 @@ import 'package:jidoapp/providers/landmarks_provider.dart';
 import 'package:jidoapp/widgets/landmark_map_theme.dart';
 import 'package:jidoapp/widgets/landmark_map_view.dart';
 import 'package:jidoapp/widgets/landmark_detail_sheet.dart';
+import 'package:jidoapp/widgets/bordered_polygon_layer.dart';
 
 // --- Enums and Models ---
 enum MapFilter { all, visited }
@@ -673,7 +674,7 @@ class _LandmarkMapScreenState extends State<LandmarkMapScreen> {
         backgroundColor: theme.sea,
       ),
       children: [
-        PolygonLayer(
+        BorderedPolygonLayer(
           polygons: countryProvider.allCountries.expand((country) {
             return country.polygonsData.map((polygonData) => Polygon(
                   points: polygonData.first,

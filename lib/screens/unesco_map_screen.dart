@@ -23,6 +23,7 @@ import 'package:jidoapp/widgets/landmark_map_theme.dart';
 import 'package:jidoapp/widgets/landmark_map_view.dart';
 import 'package:jidoapp/widgets/unesco_dossier_sheet.dart';
 import 'package:jidoapp/widgets/unesco_temple_art.dart';
+import 'package:jidoapp/widgets/bordered_polygon_layer.dart';
 
 enum UnescoColorMode { sameColor, byVisits, byType, byRating, byContinent, wishlist }
 
@@ -437,7 +438,8 @@ class _UnescoMapScreenState extends State<UnescoMapScreen> {
         builder: (context) => AlertDialog(
           title: Text(tr('Confirm Removal')),
           content: Text(tr(
-              'Are you sure you want to remove all visit records for ${site.name}?')),
+              'Are you sure you want to remove all visit records for ${site.displayName}?',
+                        entities: [site.displayName])),
           actions: [
             TextButton(
                 onPressed: () => Navigator.pop(context, false),
@@ -800,7 +802,7 @@ class _UnescoMapScreenState extends State<UnescoMapScreen> {
         backgroundColor: theme.sea,
       ),
       children: [
-        PolygonLayer(
+        BorderedPolygonLayer(
           polygons: countryProvider.allCountries.expand((country) {
             return country.polygonsData.map((polygonData) => Polygon(
                   points: polygonData.first,

@@ -241,7 +241,7 @@ class CitySportsScreen extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               // ── 상단 요약 헤더
-              _SectionHeader(label: 'COLLECTIONS'),
+              const SizedBox(height: 16),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 child: _SportsSummaryBar(

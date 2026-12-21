@@ -27,6 +27,7 @@ import 'package:jidoapp/models/city_visit_detail_model.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:country_flags/country_flags.dart';
 import 'cities_map_share.dart';
+import 'package:jidoapp/widgets/bordered_polygon_layer.dart';
 
 enum CitiesColorMode { byVisits, byDuration, byRating, byContinent, bySubregion, sameColor }
 enum SizingMode { population, duration, visitCount }
@@ -977,7 +978,7 @@ class _CitiesScreenState extends State<CitiesScreen> {
             onTap: _onMapTap,
           ),
           children: [
-            PolygonLayer(
+            BorderedPolygonLayer(
               polygons: countryProvider.allCountries.expand((country) {
                 return country.polygonsData.map((polygonData) => Polygon(
                   points: polygonData.first,
@@ -1283,7 +1284,7 @@ class _CitiesScreenState extends State<CitiesScreen> {
                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
                           title: Text(tr('Confirm Removal'), style: GoogleFonts.poppins(fontWeight: FontWeight.bold, color: Colors.black87)),
                           content: Text(
-                              tr('Are you sure you want to remove all $recordCount visit records for ${city.name}?'),
+                              tr('Are you sure you want to remove all $recordCount visit records for ${city.name}?', entities: [city.name]),
                               style: GoogleFonts.poppins(color: Colors.black54)),
                           actions: [
                             TextButton(

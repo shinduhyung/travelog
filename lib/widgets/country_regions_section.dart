@@ -31,7 +31,6 @@ void _toggleRegion(
   String countryIsoA3,
   AdminRegion region,
 ) {
-  if (region.isWholeArea) return;
   final nowVisited = !provider.isRegionVisited(countryIsoA3, region);
   provider.setRegionVisited(countryIsoA3, region, nowVisited);
   HapticFeedback.selectionClick();
@@ -51,6 +50,8 @@ void _toggleRegion(
 }
 
 AdminRegion? _findRegionAt(LatLng point, List<AdminRegion> regions) {
+  // 구역이 하나뿐이면 작은 섬을 정확히 맞히지 않아도 선택되게 한다.
+  if (regions.length == 1 && regions.single.isWholeArea) return regions.single;
   for (final region in regions) {
     if (isPointInRegion(point, region.polygonsData)) return region;
   }
@@ -105,14 +106,10 @@ class _CountryRegionsSectionState extends State<CountryRegionsSection> {
         // 실제 로딩 실패/빈 데이터인 경우에만 숨긴다.
         if (regions.isEmpty) return const SizedBox.shrink();
 
-        // Whole-area outlines have no region feature to sell.
-        if (!regions.every((region) => region.isWholeArea)) {
-          return CountryRegionAccessGate(
-            countryIsoA2: widget.country.isoA2,
-            builder: (context) => _buildRegionContent(context, regions),
-          );
-        }
-        return _buildRegionContent(context, regions);
+        return CountryRegionAccessGate(
+          countryIsoA2: widget.country.isoA2,
+          builder: (context) => _buildRegionContent(context, regions),
+        );
       },
     );
   }
@@ -124,34 +121,6 @@ class _CountryRegionsSectionState extends State<CountryRegionsSection> {
       widget.country.isoA2,
       regions,
     );
-
-    if (regions.every((region) => region.isWholeArea)) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          widget.header,
-          ClipRRect(
-            borderRadius: BorderRadius.circular(12),
-            child: SizedBox(
-              height: 230,
-              child: _RegionMap(
-                regions: regions,
-                countryIsoA3: isoA3,
-                themeColor: themeColor,
-                bounds: bounds,
-                interactive: false,
-              ),
-            ),
-          ),
-          const SizedBox(height: 8),
-           Text(
-            tr('Subdivision boundaries are unavailable for this area. '
-            'The map shows the whole area; region tracking is unavailable.'),
-            style: TextStyle(fontSize: 12, color: Colors.black54),
-          ),
-        ],
-      );
-    }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,

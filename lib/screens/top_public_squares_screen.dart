@@ -148,12 +148,12 @@ class TopPublicSquaresScreen extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(tr(name),
+                      Text(name,
                           style: const TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w900,
                               color: Color(0xFF232850))),
-                      Text('${tr(city)} · #${index + 1}',
+                      Text('${city} · #${index + 1}',
                           style: const TextStyle(
                               fontSize: 9.5, color: Color(0xFF6B7194))),
                     ],

@@ -25,6 +25,7 @@ import planner  # noqa: E402
 import flights as flight_search  # noqa: E402
 import landmarks as landmark_section  # noqa: E402
 import esim as esim_picker  # noqa: E402
+from airalo.refresh_live import country_slug as airalo_country_slug  # noqa: E402
 import daytrip_section  # noqa: E402
 import souvenir_section  # noqa: E402
 
@@ -362,11 +363,9 @@ def main(city):
           <div class="buy"><span class="price">{price}</span>{a(t['url'], f"View tour {ICON['arrow']}", "btn")}</div>
         </article>""")
     if not tour_cards:
-        # gygPage: the city's own GetYourGuide page. "" = GetYourGuide has nothing there (its search would
-        # show other cities' tours), so the section is left out. Not set = not checked yet: search link.
+        # gygPage: the city's own GetYourGuide page. "" (nothing there) or not set (not checked yet) leaves
+        # the section out: a search link would show other cities' tours.
         gyg = tour_entry.get("gygPage")
-        if gyg is None:
-            gyg = "/s/?q=" + urllib.parse.quote(city)
         if gyg:
             link = "https://www.getyourguide.com" + gyg + ("&" if "?" in gyg else "?") + "partner_id=EMZVISH&utm_medium=online_publisher"
             tour_cards.append(f"""<div class="tiles" style="grid-template-columns:1fr">
@@ -375,12 +374,17 @@ def main(city):
     tours_html = f"""<section aria-labelledby="h-tours"><h2 id="h-tours">Tours &amp; activities</h2>{"".join(tour_cards)}</section>""" if tour_cards else ""
 
     # ── eSIM, luggage
-    esim_url = AIRALO_TRACKING + "?u=" + urllib.parse.quote(f"https://www.airalo.com/{slug(country)}-esim", safe="")
+    # Only countries whose plans were seen on Airalo (airalo/live_packages.json). Not checked yet or
+    # nothing sold there: no eSIM section, never a guessed address.
+    live_esim = json.loads((Path(__file__).resolve().parent / "airalo/live_packages.json").read_text(encoding="utf-8"))
+    airalo_slug = airalo_country_slug(country) if live_esim.get(country, {}).get("packages") else None
+    esim_url = AIRALO_TRACKING + "?u=" + urllib.parse.quote(f"https://www.airalo.com/{airalo_slug}-esim", safe="")
     esim = a(esim_url, f"""
       <span class="ic" aria-hidden="true">{ICON['sim']}</span>
       <span class="row-text"><b>Get an eSIM for {e(city)}</b><span>Stay connected in {e(country)} from day one · Airalo</span></span>
       <span class="go" aria-hidden="true">{ICON['arrow']}</span>""", "row-card accent")
     esim += esim_picker.render(country) or ''
+    esim_section = f'<section aria-labelledby="h-esim"><h2 id="h-esim">eSIM</h2>{esim}</section>' if airalo_slug else ''
     bounce_url = (f"https://bounce.com/luggage-storage/{bounce_slug}?ref={BOUNCE_REF}&utm_source=affiliates&utm_medium=link"
                   if bounce_slug else f"https://go.bounce.com/{BOUNCE_REF}")
     luggage = a(bounce_url, f"""
@@ -425,7 +429,7 @@ def main(city):
     souvenirs_html = souvenir_section.render(slug(city), fetch_image)
     toc_items = [("h-arrive", "Getting in", arrive_html), ("h-landmarks", "Landmarks", landmarks_html), ("h-daytrips", "Day trips", daytrips_html),
                  ("h-plans", "Plans", plans_html), ("h-tours", "Tours", tours_html), ("h-souvenirs", "Souvenirs", souvenirs_html), ("h-flights", "Flights", True), ("h-stays", "Hotels", True),
-                 ("h-esim", "eSIM", True), ("h-tips", "Tips", True)]
+                 ("h-esim", "eSIM", airalo_slug), ("h-tips", "Tips", True)]
     toc = "".join(f'<a href="#{i}"{" class=\"hl\"" if i == "h-plans" else ""}>{label}</a>' for i, label, on in toc_items if on)
     toc += a(bounce_url, 'Luggage')
 
@@ -438,7 +442,7 @@ def main(city):
         clock_js=clock_js, plans=plans_html, plans_css=plans_css + planner_css + landmark_section.CSS + daytrip_section.CSS + souvenir_section.CSS + SAFETY_CSS, daytrips=daytrips_html, landmarks=landmarks_html, plans_js=plans_js + planner_js, toc=toc, arrive=arrive_html,
         city=e(city), country=e(country), flag=flag(iso), flag_img=flag_img(iso), hero_style=hero_style,
         glance=glance_html, flights=flights, stays=stays_block, tours=tours_html,
-        esim=esim, luggage=luggage, souvenirs=souvenirs_html,
+        esim_section=esim_section, luggage=luggage, souvenirs=souvenirs_html,
     )
     tips_block = f'<div class="aside tips-box" id="h-tips"><h3>Tips</h3>{tips_html}</div>'
     page = page.replace("<!--TIPS-->", tips_block, 1) if "<!--TIPS-->" in page else page.replace("</main>", f"<section>{tips_block}</section></main>", 1)
@@ -621,7 +625,7 @@ footer {{ font-size: 13px; color: var(--muted); border-top: 1px solid var(--line
   {souvenirs}
   <section aria-labelledby="h-flights"><h2 id="h-flights">Flights</h2>{flights}</section>
   <section aria-labelledby="h-stays"><h2 id="h-stays">Hotels</h2>{stays}</section>
-  <section aria-labelledby="h-esim"><h2 id="h-esim">eSIM</h2>{esim}</section>
+  {esim_section}
   <section aria-labelledby="h-bags"><h2 id="h-bags">Luggage storage</h2>{luggage}</section>
 
   <footer>

@@ -15,7 +15,7 @@ HERE = Path(__file__).resolve().parent
 # Train/bus booking links. Swap for the Travelog Impact deep link when it is approved:
 # Impact tracking link for Omio (media property travelogapp.uk); {u} = url-encoded Omio route URL.
 OMIO_WRAP = "https://omio.sjv.io/c/7592796/409973/7385?u={u}"
-GYG_PARAMS = "partner_id=EMZVISH&utm_medium=online_publisher"
+GYG_PARAMS = "partner_id=EMZVISH&utm_medium=online_publisher&mkt_cmp=true"  # mkt_cmp: phones open the tour, not a search list
 SYMBOL = {"EUR": "€", "JPY": "¥", "USD": "$", "GBP": "£"}
 MODE_LABEL = {"train": "Train", "bus": "Bus", "car": "Car", "taxi": "Taxi", "tour": "Day tour"}
 

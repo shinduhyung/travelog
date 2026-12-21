@@ -235,7 +235,7 @@ const GENERIC_TIPS = [
 // Affiliate query params added to every tour link of that provider (on save and on paste).
 // Existing params are kept; these keys are set to the values below.
 const AFFILIATE_PARAMS = [
-  { host: /(^|\.)getyourguide\./, params: { partner_id: "EMZVISH", utm_medium: "online_publisher" } },
+  { host: /(^|\.)getyourguide\./, params: { partner_id: "EMZVISH", utm_medium: "online_publisher", mkt_cmp: "true" } },
 ];
 
 function withAffiliate(url) {

@@ -209,7 +209,7 @@ class _StadiumTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final name = tr(stadium.name);
+    final name = stadium.name;
     final art = Image.asset(
       'assets/top_stadiums/${stadium.art}.webp',
       fit: BoxFit.contain,
@@ -286,7 +286,7 @@ class _StadiumTile extends StatelessWidget {
                     const SizedBox(width: 4),
                     Flexible(
                       child: Text(
-                        tr(stadium.city),
+                        stadium.city,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(

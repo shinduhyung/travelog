@@ -2080,7 +2080,7 @@ class _AiSummaryScreenState extends State<AiSummaryScreen> {
                     const SizedBox(width: 6),
                     Expanded(
                       child: Text(
-                        tr(displayCityName),
+                        displayCityName,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
@@ -4154,7 +4154,7 @@ class _AiSummaryScreenState extends State<AiSummaryScreen> {
                   children: [
                     Expanded(
                       child: Text(
-                        tr(train.origin ?? 'Unknown'),
+                        train.origin ?? tr('Unknown'),
                         style: const TextStyle(
                           fontSize: 14,
                           fontWeight: FontWeight.bold,
@@ -4169,7 +4169,7 @@ class _AiSummaryScreenState extends State<AiSummaryScreen> {
                     ),
                     Expanded(
                       child: Text(
-                        tr(train.destination ?? 'Unknown'),
+                        train.destination ?? tr('Unknown'),
                         style: const TextStyle(
                           fontSize: 14,
                           fontWeight: FontWeight.bold,
@@ -4807,7 +4807,7 @@ class _AiSummaryScreenState extends State<AiSummaryScreen> {
                   children: [
                     Expanded(
                       child: Text(
-                        tr(bus.origin ?? 'Unknown'),
+                        bus.origin ?? tr('Unknown'),
                         style: const TextStyle(
                           fontSize: 14,
                           fontWeight: FontWeight.bold,
@@ -4822,7 +4822,7 @@ class _AiSummaryScreenState extends State<AiSummaryScreen> {
                     ),
                     Expanded(
                       child: Text(
-                        tr(bus.destination ?? 'Unknown'),
+                        bus.destination ?? tr('Unknown'),
                         style: const TextStyle(
                           fontSize: 14,
                           fontWeight: FontWeight.bold,
@@ -5451,7 +5451,7 @@ class _AiSummaryScreenState extends State<AiSummaryScreen> {
                   children: [
                     Expanded(
                       child: Text(
-                        tr(ferry.origin ?? 'Unknown'),
+                        ferry.origin ?? tr('Unknown'),
                         style: const TextStyle(
                           fontSize: 14,
                           fontWeight: FontWeight.bold,
@@ -5466,7 +5466,7 @@ class _AiSummaryScreenState extends State<AiSummaryScreen> {
                     ),
                     Expanded(
                       child: Text(
-                        tr(ferry.destination ?? 'Unknown'),
+                        ferry.destination ?? tr('Unknown'),
                         style: const TextStyle(
                           fontSize: 14,
                           fontWeight: FontWeight.bold,
@@ -6095,7 +6095,7 @@ class _AiSummaryScreenState extends State<AiSummaryScreen> {
                   children: [
                     Expanded(
                       child: Text(
-                        tr(car.origin ?? 'Unknown'),
+                        car.origin ?? tr('Unknown'),
                         style: const TextStyle(
                           fontSize: 14,
                           fontWeight: FontWeight.bold,
@@ -6110,7 +6110,7 @@ class _AiSummaryScreenState extends State<AiSummaryScreen> {
                     ),
                     Expanded(
                       child: Text(
-                        tr(car.destination ?? 'Unknown'),
+                        car.destination ?? tr('Unknown'),
                         style: const TextStyle(
                           fontSize: 14,
                           fontWeight: FontWeight.bold,
@@ -6891,7 +6891,7 @@ class _AiSummaryScreenState extends State<AiSummaryScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        tr(cleanedLandmarkName),
+                        cleanedLandmarkName,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
@@ -6978,7 +6978,7 @@ class _AiSummaryScreenState extends State<AiSummaryScreen> {
               _performMatching();
 
               ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(content: Text(tr('"$name" added!')), backgroundColor: Colors.green),
+                SnackBar(content: Text(tr('"$name" added!', entities: [name])), backgroundColor: Colors.green),
               );
             }
 
@@ -7069,7 +7069,7 @@ class _AiSummaryScreenState extends State<AiSummaryScreen> {
                             return ListTile(
                               leading: Container(width: 10, height: 10, decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle)),
                               title: Text(landmark.name),
-                              subtitle: Text(tr(landmark.city)),
+                              subtitle: Text(landmark.city),
                               onTap: () => _addLandmark(landmark.name),
                             );
                           }).toList(),
@@ -7210,7 +7210,7 @@ class _AiSummaryScreenState extends State<AiSummaryScreen> {
       builder: (BuildContext dialogContext) {
         return AlertDialog(
           title:  Text(tr('Delete Landmark')),
-          content: Text(tr('Are you sure you want to delete "$landmarkName" from this trip summary?')),
+          content: Text(tr('Are you sure you want to delete "$landmarkName" from this trip summary?', entities: [landmarkName])),
           actions: <Widget>[
             TextButton(
               child:  Text(tr('Cancel')),
@@ -7245,7 +7245,7 @@ class _AiSummaryScreenState extends State<AiSummaryScreen> {
                 _markAsChanged();
                 _performMatching();
                 ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(content: Text(tr('"$landmarkName" removed! Click "Save & AI" to update itinerary.')), backgroundColor: Colors.green),
+                  SnackBar(content: Text(tr('"$landmarkName" removed! Click "Save & AI" to update itinerary.', entities: [landmarkName])), backgroundColor: Colors.green),
                 );
               },
             ),
@@ -7928,7 +7928,7 @@ class _AiSummaryScreenState extends State<AiSummaryScreen> {
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        tr('${city.name} ($displayIso) ($formattedDuration)'),
+                        tr('${city.name} ($displayIso) ($formattedDuration)', entities: [city.name]),
                         style: const TextStyle(fontSize: 14),
                       ),
                     ),
@@ -8045,7 +8045,7 @@ class _AiSummaryScreenState extends State<AiSummaryScreen> {
           const SizedBox(height: 8),
           Column(
             children: items.map((item) {
-              String displayLabel = item is UnescoSite ? item.localizedName : item.name;
+              String displayLabel = item is UnescoSite ? item.displayName : item.name;
               if (item is Airport) {
                 displayLabel = '${_formatAirportName(item.name)} (${item.iataCode})';
               }
@@ -8073,7 +8073,7 @@ class _AiSummaryScreenState extends State<AiSummaryScreen> {
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        tr(displayLabel),
+                        item is Country ? tr(displayLabel) : displayLabel,
                         style: const TextStyle(fontSize: 14),
                       ),
                     ),
@@ -8461,7 +8461,7 @@ class _AiSummaryScreenState extends State<AiSummaryScreen> {
                                 },
                                 icon: Icons.location_city,
                                 color: const Color(0xFF8B4513),
-                                title: unescoSite.localizedName,
+                                title: unescoSite.displayName,
                                 subtitle: '$dateStr (${tr(unescoSite.type)})', // 날짜 및 타입
                                 trailing: '🆕',
                               );

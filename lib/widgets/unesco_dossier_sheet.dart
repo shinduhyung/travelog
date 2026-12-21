@@ -184,7 +184,7 @@ class _UnescoDossierState extends State<_UnescoDossier> {
 
   Widget _title(UnescoSite site, {double size = 28}) {
     return Text(
-      site.localizedName,
+      site.displayName,
       style: TextStyle(fontFamily: _mono, fontSize: size, fontWeight: FontWeight.w700, color: _ink, height: 1.2),
     );
   }
@@ -347,7 +347,7 @@ class _UnescoDossierState extends State<_UnescoDossier> {
     final numbered = [for (final (i, place) in site.locations.indexed) (number: i + 1, place: place)];
     final shown = _query.isEmpty
         ? numbered
-        : numbered.where((e) => tr(e.place.name).toLowerCase().contains(_query)).toList();
+        : numbered.where((e) => e.place.name.toLowerCase().contains(_query)).toList();
     final codes = _flagCodes(countries, site);
 
     return [
@@ -409,7 +409,7 @@ class _UnescoDossierState extends State<_UnescoDossier> {
             children: [
               Text(number.toString().padLeft(2, '0'), style: _value.copyWith(color: _faded)),
               const SizedBox(width: 10),
-              Expanded(child: Text(tr(place.name), style: _value.copyWith(fontWeight: FontWeight.w700))),
+              Expanded(child: Text(place.name, style: _value.copyWith(fontWeight: FontWeight.w700))),
               const SizedBox(width: 8),
               if (visited)
                 Transform.rotate(

@@ -19,6 +19,8 @@ class VisitedWorldMapLayer extends StatefulWidget {
   final bool showRegions;
   final Color Function(Country)? regionColor;
   final Color borderColor;
+  final double countryBorderWidth;
+  final double regionBorderWidth;
   final Color? unvisitedColor;
   final bool showUnvisitedRegions;
 
@@ -30,6 +32,8 @@ class VisitedWorldMapLayer extends StatefulWidget {
     required this.showRegions,
     this.regionColor,
     this.borderColor = Colors.white,
+    this.countryBorderWidth = 0.5,
+    this.regionBorderWidth = 0.2,
     this.unvisitedColor,
     this.showUnvisitedRegions = true,
   });
@@ -56,7 +60,7 @@ class _VisitedWorldMapLayerState extends State<VisitedWorldMapLayer> {
               holePointsList: piece.length > 1 ? piece.sublist(1) : null,
               color: color,
               borderColor: widget.borderColor,
-              borderStrokeWidth: 0.5,
+              borderStrokeWidth: widget.countryBorderWidth,
               isFilled: true,
             ),
           );
@@ -99,7 +103,6 @@ class _VisitedWorldMapLayerState extends State<VisitedWorldMapLayer> {
                   widget.continentColors[country.continent] ??
                   Colors.grey;
               for (final region in regions[country.isoA2] ?? <AdminRegion>[]) {
-                if (region.isWholeArea) continue;
                 final visited = visits.isRegionVisited(country.isoA3, region);
                 if (!visited && !widget.showUnvisitedRegions) continue;
                 // Leave unvisited interiors transparent so the country base
@@ -114,7 +117,7 @@ class _VisitedWorldMapLayerState extends State<VisitedWorldMapLayer> {
                           : null,
                       color: visited ? color : Colors.transparent,
                       borderColor: widget.borderColor,
-                      borderStrokeWidth: 0.2,
+                      borderStrokeWidth: widget.regionBorderWidth,
                       isFilled: true,
                     ),
                   );

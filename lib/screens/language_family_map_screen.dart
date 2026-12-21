@@ -8,6 +8,7 @@ import 'package:jidoapp/providers/country_provider.dart';
 import 'package:jidoapp/providers/language_family_provider.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:provider/provider.dart';
+import 'package:jidoapp/widgets/bordered_polygon_layer.dart';
 
 // Enum 값은 내부 로직용으로 유지
 enum LanguageMapView { family, subbranch, subsubbranch }
@@ -136,7 +137,7 @@ class _LanguageFamilyMapScreenState extends State<LanguageFamilyMapScreen> {
                 )
             ),
             children: [
-              PolygonLayer(polygons: allMapPolygons),
+              BorderedPolygonLayer(polygons: allMapPolygons),
             ],
           ),
           Positioned(

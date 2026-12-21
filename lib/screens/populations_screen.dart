@@ -1,6 +1,7 @@
 // lib/screens/populations_screen.dart
 import 'package:flutter/material.dart';
 import 'package:jidoapp/l10n/app_localizations.dart';
+import 'package:jidoapp/widgets/city_rank_widgets.dart';
 import 'package:jidoapp/models/city_model.dart';
 import 'package:jidoapp/providers/city_provider.dart';
 import 'package:provider/provider.dart';
@@ -472,20 +473,11 @@ class _CombinedRankingCardState extends State<_CombinedRankingCard> {
   @override
   Widget build(BuildContext context) {
     Localizations.maybeLocaleOf(context);
-    final textTheme = Theme.of(context).textTheme;
     final compactFormatter = NumberFormat.compact();
     final topPopulation = _rankedList.isNotEmpty ? _rankedList.first.population : 1;
     final useDefaultColor = widget.cityProvider.useDefaultCityRankingBarColor;
     final themeColor = Colors.teal;
 
-    final Map<String, Color> _continentColors = {
-      'Asia': Colors.pink.shade400,
-      'Europe': Colors.amber.shade600,
-      'Africa': Colors.brown.shade400,
-      'North America': Colors.blue.shade400,
-      'South America': Colors.green.shade500,
-      'Oceania': Colors.purple.shade400,
-    };
 
     return Container(
       decoration: BoxDecoration(
@@ -504,44 +496,15 @@ class _CombinedRankingCardState extends State<_CombinedRankingCard> {
             ),
             child: Column(
               children: [
-                Row(
-                  children: [
-                    ...([['All', 0], ['Visited', 1]].map((e) {
-                      final active = _displaySegment == e[1];
-                      return Expanded(
-                        child: GestureDetector(
-                          onTap: () { _displaySegment = e[1] as int; _onFilterChanged(); },
-                          child: AnimatedContainer(
-                            duration: const Duration(milliseconds: 200),
-                            padding: const EdgeInsets.symmetric(vertical: 10),
-                            margin: const EdgeInsets.symmetric(horizontal: 3),
-                            decoration: BoxDecoration(
-                              color: active ? const Color(0xFF141414) : Colors.transparent,
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                              Icon(e[1] == 0 ? Icons.public_outlined : Icons.check_circle_outline,
-                                  size: 15, color: active ? Colors.white : const Color(0xFFAAAAAA)),
-                              const SizedBox(width: 6),
-                              Flexible(child: Text(tr(e[0] as String), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(
-                                fontSize: 12, fontWeight: active ? FontWeight.w700 : FontWeight.w400,
-                                color: active ? Colors.white : const Color(0xFFAAAAAA),
-                              ))),
-                            ]),
-                          ),
-                        ),
-                      );
-                    })),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+                Row(children: [
+                  Expanded(child: RankMetricDropdown<int>(items: const [0, 1], value: _displaySegment, label: (v) => v == 0 ? 'All' : 'Visited', icon: (v) => v == 0 ? Icons.public_outlined : Icons.check_circle_outline, onChanged: (v) { _displaySegment = v; _onFilterChanged(); })),
+                  const SizedBox(width: 8),
                   Container(
-                    height: 32,
+                    height: 44,
                     padding: const EdgeInsets.symmetric(horizontal: 10),
                     decoration: BoxDecoration(
                       color: const Color(0xFFF7F7F5),
-                      borderRadius: BorderRadius.circular(8),
+                      borderRadius: BorderRadius.circular(10),
                       border: Border.all(color: const Color(0xFFE8E8E4)),
                     ),
                     child: DropdownButtonHideUnderline(
@@ -574,51 +537,16 @@ class _CombinedRankingCardState extends State<_CombinedRankingCard> {
                 final rank = index + 1;
                 final barColor = useDefaultColor
                     ? themeColor
-                    : (_continentColors[city.continent] ?? themeColor);
+                    : cityRankContinentColor(city, fallback: themeColor);
 
-                return GestureDetector(
+                return CityRankRow(
+                  rank: rank,
+                  city: city,
+                  valueText: compactFormatter.format(city.population),
+                  barFraction: topPopulation == 0 ? 0 : (city.population / topPopulation).clamp(0.0, 1.0).toDouble(),
+                  visited: isVisited,
+                  barColor: barColor,
                   onTap: () => _showCityModal(context, city),
-                  child: Container(
-                    margin: const EdgeInsets.symmetric(vertical: 3),
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-                    decoration: BoxDecoration(
-                      color: isVisited ? themeColor.withOpacity(0.05) : Colors.transparent,
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border(left: BorderSide(
-                        color: isVisited ? themeColor : Colors.transparent,
-                        width: 2.5,
-                      )),
-                    ),
-                    child: Row(children: [
-                      SizedBox(width: 28, child: Text(
-                        tr(rank <= 3 ? (rank == 1 ? '🥇' : rank == 2 ? '🥈' : '🥉') : '$rank'),
-                        style: TextStyle(fontSize: rank <= 3 ? 16 : 12, fontWeight: FontWeight.w700, color: const Color(0xFFAAAAAA)),
-                        textAlign: TextAlign.center,
-                      )),
-                      const SizedBox(width: 10),
-                      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Row(children: [
-                          Expanded(child: Text(city.name, style: TextStyle(
-                            fontSize: 13, fontWeight: isVisited ? FontWeight.w700 : FontWeight.w500,
-                            color: const Color(0xFF141414),
-                          ), overflow: TextOverflow.ellipsis)),
-                          if (isVisited) ...[const SizedBox(width: 4), Icon(Icons.check_circle_rounded, size: 14, color: themeColor)],
-                          const SizedBox(width: 6),
-                          Text(tr(compactFormatter.format(city.population)),
-                              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: Color(0xFF141414))),
-                        ]),
-                        const SizedBox(height: 5),
-                        ClipRRect(borderRadius: BorderRadius.circular(3), child: LinearProgressIndicator(
-                          value: topPopulation == 0 ? 0 : (city.population / topPopulation).clamp(0.0, 1.0),
-                          minHeight: 3,
-                          backgroundColor: const Color(0xFFE8E8E4),
-                          valueColor: AlwaysStoppedAnimation<Color>(barColor),
-                        )),
-                        const SizedBox(height: 3),
-                        Text(tr(city.country), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 10, color: Color(0xFFAAAAAA))),
-                      ])),
-                    ]),
-                  ),
                 );
               },
             ),

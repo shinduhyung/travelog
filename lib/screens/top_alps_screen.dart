@@ -527,7 +527,7 @@ class _PeakTag extends StatelessWidget {
           IconButton(
             onPressed: onVisit,
             tooltip:
-                '${tr(visited ? 'Visited' : 'Add Visit')} · ${tr(peak.name)}',
+                '${tr(visited ? 'Visited' : 'Add Visit')} · ${peak.name}',
             style: IconButton.styleFrom(
               minimumSize: const Size(34, 36),
               maximumSize: const Size(34, 36),

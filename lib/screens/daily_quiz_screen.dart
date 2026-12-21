@@ -2014,7 +2014,7 @@ class _QuizLandmarkModalState extends State<_QuizLandmarkModal> {
                                         if (displayCity.trim().isNotEmpty) ...[
                                           const SizedBox(height: 6),
                                           Text(
-                                            tr(displayCity),
+                                            displayCity,
                                             maxLines: 1,
                                             overflow: TextOverflow.ellipsis,
                                             style: TextStyle(fontSize: 14, color: headerTextColor.withOpacity(0.9), fontWeight: FontWeight.w500),

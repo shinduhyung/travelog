@@ -3425,7 +3425,7 @@ class _TripMapScreenState extends State<TripMapScreen>
             child: Column(
               children: [
                 Text(
-                  tr(nameToDisplay),
+                  nameToDisplay,
                   style: TextStyle(
                     color: Colors.white,
                     fontSize: 11.0 * _markerNameSize,
@@ -4122,7 +4122,7 @@ class _TripMapScreenState extends State<TripMapScreen>
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Text(
-                                      tr(item['name']),
+                                      item['name'],
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.bold),

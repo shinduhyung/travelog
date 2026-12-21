@@ -74,4 +74,18 @@ void main() {
     expect(find.text('GetYourGuide'), findsNothing);
     expect(find.text('Tours & Activities'), findsNothing);
   });
+
+  testWidgets('a city we have no GetYourGuide page for shows no tours, never a search link', (tester) async {
+    await open(tester, _city('Nha Trang', 'Vietnam', 'VN'));
+    expect(find.text('Stays'), findsOneWidget);
+    expect(find.text('SIMs'), findsOneWidget);
+    expect(find.text('Tours & Activities'), findsNothing);
+    expect(find.text('GetYourGuide'), findsNothing);
+  });
+
+  testWidgets('a country Airalo does not sell has no SIM section', (tester) async {
+    await open(tester, _city('Moscow', 'Russia', 'RU'));
+    expect(find.text('Stays'), findsOneWidget);
+    expect(find.text('SIMs'), findsNothing);
+  });
 }

@@ -18,6 +18,7 @@ import 'package:jidoapp/screens/country_selection_screen.dart';
 import 'package:jidoapp/screens/countries_map_screen.dart';
 import 'package:jidoapp/services/ad_service.dart';
 import 'package:jidoapp/services/admin_region_repository.dart';
+import 'package:jidoapp/widgets/country_region_access_gate.dart';
 import 'package:jidoapp/widgets/country_region_dropdown.dart';
 import 'package:jidoapp/widgets/visited_world_map_layer.dart';
 import 'package:latlong2/latlong.dart';
@@ -300,7 +301,7 @@ void main() {
     },
   );
 
-  testWidgets('unsupported territory dropdown has no misleading checkboxes', (
+  testWidgets('single-region country dropdown asks for premium like other countries', (
     tester,
   ) async {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
@@ -321,8 +322,9 @@ void main() {
     await _settleData(tester);
     expect(
       find.textContaining('Subdivision boundaries are unavailable'),
-      findsOneWidget,
+      findsNothing,
     );
+    expect(find.byType(CountryRegionAccessGate), findsOneWidget);
     expect(find.byType(CheckboxListTile), findsNothing);
   });
   testWidgets(

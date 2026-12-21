@@ -7,7 +7,7 @@ import 'package:jidoapp/models/country_model.dart';
 import 'package:jidoapp/models/landmarks_model.dart';
 import 'package:jidoapp/providers/country_provider.dart';
 import 'package:jidoapp/providers/landmarks_provider.dart';
-import 'package:jidoapp/utils/storage_name.dart';
+import 'package:jidoapp/widgets/landmark_detail_sheet.dart';
 import 'package:jidoapp/widgets/landmark_info_card.dart';
 import 'package:jidoapp/widgets/landmark_visit_editor_card.dart';
 import 'package:jidoapp/widgets/my_match_badge.dart';
@@ -54,7 +54,7 @@ class _LandmarkDetails extends StatelessWidget {
     final location = [
       for (final c in places) AppLocale.instance.countryName(c.name),
       if (landmark.city.isNotEmpty && !landmark.city.startsWith('Unknown'))
-        tr(landmark.city),
+        landmark.city,
     ].join(', ');
     final parts = landmark.locations ?? const [];
     final visited =
@@ -180,13 +180,12 @@ class _LandmarkDetails extends StatelessWidget {
   }
 
   /// Illustration from Storage; takes no space until it has loaded.
-  Widget _image(Landmark landmark) {
-    if (landmark.countriesIsoA3.isEmpty) return const SizedBox.shrink();
-    final file =
-        '${landmark.countriesIsoA3.first.toLowerCase()}_${foldedSnake(landmark.name)}';
+  Widget _image(Landmark landmark, [int i = 0]) {
+    final urls = landmarkImageUrlCandidates(landmark);
+    if (i >= urls.length) return const SizedBox.shrink();
     return CachedNetworkImage(
-      imageUrl:
-          'https://firebasestorage.googleapis.com/v0/b/proboscis-2025.firebasestorage.app/o/new_countrydex%2F$file.webp?alt=media',
+      key: ValueKey(urls[i]),
+      imageUrl: urls[i],
       imageBuilder: (_, image) => Padding(
         padding: const EdgeInsets.only(bottom: 16),
         child: ClipRRect(
@@ -198,7 +197,7 @@ class _LandmarkDetails extends StatelessWidget {
         ),
       ),
       placeholder: (_, _) => const SizedBox.shrink(),
-      errorWidget: (_, _, _) => const SizedBox.shrink(),
+      errorWidget: (_, _, _) => _image(landmark, i + 1),
     );
   }
 

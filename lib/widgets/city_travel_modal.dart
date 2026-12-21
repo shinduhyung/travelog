@@ -7,7 +7,7 @@ import 'package:jidoapp/widgets/city_tour_navigation.dart';
 //
 // TODO (monetization wiring needed):
 //  - Flights: Trip.com affiliate program is wired up (Skyscanner's application was rejected).
-//    GetYourGuide is wired up (partner_id=EMZVISH on the search link; curated tour links get it
+//    GetYourGuide is wired up (partner_id=EMZVISH on the city link; curated tour links get it
 //    from tool/city_travel). Stays go to Hotels.com / Vrbo via Expedia Group (_hotelsComCamref).
 //    Sign up for the remaining real affiliate programs — Booking.com (stays), Klook (tours) —
 //    and insert affiliate IDs into each URL. Airalo (eSIM) is wired up
@@ -25,8 +25,8 @@ import 'package:jidoapp/widgets/city_tour_navigation.dart';
 //    to a name-based search URL
 //  - Real flight prices are now wired up via Cloud Functions (getFlightPrice/getFlightBookingLink)
 //  - Curated tours are loaded from assets/city_tour_links.json (city name -> tour list).
-//    Cities without curated entries fall back to the city's GetYourGuide page ("gygPage") or its search;
-//    "gygPage": "" means GetYourGuide has no tours there, so the section is hidden
+//    Cities without curated entries fall back to the city's GetYourGuide page ("gygPage");
+//    without one (or with "") the section is hidden
 
 import 'dart:convert';
 import 'package:jidoapp/widgets/city_report_screen.dart';
@@ -41,9 +41,11 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 
+import 'package:jidoapp/data/airalo_country_pages.dart';
 import 'package:jidoapp/models/city_model.dart';
 import 'package:jidoapp/models/airport_model.dart';
 import 'package:jidoapp/models/landmarks_model.dart';
+import 'package:jidoapp/widgets/landmark_photo.dart';
 import 'package:jidoapp/providers/country_provider.dart';
 import 'package:jidoapp/providers/airport_provider.dart';
 import 'package:jidoapp/providers/landmarks_provider.dart';
@@ -355,15 +357,6 @@ class _CityTravelSheet extends StatelessWidget {
   });
 
   // Same rule as city_detail_modal.dart's _heroUrl (reuses the hero image)
-  String _toSnake(String s) {
-    String r = s.toLowerCase();
-    r = r.replaceAll(RegExp(r"[''`]"), '');
-    r = r.replaceAll(RegExp(r'[^a-z0-9\s]'), '');
-    return r.trim().replaceAll(RegExp(r'\s+'), '_');
-  }
-
-  String _toDashSlug(String s) => _toSnake(s).replaceAll('_', '-');
-
   String get _heroUrl {
     final filename = city.name == 'San José' ? 'san_jose_cr' : foldedSnake(city.name);
     return 'https://firebasestorage.googleapis.com/v0/b/proboscis-2025.firebasestorage.app/o/ranked_cities%2F$filename.jpg.jpg?alt=media';
@@ -386,11 +379,8 @@ class _CityTravelSheet extends StatelessWidget {
   String get _rentalSearchUrl => _expediaGroupAffiliateUrl(
       'vrbo.com', 'https://www.vrbo.com/search?destination=${Uri.encodeComponent(city.name)}',
       _vrboCamref, _vrboCreativeref);
-  String get _gygUrl {
-    final page = _CityTourLinks.gygPages[city.name];
-    final path = page == null ? '/s/?q=${Uri.encodeComponent(city.name)}&' : '$page?';
-    return 'https://www.getyourguide.com${path}partner_id=EMZVISH&utm_medium=online_publisher';
-  }
+  static String _gygUrl(String page) =>
+      'https://www.getyourguide.com$page?partner_id=EMZVISH&utm_medium=online_publisher';
 
   Future<void> _openBounce() async {
     final slug = (await _BounceCityPages.load())[city.name];
@@ -400,8 +390,13 @@ class _CityTravelSheet extends StatelessWidget {
   }
 
   // Airalo via Impact: the tracking link's `u` param deep-links to the country eSIM page.
-  String get _esimUrl =>
-      '$_airaloTrackingUrl?u=${Uri.encodeComponent('https://www.airalo.com/${_toDashSlug(city.country)}-esim')}';
+  // Null when Airalo does not sell an eSIM there.
+  String? get _esimUrl {
+    final page = airaloCountryPages[city.countryIsoA2.toUpperCase()];
+    return page == null
+        ? null
+        : '$_airaloTrackingUrl?u=${Uri.encodeComponent('https://www.airalo.com/$page-esim')}';
+  }
 
   Future<void> _openUrl(String url) async {
     final uri = Uri.parse(url);
@@ -462,10 +457,12 @@ class _CityTravelSheet extends StatelessWidget {
                     _buildStaySection(context),
                     const SizedBox(height: 28),
                     _buildToursSection(context),
-                    _buildSectionTitle('SIMs', Icons.sim_card_outlined),
-                    const SizedBox(height: 12),
-                    _buildEsimBanner(context),
-                    const SizedBox(height: 28),
+                    if (_esimUrl case final esimUrl?) ...[
+                      _buildSectionTitle('SIMs', Icons.sim_card_outlined),
+                      const SizedBox(height: 12),
+                      _buildEsimBanner(context, esimUrl),
+                      const SizedBox(height: 28),
+                    ],
                     _buildSectionTitle('Luggage Storage', Icons.luggage_outlined),
                     const SizedBox(height: 12),
                     _buildBounceCard(),
@@ -754,8 +751,10 @@ class _CityTravelSheet extends StatelessWidget {
             children: curated.map((tour) => _curatedTourCard(context, tour)).toList(),
           ));
         }
-        // GetYourGuide has no tours in this city; its search would show other cities'.
-        if (_CityTourLinks.gygPages[city.name] == '') return const SizedBox.shrink();
+        // No known page for this city, or no tours there. Never link to GetYourGuide's search
+        // (/s/?q=...): it ignores the city and shows tours from anywhere.
+        final gygPage = _CityTourLinks.gygPages[city.name] ?? '';
+        if (gygPage.isEmpty) return const SizedBox.shrink();
 
         debugPrint('[ToursDEBUG] falling back to GetYourGuide');
         return _toursBlock(SizedBox(
@@ -764,7 +763,7 @@ class _CityTravelSheet extends StatelessWidget {
             label: 'GetYourGuide',
             subtitle: 'Tours & activities',
             icon: Icons.tour_rounded,
-            onTap: () => _openUrl(_gygUrl),
+            onTap: () => _openUrl(_gygUrl(gygPage)),
           ),
         ));
       },
@@ -780,10 +779,6 @@ class _CityTravelSheet extends StatelessWidget {
           const SizedBox(height: 28),
         ],
       );
-
-  // Landmark image url, mirroring city_detail_modal.dart's _lmUrl
-  String _tourLmUrl(String name) =>
-      'https://firebasestorage.googleapis.com/v0/b/proboscis-2025.firebasestorage.app/o/countrydex%2F${_toSnake(name)}.jpg?alt=media';
 
   // context.watch<LandmarksProvider>() throws if no Provider<LandmarksProvider>
   // exists above this widget in the tree. That's likely why nothing in this
@@ -835,11 +830,10 @@ class _CityTravelSheet extends StatelessWidget {
                       child: Stack(
                         children: [
                           Positioned.fill(
-                            child: CachedNetworkImage(
-                              imageUrl: _tourLmUrl(landmark.name),
-                              fit: BoxFit.cover,
-                              placeholder: (_, __) => Container(color: themeColor.withOpacity(0.1)),
-                              errorWidget: (_, __, ___) => Container(
+                            child: LandmarkPhoto(
+                              urls: landmarkCardImageUrls(landmark),
+                              placeholder: Container(color: themeColor.withOpacity(0.1)),
+                              fallback: Container(
                                 color: themeColor.withOpacity(0.15),
                                 child: Icon(Icons.landscape_outlined, color: themeColor.withOpacity(0.5), size: 40),
                               ),
@@ -987,11 +981,11 @@ class _CityTravelSheet extends StatelessWidget {
                             children: [
                               ClipRRect(
                                 borderRadius: BorderRadius.circular(12),
-                                child: CachedNetworkImage(
-                                  imageUrl: _tourLmUrl(lm.name),
-                                  width: 84, height: 64, fit: BoxFit.cover,
-                                  placeholder: (_, __) => Container(width: 84, height: 64, color: themeColor.withOpacity(0.12)),
-                                  errorWidget: (_, __, ___) => Container(
+                                child: LandmarkPhoto(
+                                  urls: landmarkCardImageUrls(lm),
+                                  width: 84, height: 64,
+                                  placeholder: Container(width: 84, height: 64, color: themeColor.withOpacity(0.12)),
+                                  fallback: Container(
                                     width: 84, height: 64, color: themeColor.withOpacity(0.12),
                                     child: Icon(Icons.landscape_outlined, color: themeColor.withOpacity(0.4), size: 20),
                                   ),
@@ -1189,9 +1183,9 @@ class _CityTravelSheet extends StatelessWidget {
   }
 
   // ── SIMs ─────────────────────────────────────────────────────────────────
-  Widget _buildEsimBanner(BuildContext context) {
+  Widget _buildEsimBanner(BuildContext context, String esimUrl) {
     return GestureDetector(
-      onTap: () => _openUrl(_esimUrl),
+      onTap: () => _openUrl(esimUrl),
       child: Container(
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(

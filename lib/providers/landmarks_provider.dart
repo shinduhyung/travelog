@@ -1,5 +1,6 @@
 // lib/providers/landmarks_provider.dart
 
+import 'package:jidoapp/l10n/app_localizations.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'dart:convert';
@@ -33,6 +34,11 @@ class LandmarksProvider with ChangeNotifier {
 
   bool get isLoading => _isLoading;
   List<Landmark> get allLandmarks => _allLandmarks;
+
+  /// Single words (Palace, Volcano, Amber) are also interface words.
+  static void keepNamesInEnglish(Iterable<String> names) =>
+      AppLocale.instance.keepInEnglish(
+          names.where((name) => name.contains(' ') && name != 'Cable Cars'));
   Set<String> get visitedLandmarks => _visitedLandmarks;
   Set<String> get visitedSubLocations => _visitedSubLocations;
   Set<String> get wishlistedLandmarks => _wishlistedLandmarks;
@@ -89,6 +95,7 @@ class LandmarksProvider with ChangeNotifier {
       final data = await json.decode (response);
 
       _allLandmarks = (data as List).map ((json) => Landmark.fromJson (json)).toList ();
+      keepNamesInEnglish(_allLandmarks.map((l) => l.name));
       print ('[DEBUG_LANDMARKS] Loaded ${_allLandmarks.length} landmarks info.');
 
 // 2. 새로운 Global Rank 데이터 로드 및 적용

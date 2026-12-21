@@ -222,7 +222,6 @@ class SubregionProvider with ChangeNotifier {
   // 이름("California")으로 저장했으므로 조회 시 이름도 함께 인정한다.
 
   bool isRegionVisited(String countryIsoA3, AdminRegion region) {
-    if (region.isWholeArea) return false;
     final visited = _visitedSubregions[countryIsoA3];
     if (visited == null) return false;
     return visited.contains(region.stableKey) || visited.contains(region.name);
@@ -237,9 +236,7 @@ class SubregionProvider with ChangeNotifier {
     AdminRegion region,
     bool visited,
   ) {
-    if (region.isWholeArea ||
-        !CountryRegionAccess.isUnlocked(region.countryIsoA2))
-      return;
+    if (!CountryRegionAccess.isUnlocked(region.countryIsoA2)) return;
     final set = _visitedSubregions.putIfAbsent(countryIsoA3, () => {});
     if (visited) {
       set.add(region.stableKey);
@@ -251,9 +248,7 @@ class SubregionProvider with ChangeNotifier {
   }
 
   void setRegionVisited(String countryIsoA3, AdminRegion region, bool visited) {
-    if (region.isWholeArea ||
-        !CountryRegionAccess.isUnlocked(region.countryIsoA2))
-      return;
+    if (!CountryRegionAccess.isUnlocked(region.countryIsoA2)) return;
     _applyRegionVisit(countryIsoA3, region, visited);
     _saveVisitedSubregions();
     notifyListeners();
@@ -265,9 +260,7 @@ class SubregionProvider with ChangeNotifier {
     for (final country in changes.entries) {
       final regions = Map<AdminRegion, bool>.fromEntries(
         country.value.entries.where(
-          (entry) =>
-              !entry.key.isWholeArea &&
-              CountryRegionAccess.isUnlocked(entry.key.countryIsoA2),
+          (entry) => CountryRegionAccess.isUnlocked(entry.key.countryIsoA2),
         ),
       );
       if (regions.isNotEmpty) allowed[country.key] = regions;

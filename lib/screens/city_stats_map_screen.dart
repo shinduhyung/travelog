@@ -13,6 +13,7 @@ import 'package:jidoapp/screens/cities_screen.dart'; // showExternalCityDetailsM
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 import 'package:country_flags/country_flags.dart';
+import 'package:jidoapp/widgets/bordered_polygon_layer.dart';
 
 class CityStatsMapScreen extends StatefulWidget {
   final List<City> cities;
@@ -73,7 +74,7 @@ class _CityStatsMapScreenState extends State<CityStatsMapScreen> {
         backgroundColor: Colors.white,
       ),
       children: [
-        PolygonLayer(
+        BorderedPolygonLayer(
           polygons: countryProvider.allCountries.expand((country) {
             return country.polygonsData.map((polygonData) => Polygon(
               points: polygonData.first,
@@ -143,7 +144,7 @@ class _CityStatsMapScreenState extends State<CityStatsMapScreen> {
                           title: Text(tr('Confirm Removal'),
                               style: GoogleFonts.poppins(fontWeight: FontWeight.bold, color: Colors.black87)),
                           content: Text(
-                              tr('Are you sure you want to remove all $recordCount visit records for ${city.name}?'),
+                              tr('Are you sure you want to remove all $recordCount visit records for ${city.name}?', entities: [city.name]),
                               style: GoogleFonts.poppins(color: Colors.black54)),
                           actions: [
                             TextButton(

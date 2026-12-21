@@ -213,7 +213,7 @@ class TopRiversScreen extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     // Every one is a river, so the word is left out.
-                    Text(tr(name).replaceAll(' River', ''),
+                    Text(name.replaceAll(' River', ''),
                         style: const TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w800,

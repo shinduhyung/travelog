@@ -8,6 +8,7 @@ import 'package:jidoapp/providers/country_provider.dart';
 import 'package:jidoapp/providers/religion_provider.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:provider/provider.dart';
+import 'package:jidoapp/widgets/bordered_polygon_layer.dart';
 
 class ReligionMapScreen extends StatefulWidget {
   final String? religionFilter;
@@ -153,7 +154,7 @@ class _ReligionMapScreenState extends State<ReligionMapScreen> {
               ),
             ),
             children: [
-              PolygonLayer(polygons: allMapPolygons),
+              BorderedPolygonLayer(polygons: allMapPolygons),
             ],
           ),
 

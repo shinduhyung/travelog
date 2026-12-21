@@ -173,6 +173,7 @@ void main() {
     final region = AdminRegion.fromFeature(Map<String, dynamic>.from(feature));
     expect(region.isWholeArea, isTrue);
     expect(region.typeLabel, 'Whole area');
+    expect(region.stableKey, 'VA::whole');
   });
   test('Malta uses the 6 statistical districts', () async {
     final malta = await AdminRegionRepository.regionsFor('MT');

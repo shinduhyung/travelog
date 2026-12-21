@@ -23,6 +23,7 @@ import 'package:jidoapp/models/country_model.dart';
 import 'package:jidoapp/models/visit_details_model.dart';
 import 'package:jidoapp/models/visit_date_model.dart';
 import 'package:jidoapp/models/landmarks_model.dart';
+import 'package:jidoapp/widgets/landmark_photo.dart';
 import 'package:jidoapp/models/unesco_model.dart';
 import 'package:jidoapp/models/economy_data_model.dart';
 
@@ -32,6 +33,7 @@ import 'package:jidoapp/providers/country_provider.dart';
 import 'package:jidoapp/providers/landmarks_provider.dart';
 import 'package:jidoapp/providers/city_provider.dart';
 import 'package:jidoapp/providers/unesco_provider.dart';
+import 'package:jidoapp/widgets/unesco_temple_art.dart';
 import 'package:jidoapp/providers/economy_provider.dart';
 
 // Widgets
@@ -77,7 +79,7 @@ class _CountryDetailScreenState extends State<CountryDetailScreen> {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         title: Text(tr('Confirm Removal'), style: GoogleFonts.poppins(fontWeight: FontWeight.bold, color: Colors.black87)),
         content: Text(
-            tr('Are you sure you want to remove all $count visit records for $name?'),
+            tr('Are you sure you want to remove all $count visit records for $name?', entities: [name]),
             style: GoogleFonts.poppins(color: Colors.black54)),
         actions: [
           TextButton(
@@ -261,6 +263,18 @@ class _CountryDetailScreenState extends State<CountryDetailScreen> {
     }).toList();
   }
 
+  Widget _unescoArtFallback(UnescoSite site) {
+    final (icon, color) = switch (site.type) {
+      'Natural' => (Icons.landscape, Colors.green),
+      'Mixed' => (Icons.auto_awesome, const Color(0xFF00798C)),
+      _ => (Icons.account_balance, Colors.orange),
+    };
+    return ColoredBox(
+      color: color.withOpacity(0.14),
+      child: Center(child: Icon(icon, size: 20, color: color)),
+    );
+  }
+
   // Modal Logic (Full Detail Screens)
 
   void _showUnescoSiteDetailsModal(BuildContext context, UnescoSite site, Color themeColor) {
@@ -291,7 +305,7 @@ class _CountryDetailScreenState extends State<CountryDetailScreen> {
                     ]),
                     const SizedBox(height: 12),
                     Row(children: [
-                      Expanded(child: Text(tr(freshSite.name), style: Theme.of(sheetContext).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold, color: headerTextColor))),
+                      Expanded(child: Text(freshSite.displayName, style: Theme.of(sheetContext).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold, color: headerTextColor))),
                       if (isVisited || visitedSubCount > 0) Padding(padding: const EdgeInsets.only(left: 8.0), child: Icon(Icons.check_circle, color: headerTextColor, size: 28)),
                     ]),
                   ],
@@ -305,6 +319,17 @@ class _CountryDetailScreenState extends State<CountryDetailScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
+                        if (freshSite.imageKey != null)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 16),
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(16),
+                              child: AspectRatio(
+                                aspectRatio: 1,
+                                child: UnescoArt(freshSite, thumb: false, fallback: _unescoArtFallback(freshSite)),
+                              ),
+                            ),
+                          ),
                         Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
                           Flexible(child: Row(mainAxisSize: MainAxisSize.min, children: [ Flexible(child: Text(tr('Wishlist:'), maxLines: 1, overflow: TextOverflow.ellipsis)), IconButton(visualDensity: VisualDensity.compact, icon: Icon(isWishlisted ? Icons.favorite : Icons.favorite_border, color: isWishlisted ? Colors.red : Colors.grey), onPressed: () => provider.toggleWishlistStatus(freshSite.name))])),
                           Flexible(child: Row(mainAxisSize: MainAxisSize.min, children: [ Flexible(child: Text(tr('My Rating:'), maxLines: 1, overflow: TextOverflow.ellipsis)), const SizedBox(width: 8), RatingBar.builder(initialRating: freshSite.rating ?? 0.0, minRating: 0, direction: Axis.horizontal, allowHalfRating: true, itemCount: 5, itemSize: 28.0, itemBuilder: (context, _) => const Icon(Icons.star, color: Colors.amber), onRatingUpdate: (rating) => provider.updateLandmarkRating(freshSite.name, rating))])),
@@ -317,7 +342,7 @@ class _CountryDetailScreenState extends State<CountryDetailScreen> {
                             decoration: BoxDecoration(border: Border.all(color: Colors.grey.shade300), borderRadius: BorderRadius.circular(8)),
                             child: Column(children: freshSite.locations.map((loc) {
                               final isLocVisited = provider.isSubLocationVisited(freshSite.name, loc.name);
-                              return CheckboxListTile(title: Text(tr(loc.name), style: const TextStyle(fontSize: 14)), value: isLocVisited, activeColor: themeColor, dense: true, controlAffinity: ListTileControlAffinity.leading, onChanged: (val) => provider.toggleSubLocation(freshSite.name, loc.name));
+                              return CheckboxListTile(title: Text(loc.name, style: const TextStyle(fontSize: 14)), value: isLocVisited, activeColor: themeColor, dense: true, controlAffinity: ListTileControlAffinity.leading, onChanged: (val) => provider.toggleSubLocation(freshSite.name, loc.name));
                             }).toList()),
                           ),
                           const Divider(height: 24),
@@ -434,7 +459,7 @@ class _CountryDetailScreenState extends State<CountryDetailScreen> {
                   child: Align(
                     alignment: Alignment.centerLeft,
                     child: Text(
-                      tr(title),
+                      title,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
@@ -473,21 +498,8 @@ class _CountryDetailScreenState extends State<CountryDetailScreen> {
 
   // 1. Modified Top 30 Card (Correct Rank Display)
 
-  /// Converts landmark name to snake_case asset path
-  /// e.g. "Taj Mahal" → "assets/countrydex/taj_mahal.jpg"
-  String _getLandmarkImageUrl(String name) {
-    final snake = name
-        .toLowerCase()
-        .replaceAll(RegExp(r"[''`]"), '')
-        .replaceAll(RegExp(r'[^a-z0-9\s]'), '')
-        .trim()
-        .replaceAll(RegExp(r'\s+'), '_');
-    return 'https://firebasestorage.googleapis.com/v0/b/proboscis-2025.firebasestorage.app/o/countrydex%2F$snake.jpg?alt=media';
-  }
-
   Widget _buildTopLandmarkCardSimple(BuildContext context, Landmark landmark, LandmarksProvider provider, Color themeColor) {
     final isVisited = provider.visitedLandmarks.contains(landmark.name);
-    final imageUrl = _getLandmarkImageUrl(landmark.name);
 
     // Derive a readable text color against themeColor background
     final luminance = themeColor.computeLuminance();
@@ -514,16 +526,15 @@ class _CountryDetailScreenState extends State<CountryDetailScreen> {
                 children: [
                   ClipRRect(
                     borderRadius: const BorderRadius.vertical(top: Radius.circular(14)),
-                    child: CachedNetworkImage(
-                      imageUrl: imageUrl,
-                      fit: BoxFit.cover,
+                    child: LandmarkPhoto(
+                      urls: landmarkCardImageUrls(landmark),
                       width: double.infinity,
                       height: double.infinity,
-                      placeholder: (context, url) => Container(
+                      placeholder: Container(
                         color: themeColor.withOpacity(0.12),
                         child: Center(child: CircularProgressIndicator(color: themeColor, strokeWidth: 2)),
                       ),
-                      errorWidget: (context, url, error) => Container(
+                      fallback: Container(
                         width: double.infinity,
                         height: double.infinity,
                         decoration: BoxDecoration(
@@ -711,7 +722,7 @@ class _CountryDetailScreenState extends State<CountryDetailScreen> {
               width: double.infinity,
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
               color: Colors.grey.shade50,
-              child: Text(tr(cityKey), style: TextStyle(fontWeight: FontWeight.bold, color: Colors.grey.shade700, fontSize: 13)),
+              child: Text(cityKey == 'Unknown Location' ? tr(cityKey) : cityKey, style: TextStyle(fontWeight: FontWeight.bold, color: Colors.grey.shade700, fontSize: 13)),
             ),
             ...cityItems.map((item) {
               final isVisited = visitedItems.contains(item.name);
@@ -1106,13 +1117,18 @@ class _CountryDetailScreenState extends State<CountryDetailScreen> {
                             return Padding(
                               padding: const EdgeInsets.symmetric(horizontal: 12),
                               child: _buildSyncableListItem(
-                                title: item.localizedName,
+                                // Same short name as the World Heritage list.
+                                title: item.displayName,
+                                leading: ClipRRect(
+                                  borderRadius: BorderRadius.circular(10),
+                                  child: UnescoArt(item, size: 44, fallback: _unescoArtFallback(item)),
+                                ),
                                 subtitle: subtitle,
                                 isVisited: isVisited,
                                 onToggle: (val) async {
                                   if (!val) {
                                     if (item.visitDates.isNotEmpty) {
-                                      bool confirm = await _showRemovalConfirmation(context, item.name, item.visitDates.length);
+                                      bool confirm = await _showRemovalConfirmation(context, item.displayName, item.visitDates.length);
                                       if (!confirm) return;
                                     }
                                   }
@@ -2302,7 +2318,7 @@ class _CountryVisitDetailEditorTileState extends State<_CountryVisitDetailEditor
                       .map((city) {
                     return Chip(
                       label: Text(
-                        tr(city.trim()),
+                        city.trim(),
                         style: const TextStyle(
                           fontSize: 13,
                           color: Colors.white,

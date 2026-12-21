@@ -326,7 +326,7 @@ class _WorldWondersScreenState extends State<WorldWondersScreen>
                       end: 18,
                       bottom: 14,
                       child: Text(
-                        tr(name),
+                        name,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(

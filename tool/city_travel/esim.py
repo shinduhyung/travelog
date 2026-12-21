@@ -9,12 +9,16 @@ HERE = Path(__file__).resolve().parent
 
 def render(country):
     catalog = json.loads((HERE / 'airalo/packages.json').read_text(encoding='utf-8'))
-    verified_file = HERE / 'airalo/uae_verified.json'
-    if country == 'United Arab Emirates' and verified_file.exists():
-        verified = json.loads(verified_file.read_text(encoding='utf-8'))
-        catalog['countries'][country] = verified['packages']
-        catalog['source'] = 'Airalo official storefront'
-    plans = catalog['countries'].get(country, [])
+    # What Airalo really sells today (airalo/refresh_live.py). Never fall back to the catalog's own
+    # links: some point to Airalo's internal hosts, or to plans that are no longer sold.
+    live = json.loads((HERE / 'airalo/live_packages.json').read_text(encoding='utf-8'))
+    cheapest = {}
+    for p in live.get(country, {}).get('packages', []):
+        k = (p['gb'], p['days'])
+        if k not in cheapest or p['price'] < cheapest[k]['price']:
+            cheapest[k] = p
+    plans = sorted(cheapest.values(), key=lambda p: (p['days'], 1e9 if p['gb'] is None else p['gb']))
+    catalog['source'] = 'Airalo storefront'
     if not plans:
         return None
     # Country coverage of regional packages isn't verified by this export.
@@ -29,7 +33,7 @@ def render(country):
     page = page.replace('You can top up the same eSIM in the Airalo app when it runs out.',
                         'Check available top-ups and activation rules on Airalo before buying.')
     page = page.replace('Best fit for your trip', 'Lowest-priced plan matching your estimate')
-    page = page.replace("Prices from Airalo's affiliate catalog, last updated", 'All fixed-data and unlimited UAE plans verified on Airalo,')
+    page = page.replace("Prices from Airalo's affiliate catalog, last updated", 'Plans and prices checked on Airalo,')
     page = page.replace('Checkout on Airalo', 'Select this plan on Airalo')
     page = page.replace('Price checked', 'Verified on Airalo')
     page = page.replace('<details id="moreBox" hidden>', '<details id="moreBox" open hidden>')

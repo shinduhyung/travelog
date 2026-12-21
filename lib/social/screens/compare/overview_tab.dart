@@ -200,7 +200,8 @@ class OverviewTab extends StatelessWidget {
       facts.add(FactTile(
         emoji: '🏙️',
         text: tr('Biggest city: You — ${b1.displayName} (pop. ${compactNumber(b1.population)}), '
-            '$name — ${b2.displayName} (pop. ${compactNumber(b2.population)})'),
+            '$name — ${b2.displayName} (pop. ${compactNumber(b2.population)})',
+            entities: [b1.displayName, b2.displayName, name]),
       ));
     }
 

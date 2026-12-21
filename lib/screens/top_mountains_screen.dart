@@ -231,7 +231,7 @@ class TopMountainsScreen extends StatelessWidget {
         RegExp(r'\B(?=(\d{3})+$)'), (_) => ',');
     return Semantics(
       button: true,
-      label: '${index + 1} ${tr(name)}${visited ? ', ${tr('Visited')}' : ''}',
+      label: '${index + 1} ${name}${visited ? ', ${tr('Visited')}' : ''}',
       onTap: () => _open(context, index),
       child: Center(
         child: Container(
@@ -254,7 +254,7 @@ class TopMountainsScreen extends StatelessWidget {
             Flexible(
               child: FittedBox(
                 fit: BoxFit.scaleDown,
-                child: Text('${index + 1} ${tr(name)}',
+                child: Text('${index + 1} ${name}',
                     style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w900,

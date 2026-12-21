@@ -49,6 +49,9 @@ class PassportProvider with ChangeNotifier {
     'GGY': 'GBR', 'IMN': 'GBR', 'JEY': 'GBR',
   };
 
+  /// The country whose passport someone from [iso] holds.
+  static String issuerOf(String iso) => _territoryMapping[iso] ?? iso;
+
   // Territories left out of the Global Rankings list (they share their sovereign's passport)
   static const Set<String> rankingHiddenIsos = {
     'GUM', 'MNP', 'PRI', 'VIR',
@@ -61,8 +64,78 @@ class PassportProvider with ChangeNotifier {
     'FRO', 'GRL',
   };
 
+  // Drawn as part of their sovereign state, so they never appear as a destination.
+  static const Set<String> _notOnMap = {'BES', 'GLP', 'GUF', 'MTQ', 'MYT', 'REU'};
+
   PassportProvider() {
     loadPassportData();
+  }
+
+  /// Every passport with its rules, score and rank, from the bundled data.
+  @visibleForTesting
+  static Map<String, PassportData> buildPassports(
+      Map<String, dynamic> visaJson, Map<String, dynamic>? territoryJson) {
+    // 1. Load Basic Data. Statuses look like "free:90"; see tool/visa/README.md.
+    var passports = (visaJson['passports'] as Map<String, dynamic>).map((passportIso, value) {
+      final rules = value['rules'] as Map<String, dynamic>;
+      final requirements = [
+        for (final rule in rules.entries)
+          DestinationVisaInfo(
+            destinationIsoA3: rule.key,
+            rawStatus: rule.value as String,
+          ),
+        if (territoryJson != null)
+          for (final territory in territoryJson.entries)
+            DestinationVisaInfo(
+              destinationIsoA3: territory.key,
+              rawStatus: (territory.value['exceptions'][passportIso] ??
+                  territory.value['default']) as String,
+            ),
+      ];
+
+      return MapEntry(passportIso, PassportData(
+        passportName: value['name'] as String? ?? passportIso,
+        powerRank: 0,
+        visaFreeCountries: requirements
+            .where((info) =>
+                info.status.countsAsVisaFree &&
+                !_notOnMap.contains(info.destinationIsoA3))
+            .length,
+        visaRequirements: requirements,
+      ));
+    });
+
+    // 2. Duplicate Territory Data (Use Sovereign Data)
+    _territoryMapping.forEach((territoryIso, sovereignIso) {
+      if (passports.containsKey(sovereignIso)) {
+        final sovereignData = passports[sovereignIso]!;
+
+        passports[territoryIso] = PassportData(
+          passportName: territoryIso,
+          powerRank: sovereignData.powerRank,
+          visaFreeCountries: sovereignData.visaFreeCountries,
+          visaRequirements: [
+            ...sovereignData.visaRequirements,
+            DestinationVisaInfo(
+              destinationIsoA3: sovereignIso,
+              rawStatus: 'free:0',
+            ),
+          ],
+        );
+      }
+    });
+
+    // 3. Power Rank: dense rank by visa-free count, same as the Global Rankings tab
+    final rankedScores = passports.entries
+        .where((e) => !rankingHiddenIsos.contains(e.key))
+        .map((e) => e.value.visaFreeCountries)
+        .toSet();
+    return passports.map((iso, data) => MapEntry(iso, PassportData(
+      passportName: data.passportName,
+      powerRank: rankedScores.where((s) => s > data.visaFreeCountries).length + 1,
+      visaFreeCountries: data.visaFreeCountries,
+      visaRequirements: data.visaRequirements,
+    )));
   }
 
   Future<void> loadPassportData() async {
@@ -76,78 +149,9 @@ class PassportProvider with ChangeNotifier {
       final Map<String, dynamic> visaJson = json.decode(visaString);
       final Map<String, dynamic>? territoryJson = territoryString != null ? json.decode(territoryString) : null;
 
-      // 1. Load Basic Data
-      _passportDataMap = visaJson.map((passportIso, value) {
-        var passportData = value as Map<String, dynamic>;
-        var requirements = (passportData['visa_requirements'] as List<dynamic>)
-            .map((e) => DestinationVisaInfo.fromJson(e))
-            .toList();
+      _passportDataMap = buildPassports(visaJson, territoryJson);
 
-        if (territoryJson != null) {
-          territoryJson.forEach((terrIso, rules) {
-            String status = rules['default'];
-            final exceptions = rules['exceptions'] as Map<String, dynamic>?;
-            if (exceptions != null && exceptions.containsKey(passportIso)) {
-              status = exceptions[passportIso].toString();
-            }
-
-            int existingIndex = requirements.indexWhere((e) => e.destinationIsoA3 == terrIso);
-            if (existingIndex != -1) {
-              requirements[existingIndex] = DestinationVisaInfo(
-                destinationIsoA3: terrIso,
-                rawStatus: status,
-              );
-            } else {
-              requirements.add(DestinationVisaInfo(
-                destinationIsoA3: terrIso,
-                rawStatus: status,
-              ));
-            }
-          });
-        }
-
-        int newScore = 0;
-        for (var item in requirements) {
-          if (_isVisaFree(item.rawStatus)) {
-            newScore++;
-          }
-        }
-
-        return MapEntry(passportIso, PassportData(
-          passportName: passportData['passport_name'] ?? passportIso,
-          powerRank: 0,
-          visaFreeCountries: newScore,
-          visaRequirements: requirements,
-        ));
-      });
-
-      // 2. Duplicate Territory Data (Use Sovereign Data)
-      _territoryMapping.forEach((territoryIso, sovereignIso) {
-        if (_passportDataMap.containsKey(sovereignIso)) {
-          final sovereignData = _passportDataMap[sovereignIso]!;
-
-          _passportDataMap[territoryIso] = PassportData(
-            passportName: territoryIso,
-            powerRank: sovereignData.powerRank,
-            visaFreeCountries: sovereignData.visaFreeCountries,
-            visaRequirements: sovereignData.visaRequirements,
-          );
-        }
-      });
-
-      // 3. Power Rank: dense rank by visa-free count, same as the Global Rankings tab
-      final rankedScores = _passportDataMap.entries
-          .where((e) => !rankingHiddenIsos.contains(e.key))
-          .map((e) => e.value.visaFreeCountries)
-          .toSet();
-      _passportDataMap = _passportDataMap.map((iso, data) => MapEntry(iso, PassportData(
-        passportName: data.passportName,
-        powerRank: rankedScores.where((s) => s > data.visaFreeCountries).length + 1,
-        visaFreeCountries: data.visaFreeCountries,
-        visaRequirements: data.visaRequirements,
-      )));
-
-      // 4. Load User Selection (Sync with Firebase)
+      // Load User Selection (Sync with Firebase)
       await _loadUserSelection();
 
     } catch (e) {
@@ -203,20 +207,6 @@ class PassportProvider with ChangeNotifier {
         print("Failed to save passport selection to server: $e");
       });
     }
-  }
-
-  bool _isVisaFree(String status) {
-    String lower = status.toLowerCase();
-
-    if (lower.contains('e-visa')) return false;
-    if (status == '-1' || lower.contains('admiss')) return false;
-
-    if (int.tryParse(status) != null) return true;
-    if (lower.contains('visa free')) return true;
-    if (lower.contains('eta')) return true;
-    if (lower.contains('arrival')) return true;
-
-    return false;
   }
 
   void setSelectedPassport(String isoCode) {

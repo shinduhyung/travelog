@@ -55,7 +55,7 @@ class TopFallsScreen extends StatelessWidget {
   }
 
   static String _short(String name) =>
-      tr(name).replaceFirst(RegExp(r' Falls$'), '');
+      name.replaceFirst(RegExp(r' Falls$'), '');
 
   @override
   Widget build(BuildContext context) {

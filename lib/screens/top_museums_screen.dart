@@ -195,7 +195,7 @@ class _MuseumEntry extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final photoFirst = index.isEven;
-    final name = tr(museum.name);
+    final name = museum.name;
     final action = tr(visited ? 'Visited' : 'Add Visit');
     final art = Expanded(
       child: AspectRatio(
@@ -232,7 +232,7 @@ class _MuseumEntry extends StatelessWidget {
             : CrossAxisAlignment.end,
         children: [
           Text(
-            '${tr(museum.city)} / ${museum.country}',
+            '${museum.city} / ${museum.country}',
             textAlign: photoFirst ? TextAlign.start : TextAlign.end,
             style: const TextStyle(
               color: _muted,

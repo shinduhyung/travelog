@@ -1,5 +1,6 @@
 // lib/screens/city_geography_screen.dart
 
+import 'package:jidoapp/widgets/city_rank_widgets.dart';
 import 'package:flutter/material.dart';
 import 'package:jidoapp/services/screen_tracking.dart';
 import 'package:jidoapp/l10n/app_localizations.dart';
@@ -318,7 +319,7 @@ class CityGeographyTabScreen extends StatelessWidget {
               ],
 
               // ── Rankings
-              _SectionHeader(label: 'RANKINGS'),
+              const SizedBox(height: 16),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 child: _GeoRankingCard(
@@ -329,7 +330,7 @@ class CityGeographyTabScreen extends StatelessWidget {
               ),
 
               // ── Collections
-              _SectionHeader(label: 'COLLECTIONS'),
+              const SizedBox(height: 16),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 child: _GeoSummaryBar(
@@ -673,40 +674,15 @@ class _GeoRankingCardState extends State<_GeoRankingCard> {
             child: Row(
               children: [
                 // 메트릭 탭들
-                ..._rankings.map((r) {
-                  final active = r == _selected;
-                  return Expanded(
-                    child: GestureDetector(
-                      onTap: () => setState(() { _selected = r; _prepareList(); }),
-                      child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 200),
-                        padding: const EdgeInsets.symmetric(vertical: 10),
-                        margin: const EdgeInsets.symmetric(horizontal: 3),
-                        decoration: BoxDecoration(
-                          color: active ? _GT.ink : Colors.transparent,
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Icon(r.icon, size: 15, color: active ? Colors.white : _GT.inkLight),
-                            const SizedBox(width: 6),
-                            Flexible(
-                              child: FittedBox(
-                                fit: BoxFit.scaleDown,
-                                child: Text(tr(r.title), maxLines: 1, style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: active ? FontWeight.w700 : FontWeight.w400,
-                                  color: active ? Colors.white : _GT.inkLight,
-                                )),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  );
-                }),
+                Expanded(
+                  child: RankMetricDropdown<RankingInfo>(
+                    items: _rankings,
+                    value: _selected,
+                    label: (r) => r.title,
+                    icon: (r) => r.icon,
+                    onChanged: (r) => setState(() { _selected = r; _prepareList(); }),
+                  ),
+                ),
                 // ── 정렬 방향 버튼 (High ↑ / Low ↓)
                 const SizedBox(width: 6),
                 GestureDetector(
@@ -774,111 +750,18 @@ class _GeoRankingCardState extends State<_GeoRankingCard> {
 
                 final displayStr = '${rawVal.toStringAsFixed(_selected.precision)}${_selected.unit}';
 
-                return _GeoRankRow(
+                return CityRankRow(
                   rank: rank, city: item,
-                  value: displayStr, isVisited: isVisited,
+                  valueText: displayStr, visited: isVisited,
                   barFraction: barFrac.toDouble(),
-                  barColor: barColor, accentColor: _selected.themeColor,
+                  barColor: barColor,
+                  onTap: () => showExternalCityDetailsModal(context, item),
                 );
               },
             ),
             ),
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _GeoRankRow extends StatelessWidget {
-  final int rank;
-  final City city;
-  final String value;
-  final bool isVisited;
-  final double barFraction;
-  final Color barColor;
-  final Color accentColor;
-
-  const _GeoRankRow({
-    required this.rank, required this.city, required this.value,
-    required this.isVisited, required this.barFraction,
-    required this.barColor, required this.accentColor,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    Localizations.maybeLocaleOf(context);
-    return GestureDetector(
-      onTap: () => showExternalCityDetailsModal(context, city),
-      child: Container(
-        margin: const EdgeInsets.symmetric(vertical: 3),
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-        decoration: BoxDecoration(
-          color: isVisited ? accentColor.withOpacity(0.05) : Colors.transparent,
-          borderRadius: BorderRadius.circular(8),
-          border: Border(
-            left: BorderSide(
-              color: isVisited ? accentColor : Colors.transparent,
-              width: 2.5,
-            ),
-          ),
-        ),
-        child: Row(
-          children: [
-            SizedBox(
-              width: 28,
-              child: Text(
-                tr(rank <= 3 ? (rank == 1 ? '🥇' : rank == 2 ? '🥈' : '🥉') : '$rank'),
-                style: TextStyle(fontSize: rank <= 3 ? 16 : 12, fontWeight: FontWeight.w700, color: _GT.inkLight),
-                textAlign: TextAlign.center,
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(city.name, style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: isVisited ? FontWeight.w700 : FontWeight.w500,
-                          color: _GT.ink,
-                        ), overflow: TextOverflow.ellipsis),
-                      ),
-                      if (isVisited) ...[
-                        const SizedBox(width: 4),
-                        Icon(Icons.check_circle_rounded, size: 14, color: accentColor),
-                      ],
-                      const SizedBox(width: 6),
-                      Text(tr(value), style: const TextStyle(
-                        fontSize: 13, fontWeight: FontWeight.w700, color: _GT.ink,
-                      )),
-                    ],
-                  ),
-                  const SizedBox(height: 5),
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(3),
-                    child: LinearProgressIndicator(
-                      value: barFraction, minHeight: 3,
-                      backgroundColor: _GT.divider,
-                      valueColor: AlwaysStoppedAnimation<Color>(barColor),
-                    ),
-                  ),
-                  const SizedBox(height: 3),
-                  Row(
-                    children: [
-                      Text(tr(_cityFlagEmoji(city)), style: const TextStyle(fontSize: 11)),
-                      const SizedBox(width: 4),
-                      Flexible(child: Text(tr(city.country), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 10, color: _GT.inkLight))),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
       ),
     );
   }

@@ -2677,7 +2677,7 @@ class _TopGreekIslandsScreenState extends State<TopGreekIslandsScreen> {
   );
 
   Widget _panel(_Island island, Landmark? landmark, bool visited) {
-    final name = tr(island.name);
+    final name = island.name;
     final overview = landmark?.overview;
     final highlights = landmark?.highlights == null
         ? const <String>[]
@@ -2933,7 +2933,7 @@ class _Chart extends StatelessWidget {
         button: true,
         selected: chosen,
         label:
-            '${tr(island.name)}, ${tr(visited ? 'Visited' : 'Not visited yet')}',
+            '${island.name}, ${tr(visited ? 'Visited' : 'Not visited yet')}',
         onTap: () => onSelect(island),
         excludeSemantics: true,
         child: Container(
@@ -2960,7 +2960,7 @@ class _Chart extends StatelessWidget {
                   const SizedBox(width: 2),
                 ],
                 Text(
-                  tr(island.name),
+                  island.name,
                   textScaler: TextScaler.noScaling,
                   style: TextStyle(
                     color: color,

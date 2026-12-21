@@ -249,7 +249,7 @@ class _LandmarkDetailSheet extends StatelessWidget {
   Widget _titleCard(BuildContext context, LandmarksProvider provider, CountryProvider countryProvider, Landmark item) {
     var location = tr(provider.getCountryNames(item.countriesIsoA3));
     if (!isNaturalLandmark(item) && item.city != 'Unknown' && item.city != 'Unknown City') {
-      location = '$location, ${tr(item.city)}';
+      location = '$location, ${item.city}';
     }
     if (_isItemCategory(item, 'Filming Location') && item.location != null) {
       location = '$location (${tr(item.location!)})';
@@ -265,7 +265,7 @@ class _LandmarkDetailSheet extends StatelessWidget {
               ?countryProvider.allCountries.firstWhereOrNull((c) => c.isoA3 == a3)?.isoA2,
           ];
 
-    var title = tr(item.name);
+    var title = item.name;
     if (_isItemCategory(item, 'Cafe') && item.opened != null) title = '$title (${item.opened})';
 
     final facts = <String>[
@@ -288,7 +288,7 @@ class _LandmarkDetailSheet extends StatelessWidget {
       if (_isItemCategory(item, 'Painting') || _isItemCategory(item, 'Artwork')) ...[
         if (item.artist != null) tr(item.artist!),
         if (item.created != null) tr(item.created!),
-        if (item.museum != null) tr(item.museum!),
+        if (item.museum != null) item.museum!,
       ],
     ];
 

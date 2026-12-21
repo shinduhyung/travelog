@@ -734,7 +734,7 @@ class _LandmarksListScreenState extends State<LandmarksListScreen> {
           context: context,
           builder: (context) => AlertDialog(
             title:  Text(tr('Confirm Removal')),
-            content: Text(tr('Are you sure you want to remove all visit records for ${item.name}?')),
+            content: Text(tr('Are you sure you want to remove all visit records for ${item.name}?', entities: [item.name])),
             actions: [
               TextButton(
                   onPressed: () => Navigator.pop(context, false),
@@ -877,7 +877,7 @@ class _LandmarksListScreenState extends State<LandmarksListScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(tr(item.name), style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15), maxLines: 2, overflow: TextOverflow.ellipsis),
+                        Text(item.name, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15), maxLines: 2, overflow: TextOverflow.ellipsis),
                         if (metricText.isNotEmpty)
                           Padding(
                             padding: const EdgeInsets.only(top: 2.0),

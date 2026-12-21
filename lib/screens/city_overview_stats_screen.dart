@@ -1,6 +1,7 @@
 // lib/screens/city_overview_stats_screen.dart
 
 import 'package:flutter/material.dart';
+import 'package:jidoapp/widgets/city_rank_widgets.dart';
 import 'package:jidoapp/services/screen_tracking.dart';
 import 'package:jidoapp/l10n/app_localizations.dart';
 import 'package:flutter/foundation.dart';
@@ -521,7 +522,7 @@ class _OverviewContentState extends State<_OverviewContent> {
                     const SizedBox(width: 6),
                     Expanded(
                       child: Text(
-                        tr(displayCityName),
+                        displayCityName,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
@@ -1392,15 +1393,6 @@ class _CityOverviewRankingCardState extends State<_CityOverviewRankingCard> {
     if (mounted) setState(() => _rankedList = rankedWithValues);
   }
 
-  String _getCorrectIsoA2(String rawCode) {
-    final code = rawCode.toUpperCase();
-    if (code.length == 3) {
-      return widget.countryProvider.isoA2ToIsoA3Map.entries
-          .firstWhereOrNull((e) => e.value == code)?.key ?? code;
-    }
-    return code;
-  }
-
   Widget _buildFilterChip(String label, bool value, Function(bool) onChanged) {
     return FilterChip(
       label: Text(tr(label), style: const TextStyle(fontSize: 11)),
@@ -1414,27 +1406,9 @@ class _CityOverviewRankingCardState extends State<_CityOverviewRankingCard> {
     );
   }
 
-  Widget _buildFlag(String countryCode, {double size = 18}) {
-    final isoA2 = _getCorrectIsoA2(countryCode);
-    if (isoA2.isEmpty) {
-      return Icon(Icons.flag_outlined, size: size, color: Colors.grey);
-    }
-    return SizedBox(
-      width: size,
-      height: size * 0.75,
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(2),
-        child: CountryFlag.fromCountryCode(isoA2),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     Localizations.maybeLocaleOf(context);
-    final textTheme = Theme.of(context).textTheme;
-    final topValue = _rankedList.isNotEmpty ? _rankedList.first.value : 1.0;
-    final rankingThemeColor = _selectedRanking.themeColor;
 
     return Container(
       decoration: BoxDecoration(
@@ -1452,34 +1426,7 @@ class _CityOverviewRankingCardState extends State<_CityOverviewRankingCard> {
             ),
             child: Column(
               children: [
-                // ── 메트릭 탭 (Visit Count / Total Days)
-                Row(
-                  children: _rankings.map((r) {
-                    final active = r == _selectedRanking;
-                    return Expanded(
-                      child: GestureDetector(
-                        onTap: () => setState(() { _selectedRanking = r; _prepareList(); }),
-                        child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 200),
-                          padding: const EdgeInsets.symmetric(vertical: 10),
-                          margin: const EdgeInsets.symmetric(horizontal: 3),
-                          decoration: BoxDecoration(
-                            color: active ? const Color(0xFF141414) : Colors.transparent,
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                            Icon(r.icon, size: 15, color: active ? Colors.white : const Color(0xFFAAAAAA)),
-                            const SizedBox(width: 6),
-                            Flexible(child: FittedBox(fit: BoxFit.scaleDown, child: Text(tr(r.title), maxLines: 1, style: TextStyle(
-                              fontSize: 12, fontWeight: active ? FontWeight.w700 : FontWeight.w400,
-                              color: active ? Colors.white : const Color(0xFFAAAAAA),
-                            )))),
-                          ]),
-                        ),
-                      ),
-                    );
-                  }).toList(),
-                ),
+                RankMetricDropdown<RankingInfo>(items: _rankings, value: _selectedRanking, label: (r) => r.title, icon: (r) => r.icon, onChanged: (r) => setState(() { _selectedRanking = r; _prepareList(); })),
                 const SizedBox(height: 10),
                 // ── 대륙 + 국가 드롭다운
                 Row(children: [
@@ -1557,53 +1504,7 @@ class _CityOverviewRankingCardState extends State<_CityOverviewRankingCard> {
                 final topValue2 = _rankedList.isNotEmpty ? _rankedList.first.value : 1.0;
                 final barFrac = topValue2 > 0 ? (value / topValue2).clamp(0.0, 1.0) : 0.0;
 
-                return GestureDetector(
-                  onTap: () => _showCityModal(context, city),
-                  child: Container(
-                    margin: const EdgeInsets.symmetric(vertical: 3),
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-                    decoration: BoxDecoration(
-                      color: themeColor.withOpacity(0.05),
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border(left: BorderSide(color: themeColor, width: 2.5)),
-                    ),
-                    child: Row(
-                      children: [
-                        SizedBox(
-                          width: 28,
-                          child: Text(
-                            tr(rank <= 3 ? (rank == 1 ? '🥇' : rank == 2 ? '🥈' : '🥉') : '$rank'),
-                            style: TextStyle(fontSize: rank <= 3 ? 16 : 12, fontWeight: FontWeight.w700, color: const Color(0xFFAAAAAA)),
-                            textAlign: TextAlign.center,
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(children: [
-                                _buildFlag(city.countryIsoA2),
-                                const SizedBox(width: 6),
-                                Expanded(child: Text(city.name, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: Color(0xFF141414)), maxLines: 1, overflow: TextOverflow.ellipsis)),
-                                Icon(Icons.check_circle_rounded, size: 14, color: themeColor),
-                                const SizedBox(width: 6),
-                                Text(tr('${value.toInt()}${_selectedRanking.unit}'), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: Color(0xFF141414))),
-                              ]),
-                              const SizedBox(height: 5),
-                              ClipRRect(
-                                borderRadius: BorderRadius.circular(3),
-                                child: LinearProgressIndicator(value: barFrac, minHeight: 3, backgroundColor: const Color(0xFFE8E8E4), valueColor: AlwaysStoppedAnimation<Color>(barColor)),
-                              ),
-                              const SizedBox(height: 3),
-                              Text(tr(city.country), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 10, color: Color(0xFFAAAAAA))),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                );
+                return CityRankRow(rank: rank, city: city, valueText: '${value.toInt()}${_selectedRanking.unit}', barFraction: barFrac, visited: false, barColor: barColor, onTap: () => _showCityModal(context, city));
               },
             ),
           ),

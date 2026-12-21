@@ -10,7 +10,7 @@ class AdminRegion {
   final String iso31662; // "US-CA" — 저장 키로 사용 (이름은 국가 내 중복이 있음)
   final String countryIsoA2; // "US"
   final String? storageKey; // Unique source key when ISO codes collide.
-  final bool isWholeArea; // Outline only; not a visitable subdivision.
+  final bool isWholeArea; // 행정구역이 하나뿐인 나라/영토: 전체가 곧 한 지역.
   final String typeLabel; // "State", "Province", "Prefecture" 등
   final List<List<List<LatLng>>> polygonsData;
 
@@ -25,7 +25,12 @@ class AdminRegion {
   });
 
   String get stableKey =>
-      storageKey ?? (iso31662.isNotEmpty ? iso31662 : '$countryIsoA2::$name');
+      storageKey ??
+      (isWholeArea
+          ? '$countryIsoA2::whole'
+          : iso31662.isNotEmpty
+          ? iso31662
+          : '$countryIsoA2::$name');
 
   factory AdminRegion.fromFeature(Map<String, dynamic> feature) {
     final props = feature['properties'] as Map<String, dynamic>;
@@ -58,13 +63,16 @@ class AdminRegion {
       }
     }
 
+    final isWholeArea = props['whole_area'] == true;
     return AdminRegion(
-      name: (props['name'] ?? '') as String,
+      // 전체 구역의 name은 "Faroe Is." 같은 축약형이라 정식 이름(admin)을 쓴다.
+      name: ((isWholeArea ? props['admin'] : null) ?? props['name'] ?? '')
+          as String,
       iso31662: (props['iso_3166_2'] ?? '') as String,
       countryIsoA2: (props['iso_a2'] ?? '') as String,
       typeLabel: (props['type_en'] ?? '') as String,
       storageKey: props['storage_key'] as String?,
-      isWholeArea: props['whole_area'] == true,
+      isWholeArea: isWholeArea,
       polygonsData: polygonsData,
     );
   }

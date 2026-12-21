@@ -1,5 +1,6 @@
 // lib/providers/unesco_provider.dart
 
+import 'package:jidoapp/l10n/app_localizations.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'dart:convert';
@@ -34,6 +35,9 @@ class UnescoProvider with ChangeNotifier {
     _loadAllData();
   }
 
+  static void keepNamesInEnglish(Iterable<String> names) =>
+      AppLocale.instance.keepInEnglish(names);
+
   Future<void> _loadAllData() async {
     _isLoading = true;
     notifyListeners();
@@ -41,6 +45,8 @@ class UnescoProvider with ChangeNotifier {
       final String response = await rootBundle.loadString('assets/unesco_landmarks.json');
       final data = await json.decode(response);
       _allSites = (data as List).map((json) => UnescoSite.fromJson(json)).toList();
+      keepNamesInEnglish(
+          _allSites.expand((site) => [site.name, site.displayName]));
 
       await _loadUserData();
 

@@ -422,7 +422,7 @@ class _WallPlate extends StatelessWidget {
           ),
           const SizedBox(height: 6),
           Text(
-            tr(mosque.name),
+            mosque.name,
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
             textAlign: TextAlign.center,
@@ -490,7 +490,7 @@ class _Plate extends StatelessWidget {
                   key: ValueKey('art$index'),
                   fit: BoxFit.fill,
                   filterQuality: FilterQuality.medium,
-                  semanticLabel: tr(_mosques[index].name),
+                  semanticLabel: _mosques[index].name,
                 ),
               ),
             ),
@@ -612,7 +612,7 @@ class _TitleBlock extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    tr(mosque.name),
+                    mosque.name,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
@@ -687,7 +687,7 @@ class _Thumb extends StatelessWidget {
     child: Semantics(
       button: true,
       selected: selected,
-      label: tr(_mosques[index].name),
+      label: _mosques[index].name,
       child: Material(
         color: const Color(0xFFFAF6EA),
         shape: RoundedRectangleBorder(

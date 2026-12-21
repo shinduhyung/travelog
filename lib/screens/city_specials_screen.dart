@@ -1,6 +1,7 @@
 // lib/screens/city_specials_screen.dart
 
 import 'package:flutter/material.dart';
+import 'package:jidoapp/widgets/city_rank_widgets.dart';
 import 'package:jidoapp/services/screen_tracking.dart';
 import 'package:jidoapp/l10n/app_localizations.dart';
 import 'package:jidoapp/models/city_model.dart';
@@ -349,7 +350,7 @@ class _SpecialsTabContent extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               // ── 랭킹 섹션 헤더
-              _SectionHeader(label: 'RANKINGS'),
+              const SizedBox(height: 16),
 
               // ── 랭킹 카드
               Padding(
@@ -365,7 +366,7 @@ class _SpecialsTabContent extends StatelessWidget {
               const SizedBox(height: 8),
 
               // ── 컬렉션 섹션 헤더
-              _SectionHeader(label: 'COLLECTIONS'),
+              const SizedBox(height: 16),
 
               // ── 통계 요약 바
               Padding(
@@ -398,41 +399,6 @@ class _SpecialsTabContent extends StatelessWidget {
   }
 }
 
-// ====================================================================
-// 섹션 헤더
-// ====================================================================
-
-class _SectionHeader extends StatelessWidget {
-  final String label;
-  const _SectionHeader({required this.label});
-
-  @override
-  Widget build(BuildContext context) {
-    Localizations.maybeLocaleOf(context);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 24, 16, 12),
-      child: Row(
-        children: [
-          Flexible(
-            child: Text(
-              tr(label),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w700,
-                letterSpacing: 2.0,
-                color: _AppTheme.inkLight,
-              ),
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(child: Container(height: 1, color: _AppTheme.divider)),
-        ],
-      ),
-    );
-  }
-}
 
 // ====================================================================
 // 컬렉션 요약 바 (상단 overview)
@@ -723,58 +689,17 @@ class _RankingCardState extends State<_RankingCard> {
       child: Column(
         children: [
           // ── 탭 토글 헤더
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: const BoxDecoration(
-              border: Border(bottom: BorderSide(color: _AppTheme.divider)),
-            ),
-            child: Row(
-              children: _rankings.map((r) {
-                final isActive = r == _selectedRanking;
-                return Expanded(
-                  child: GestureDetector(
-                    onTap: () => setState(() {
-                      _selectedRanking = r;
-                      _prepareList();
-                    }),
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 200),
-                      padding: const EdgeInsets.symmetric(vertical: 10),
-                      margin: const EdgeInsets.symmetric(horizontal: 3),
-                      decoration: BoxDecoration(
-                        color: isActive ? _AppTheme.ink : Colors.transparent,
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(
-                            r.icon,
-                            size: 16,
-                            color: isActive ? Colors.white : _AppTheme.inkLight,
-                          ),
-                          const SizedBox(width: 6),
-                          Flexible(
-                            child: FittedBox(
-                              fit: BoxFit.scaleDown,
-                              child: Text(
-                                tr(r.title),
-                                maxLines: 1,
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: isActive ? FontWeight.w700 : FontWeight.w400,
-                                  color: isActive ? Colors.white : _AppTheme.inkLight,
-                                  letterSpacing: 0.2,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                );
-              }).toList(),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
+            child: RankMetricDropdown<RankingInfo>(
+              items: _rankings,
+              value: _selectedRanking,
+              label: (r) => r.title,
+              icon: (r) => r.icon,
+              onChanged: (r) => setState(() {
+                _selectedRanking = r;
+                _prepareList();
+              }),
             ),
           ),
 
@@ -799,16 +724,16 @@ class _RankingCardState extends State<_RankingCard> {
                     ? themeColor
                     : continentColors[item.continent] ?? themeColor;
 
-                return _RankingRow(
+                return CityRankRow(
                   rank: rank,
                   city: item,
-                  value: _selectedRanking.metricKey == 'hollywood'
+                  valueText: _selectedRanking.metricKey == 'hollywood'
                       ? value.toInt().toString()
                       : compactFormatter.format(value),
-                  isVisited: isVisited,
+                  visited: isVisited,
                   barFraction: barFraction,
                   barColor: barColor,
-                  accentColor: themeColor,
+                  onTap: () => _showCityModal(context, item),
                 );
               },
             ),
@@ -820,109 +745,6 @@ class _RankingCardState extends State<_RankingCard> {
   }
 }
 
-class _RankingRow extends StatelessWidget {
-  final int rank;
-  final City city;
-  final String value;
-  final bool isVisited;
-  final double barFraction;
-  final Color barColor;
-  final Color accentColor;
-
-  const _RankingRow({
-    required this.rank,
-    required this.city,
-    required this.value,
-    required this.isVisited,
-    required this.barFraction,
-    required this.barColor,
-    required this.accentColor,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    Localizations.maybeLocaleOf(context);
-    Color rankColor;
-    if (rank == 1) rankColor = const Color(0xFFC4922A);
-    else if (rank == 2) rankColor = const Color(0xFF888888);
-    else if (rank == 3) rankColor = const Color(0xFF8B5C2E);
-    else rankColor = _AppTheme.inkLight;
-
-    return GestureDetector(
-      onTap: () => _showCityModal(context, city),
-      child: Container(
-        margin: const EdgeInsets.symmetric(vertical: 3),
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-        decoration: BoxDecoration(
-          color: isVisited ? accentColor.withOpacity(0.05) : Colors.transparent,
-          borderRadius: BorderRadius.circular(8),
-          border: isVisited
-              ? Border(left: BorderSide(color: accentColor, width: 2.5))
-              : const Border(left: BorderSide(color: Colors.transparent, width: 2.5)),
-        ),
-        child: Row(
-          children: [
-            SizedBox(
-              width: 28,
-              child: Text(
-                tr(rank <= 3 ? '${rank == 1 ? '🥇' : rank == 2 ? '🥈' : '🥉'}' : '$rank'),
-                style: TextStyle(fontSize: rank <= 3 ? 16 : 12, fontWeight: FontWeight.w700, color: rankColor),
-                textAlign: TextAlign.center,
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          city.name,
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: isVisited ? FontWeight.w700 : FontWeight.w500,
-                            color: _AppTheme.ink,
-                          ),
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      if (isVisited) ...[
-                        const SizedBox(width: 4),
-                        Icon(Icons.check_circle_rounded, size: 14, color: accentColor),
-                      ],
-                      const SizedBox(width: 6),
-                      Text(tr(value), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: _AppTheme.ink)),
-                    ],
-                  ),
-                  const SizedBox(height: 5),
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(3),
-                    child: LinearProgressIndicator(
-                      value: barFraction,
-                      minHeight: 3,
-                      backgroundColor: _AppTheme.divider,
-                      valueColor: AlwaysStoppedAnimation<Color>(barColor),
-                    ),
-                  ),
-                  const SizedBox(height: 3),
-                  Row(
-                    children: [
-                      Text(tr(_cityFlagEmoji(city)), style: const TextStyle(fontSize: 11)),
-                      const SizedBox(width: 4),
-                      Flexible(child: Text(tr(city.country), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 10, color: _AppTheme.inkLight, letterSpacing: 0.1))),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
 
 // ====================================================================
 // 그룹 데이터 모델

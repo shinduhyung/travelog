@@ -11,6 +11,7 @@ import 'package:jidoapp/services/screen_tracking.dart';
 import 'package:jidoapp/l10n/app_localizations.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
+import 'package:jidoapp/widgets/map_border_style.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:jidoapp/models/country_model.dart';
 import 'package:jidoapp/widgets/visited_world_map_layer.dart';
@@ -124,6 +125,7 @@ class CountriesMapScreen extends StatefulWidget {
 class _CountriesMapScreenState extends State<CountriesMapScreen> {
   final MapController _mapController = MapController();
   bool _useWhiteBorders = false;
+  MapBorderStyle _borderStyle = const MapBorderStyle();
   bool _showRegions = false;
 
   // --- 지도 테마 (세계 지도에서만) ---
@@ -315,6 +317,7 @@ class _CountriesMapScreenState extends State<CountriesMapScreen> {
     if (mounted) {
       setState(() {
         _useWhiteBorders = prefs.getBool('useWhiteBorders') ?? false;
+        _borderStyle = MapBorderStyle.read(prefs);
         _savedMapTheme = MapTheme.usable(prefs.getString(_mapThemeKey));
         _readThemeSettings(prefs, _savedMapTheme);
       });
@@ -1087,7 +1090,9 @@ class _CountriesMapScreenState extends State<CountriesMapScreen> {
                       visitedCountries: provider.visitedCountries,
                       continentColors: provider.continentColors,
                       showRegions: true,
-                      borderColor: _useWhiteBorders ? Colors.white70 : Colors.black26,
+                      borderColor: _borderStyle.color(white: _useWhiteBorders),
+                      countryBorderWidth: _borderStyle.countryWidth(white: _useWhiteBorders),
+                      regionBorderWidth: _borderStyle.regionWidth(white: _useWhiteBorders),
                       unvisitedColor: _showUnvisited ? Colors.grey.withValues(alpha: 0.35) : Colors.transparent,
                       showUnvisitedRegions: _showUnvisited,
                       regionColor: (country) => _isHighlightMode
@@ -1121,8 +1126,8 @@ class _CountriesMapScreenState extends State<CountriesMapScreen> {
                         points: polygonData.first,
                         holePointsList: polygonData.length > 1 ? polygonData.sublist(1) : null,
                         color: polygonColor,
-                        borderColor: _useWhiteBorders ? Colors.white70 : Colors.black26,
-                        borderStrokeWidth: 0.5,
+                        borderColor: _borderStyle.color(white: _useWhiteBorders),
+                        borderStrokeWidth: _borderStyle.countryWidth(white: _useWhiteBorders),
                         isFilled: true,
                       ));
                     }

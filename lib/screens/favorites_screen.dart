@@ -235,7 +235,7 @@ class FavoritesScreen extends StatelessWidget {
     Color? accentColor;
 
     if (item is Country) {
-      name = item.name;
+      name = tr(item.name);
       countryCode = item.isoA2;
       accentColor = item.themeColor;
     } else if (item is City) {
@@ -298,7 +298,7 @@ class FavoritesScreen extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           Text(
-            tr(name),
+            name,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(

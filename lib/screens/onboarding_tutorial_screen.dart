@@ -27,6 +27,7 @@ import 'package:jidoapp/providers/passport_provider.dart';
 import 'package:jidoapp/models/airport_model.dart';
 import 'package:jidoapp/models/country_model.dart';
 import 'package:jidoapp/models/landmarks_model.dart';
+import 'package:jidoapp/widgets/landmark_photo.dart';
 
 const List<String> _defaultPopularCountries = [
   'France', 'United States', 'Spain', 'China', 'Italy',
@@ -34,16 +35,6 @@ const List<String> _defaultPopularCountries = [
   'Austria', 'Malaysia', 'Hong Kong', 'Greece', 'Russia',
   'Japan', 'Canada', 'Saudi Arabia', 'Poland', 'South Korea',
 ];
-
-String _landmarkImageUrl(String name) {
-  final snake = name
-      .toLowerCase()
-      .replaceAll(RegExp(r"[''`]"), '')
-      .replaceAll(RegExp(r'[^a-z0-9\s]'), '')
-      .trim()
-      .replaceAll(RegExp(r'\s+'), '_');
-  return 'https://firebasestorage.googleapis.com/v0/b/proboscis-2025.firebasestorage.app/o/countrydex%2F$snake.jpg?alt=media';
-}
 
 String _cityImageUrl(String name) {
   final snake = name
@@ -1298,7 +1289,6 @@ class _LandmarkCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     Localizations.maybeLocaleOf(context);
-    final imageUrl = _landmarkImageUrl(landmark.name);
     return GestureDetector(
       onTap: onTap,
       child: AnimatedContainer(
@@ -1312,14 +1302,14 @@ class _LandmarkCard extends StatelessWidget {
           children: [
             ClipRRect(
               borderRadius: BorderRadius.circular(14),
-              child: CachedNetworkImage(
-                imageUrl: imageUrl, fit: BoxFit.cover,
+              child: LandmarkPhoto(
+                urls: landmarkCardImageUrls(landmark),
                 width: double.infinity, height: double.infinity,
-                placeholder: (_, __) => Container(
+                placeholder: Container(
                   color: Colors.white.withOpacity(0.12),
                   child: const Center(child: CircularProgressIndicator(color: Colors.white54, strokeWidth: 2)),
                 ),
-                errorWidget: (_, __, ___) => Container(
+                fallback: Container(
                   decoration: BoxDecoration(color: Colors.white.withOpacity(0.12), borderRadius: BorderRadius.circular(14)),
                   child: const Icon(Icons.landscape_outlined, color: Colors.white38, size: 40),
                 ),

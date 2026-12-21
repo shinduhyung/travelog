@@ -634,7 +634,7 @@ class BadgeDetailScreen extends StatelessWidget {
                       children: [
                         Expanded(
                           child: Text(
-                            tr(site.city),
+                            site.city,
                             style: TextStyle(fontSize: 13, color: Colors.grey[600]),
                             overflow: TextOverflow.ellipsis,
                           ),

@@ -244,7 +244,7 @@ class _StatueTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final name = tr(statue.name);
+    final name = statue.name;
     return Material(
       color: visited ? _visitedCard : _card,
       clipBehavior: Clip.antiAlias,

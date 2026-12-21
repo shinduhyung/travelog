@@ -126,7 +126,7 @@ class ChampionsLeagueTeamsScreen extends StatelessWidget {
                         ClipRRect(borderRadius: BorderRadius.circular(5),
                             child: SizedBox(width: 32, height: 24, child: CountryFlag.fromCountryCode(iso))),
                         const SizedBox(width: 14),
-                        Expanded(child: Text(tr(name),
+                        Expanded(child: Text(name,
                             style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: Color(0xFF111827)),
                             overflow: TextOverflow.ellipsis)),
                         if (isVisited)

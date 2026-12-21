@@ -49,7 +49,7 @@ class VisitCheck extends StatelessWidget {
     return Semantics(
       button: true,
       checked: visited,
-      label: '${tr('Visited')} · ${tr(name)}',
+      label: '${tr('Visited')} · $name',
       child: GestureDetector(
         key: ValueKey('visit-$name'),
         behavior: HitTestBehavior.opaque,

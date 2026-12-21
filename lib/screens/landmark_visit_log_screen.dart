@@ -328,7 +328,7 @@ class _LandmarkVisitLogScreenState extends State<LandmarkVisitLogScreen> {
     final city = site.city.startsWith('Unknown') ? '' : site.city;
     final meta = [
       _dateLabel(log.visit, withYear: false),
-      if (city.isNotEmpty) tr(city),
+      if (city.isNotEmpty) city,
     ].nonNulls.join(' · ');
     // The visit's own title, or else the start of its memo.
     final words = log.visit.title.isNotEmpty

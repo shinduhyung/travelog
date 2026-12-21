@@ -1,6 +1,5 @@
 // lib/models/unesco_model.dart
 
-import 'package:jidoapp/l10n/app_localizations.dart';
 import 'package:jidoapp/models/visit_date_model.dart';
 
 class UnescoSubLocation {
@@ -43,9 +42,6 @@ class UnescoSite {
 
   String get displayName => shortName ?? name;
 
-  /// For places that translate the name. Short names exist only in English.
-  String get localizedName =>
-      AppLocale.instance.isEnglish ? displayName : tr(name);
   // [Added] Type field (Cultural, Natural, Mixed)
   final String type;
   final double latitude;

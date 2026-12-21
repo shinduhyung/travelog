@@ -748,7 +748,7 @@ class _UnescoSitesScreenState extends State<UnescoSitesScreen> {
   Future<void> _handleSiteToggle(BuildContext context, UnescoSite item, bool isVisited, UnescoProvider provider) async {
     if (isVisited) {
       if (item.visitDates.isNotEmpty) {
-        final confirm = await showDialog<bool>(context: context, builder: (context) => AlertDialog(title:  Text(tr('Confirm Removal')), content: Text(tr('Are you sure you want to remove all visit records for ${item.name}?')), actions: [TextButton(onPressed: () => Navigator.pop(context, false), child:  Text(tr('Cancel'))), TextButton(onPressed: () => Navigator.pop(context, true), child:  Text(tr('Yes, Remove'), style: TextStyle(color: Colors.red)))]));
+        final confirm = await showDialog<bool>(context: context, builder: (context) => AlertDialog(title:  Text(tr('Confirm Removal')), content: Text(tr('Are you sure you want to remove all visit records for ${item.displayName}?', entities: [item.displayName])), actions: [TextButton(onPressed: () => Navigator.pop(context, false), child:  Text(tr('Cancel'))), TextButton(onPressed: () => Navigator.pop(context, true), child:  Text(tr('Yes, Remove'), style: TextStyle(color: Colors.red)))]));
         if (confirm == true) provider.toggleVisitedStatus(item.name);
       } else {
         provider.toggleVisitedStatus(item.name);

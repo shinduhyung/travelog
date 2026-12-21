@@ -54,9 +54,7 @@ class _CountryRegionDropdownState extends State<CountryRegionDropdown> {
             child: Center(child: CircularProgressIndicator()),
           );
         }
-        final regions = (snapshot.data ?? <AdminRegion>[])
-            .where((region) => !region.isWholeArea)
-            .toList();
+        final regions = snapshot.data ?? const <AdminRegion>[];
         if (regions.isEmpty) {
           return  Padding(
             padding: EdgeInsets.all(16),

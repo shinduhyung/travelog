@@ -157,7 +157,7 @@ class _MyMatchBadgeState extends State<MyMatchBadge> {
     if (score == null) return const SizedBox.shrink();
     return MatchScoreChip(
       percent: (score * 100).round(),
-      placeName: widget.name,
+      placeName: widget.kind == 'country' ? tr(widget.name) : widget.name,
       fontSize: widget.kind == 'city' ? 11 : 12,
       horizontalPadding: widget.kind == 'country' ? 9 : 10,
       cornerRadius: widget.kind == 'country' ? 12 : 20,
@@ -333,7 +333,7 @@ class MatchExplanationSheet extends StatelessWidget {
                           Text(
                             placeName == null
                                 ? (ko ? '당신과의 궁합' : tr('Your travel match'))
-                                : tr(placeName!),
+                                : placeName!,
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(

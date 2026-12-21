@@ -266,7 +266,7 @@ class InstagramStory extends StatelessWidget {
                 Padding(
                   padding: EdgeInsets.fromLTRB(20, compact ? 4 : 14, 20, 0),
                   child: Text(
-                    tr(place.name),
+                    place.name,
                     maxLines: compact ? 1 : 2,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(

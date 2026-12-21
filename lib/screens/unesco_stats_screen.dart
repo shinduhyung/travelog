@@ -295,7 +295,7 @@ class _UnescoStatsScreenState extends State<UnescoStatsScreen> {
                   onTap: () => _showSiteModal(context, site),
                   child: Padding(
                     padding: const EdgeInsets.symmetric(vertical: 10),
-                    child: Text(site.localizedName,
+                    child: Text(site.displayName,
                         style: const TextStyle(
                             fontSize: 13,
                             fontWeight: FontWeight.w700,
@@ -542,7 +542,7 @@ class _UnescoStatsScreenState extends State<UnescoStatsScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(site.localizedName,
+                      Text(site.displayName,
                           maxLines: 3,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(

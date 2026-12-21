@@ -176,7 +176,7 @@ class TopLakesScreen extends StatelessWidget {
 
   /// Every one is a lake, so the word is left out.
   static String _shortName(String name) =>
-      tr(name).replaceFirst(RegExp(r'^Lake | Lake$'), '');
+      name.replaceFirst(RegExp(r'^Lake | Lake$'), '');
 
   Widget _label(BuildContext context, LakeShape lake, bool visited) {
     final count = lake.flags.length;
@@ -184,7 +184,7 @@ class TopLakesScreen extends StatelessWidget {
         RegExp(r'\B(?=(\d{3})+$)'), (_) => ',');
     return Semantics(
       button: true,
-      label: '${lake.rank} ${tr(lake.name)}',
+      label: '${lake.rank} ${lake.name}',
       onTap: () => _open(context, lake),
       child: Column(children: [
         // Several countries: the flags overlap in a diagonal cascade.

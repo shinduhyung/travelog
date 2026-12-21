@@ -145,6 +145,7 @@ void main() {
     'entity names stay intact, including country words inside names',
     () async {
       await select('ko');
+      AppLocale.instance.keepInEnglish(['Statue of Liberty']);
       for (final name in [
         'Air France',
         'China Airlines',

@@ -376,7 +376,7 @@ class _BuildingColumn extends StatelessWidget {
       children: [
         Semantics(
           button: true,
-          label: '${tr(building.name)}, ${building.heightLabel}',
+          label: '${building.name}, ${building.heightLabel}',
           child: ExcludeSemantics(
             child: GestureDetector(
               onTap: onOpen,
@@ -432,7 +432,7 @@ class _BuildingColumn extends StatelessWidget {
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 3),
               child: Text(
-                tr(building.name),
+                building.name,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 textAlign: TextAlign.center,
@@ -470,7 +470,7 @@ class _VisitButton extends StatelessWidget {
     return Semantics(
       button: true,
       enabled: onPressed != null,
-      label: '$action · ${tr(building.name)}',
+      label: '$action · ${building.name}',
       child: InkWell(
         onTap: onPressed,
         borderRadius: BorderRadius.circular(20),
@@ -546,7 +546,7 @@ class _BuildingRow extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          tr(building.name),
+                          building.name,
                           style: const TextStyle(
                             color: _text,
                             fontWeight: FontWeight.w700,
