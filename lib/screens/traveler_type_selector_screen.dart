@@ -84,7 +84,10 @@ class _TravelerTypeSelectorScreenState extends State<TravelerTypeSelectorScreen>
     final prefs = await SharedPreferences.getInstance();
     final savedJson = prefs.getString('ai_analysis_result');
 
-    if (savedJson != null) {
+    if (savedJson == null) {
+      // 재분석에서 근거가 부족하면 저장값이 지워진다
+      if (mounted) setState(() => _topTypeLabel = null);
+    } else {
       try {
         final parsed = jsonDecode(savedJson) as Map<String, dynamic>;
         final types = (parsed['summary']?['persona_scores'] as List<dynamic>? ?? [])
@@ -378,7 +381,7 @@ class _TravelerTypeSelectorScreenState extends State<TravelerTypeSelectorScreen>
         _buildOptionCard(
           context: context,
           title: 'Travel DNA Test',
-          subtitle: '60-question personality quiz',
+          subtitle: tr('Travel Personality\nQuiz').replaceAll('\n', ' '),
           icon: Icons.quiz_outlined,
           gradientColors: const [mint, darkMint],
           onTap: () async {

@@ -497,7 +497,7 @@ class _CombinedSportsAchievementCardState extends State<_CombinedSportsAchieveme
           _AchievementDisplayEntry('United States', ['USA'], type: 'both'), _AchievementDisplayEntry('France', ['FRA'], type: 'both'), _AchievementDisplayEntry('Japan', ['JPN'], type: 'both'),
           _AchievementDisplayEntry('Germany', ['DEU'], type: 'both'), _AchievementDisplayEntry('Italy', ['ITA'], type: 'both'), _AchievementDisplayEntry('Russia', ['RUS'], type: 'both'),
           _AchievementDisplayEntry('Canada', ['CAN'], type: 'both'), _AchievementDisplayEntry('South Korea', ['KOR'], type: 'both'), _AchievementDisplayEntry('China', ['CHN'], type: 'both'),
-          _AchievementDisplayEntry('Yugoslavia', ['SVN', 'HRV', 'BIH', 'MNE', 'MKD', 'SRB', 'KOS'], type: 'both'), _AchievementDisplayEntry('Greece', ['GRC'], type: 'summer'),
+          _AchievementDisplayEntry('Yugoslavia', ['SVN', 'HRV', 'BIH', 'MNE', 'MKD', 'SRB', 'KOS'], type: 'winter'), _AchievementDisplayEntry('Greece', ['GRC'], type: 'summer'),
           _AchievementDisplayEntry('United Kingdom', ['GBR'], type: 'summer'), _AchievementDisplayEntry('Sweden', ['SWE'], type: 'summer'), _AchievementDisplayEntry('Belgium', ['BEL'], type: 'summer'),
           _AchievementDisplayEntry('Finland', ['FIN'], type: 'summer'), _AchievementDisplayEntry('Netherlands', ['NLD'], type: 'summer'), _AchievementDisplayEntry('Mexico', ['MEX'], type: 'summer'),
           _AchievementDisplayEntry('Spain', ['ESP'], type: 'summer'), _AchievementDisplayEntry('Australia', ['AUS'], type: 'summer'), _AchievementDisplayEntry('Brazil', ['BRA'], type: 'summer'),
@@ -528,6 +528,7 @@ class _CombinedSportsAchievementCardState extends State<_CombinedSportsAchieveme
         title: 'WBC Winners', icon: Icons.sports_baseball, themeColor: Colors.red.shade700, mapLegend: 'WBC Winner',
         entries: [
           _AchievementDisplayEntry('Dominican Rep.', ['DOM']), _AchievementDisplayEntry('Japan', ['JPN']), _AchievementDisplayEntry('United States', ['USA']),
+          _AchievementDisplayEntry('Venezuela', ['VEN']),
         ]..sort((a,b) => a.displayName.compareTo(b.displayName)),
       ),
       AchievementGroup(
@@ -553,7 +554,8 @@ class _CombinedSportsAchievementCardState extends State<_CombinedSportsAchieveme
           _AchievementDisplayEntry('Armenia', ['ARM']), _AchievementDisplayEntry('Austria', ['AUT']), _AchievementDisplayEntry('China', ['CHN']),
           _AchievementDisplayEntry('Germany', ['DEU']), _AchievementDisplayEntry('Hungary', ['HUN']), _AchievementDisplayEntry('India', ['IND']),
           _AchievementDisplayEntry('Latvia', ['LVA']), _AchievementDisplayEntry('Netherlands', ['NLD']), _AchievementDisplayEntry('Norway', ['NOR']),
-          _AchievementDisplayEntry('Russia', ['RUS']), _AchievementDisplayEntry('United States', ['USA']),
+          _AchievementDisplayEntry('Russia', ['RUS']), _AchievementDisplayEntry('United States', ['USA']), _AchievementDisplayEntry('Cuba', ['CUB']),
+          _AchievementDisplayEntry('Uzbekistan', ['UZB']),
         ]..sort((a,b) => a.displayName.compareTo(b.displayName)),
       ),
     ];
@@ -770,6 +772,7 @@ class _MostPopularSportSectionState extends State<_MostPopularSportSection> {
     try {
       final String response = await StatisticsRepository.instance.loadLegacyString('assets/sports.json');
       final List<dynamic> data = json.decode(response);
+      if (!mounted) return;
       setState(() {
         _sportsData = { for (var item in data) item['iso_a3'] as String: (item['sports'] as String == 'Soccer' ? 'Football (Soccer)' : item['sports'] as String) };
       });

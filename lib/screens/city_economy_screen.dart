@@ -157,7 +157,7 @@ class _CombinedRankingCardState extends State<_CombinedRankingCard> {
     switch (_selectedRanking.metricKey) {
       case 'gdp':
         listToRank = widget.cityProvider.allCities
-            .where((c) => c.gdpNominal != 0.0)
+            .where((c) => (_gdpTypeSegment == 0 ? c.gdpNominal : c.gdpPpp) != 0.0)
             .toList();
         if (_selectedContinent != 'World') {
           listToRank = (listToRank as List<City>)
@@ -200,6 +200,16 @@ class _CombinedRankingCardState extends State<_CombinedRankingCard> {
     });
   }
 
+  num _valueOf(dynamic item) {
+    if (_selectedRanking.metricKey == 'gdp') {
+      return _gdpTypeSegment == 0 ? (item as City).gdpNominal : (item as City).gdpPpp;
+    }
+    if (_selectedRanking.metricKey == 'wealth') {
+      return _wealthTypeSegment == 0 ? (item as City).millionaires : (item as City).billionaires;
+    }
+    return _selectedRanking.valueAccessor(item);
+  }
+
   _EcoOpt get _currentOpt {
     final ri = _rankings.indexOf(_selectedRanking);
     final sub = ri == 0 ? _gdpTypeSegment : (ri == 1 ? _wealthTypeSegment : 0);
@@ -211,7 +221,7 @@ class _CombinedRankingCardState extends State<_CombinedRankingCard> {
     Localizations.maybeLocaleOf(context);
     final compactFormatter = NumberFormat.compact(locale: 'en_US');
     final topValue = _rankedList.isNotEmpty
-        ? _selectedRanking.valueAccessor(_rankedList.first)
+        ? _valueOf(_rankedList.first)
         : 1;
     final useDefaultColor = widget.cityProvider.useDefaultCityRankingBarColor;
 
@@ -256,6 +266,7 @@ class _CombinedRankingCardState extends State<_CombinedRankingCard> {
                     ),
                     child: DropdownButtonHideUnderline(
                       child: DropdownButton<String>(
+                        borderRadius: BorderRadius.circular(16),
                         value: _selectedContinent,
                         icon: const Icon(Icons.keyboard_arrow_down_rounded, size: 16, color: Color(0xFF5C5C5C)),
                         style: const TextStyle(fontSize: 12, color: Color(0xFF141414), fontWeight: FontWeight.w600),
@@ -283,18 +294,7 @@ class _CombinedRankingCardState extends State<_CombinedRankingCard> {
                 final String continent =
                 item is City ? item.continent : item['continent'];
 
-                num value;
-                if (_selectedRanking.metricKey == 'gdp') {
-                  value = _gdpTypeSegment == 0
-                      ? (item as City).gdpNominal
-                      : (item as City).gdpPpp;
-                } else if (_selectedRanking.metricKey == 'wealth') {
-                  value = _wealthTypeSegment == 0
-                      ? (item as City).millionaires
-                      : (item as City).billionaires;
-                } else {
-                  value = _selectedRanking.valueAccessor(item);
-                }
+                final num value = _valueOf(item);
 
                 final isVisited =
                 widget.cityProvider.visitedCities.contains(name);

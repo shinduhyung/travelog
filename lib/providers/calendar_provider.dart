@@ -1,217 +1,216 @@
 // lib/providers/calendar_provider.dart
 
-import 'package:flutter/material.dart';
-import 'package:jidoapp/models/calendar_memo_model.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:convert';
-import 'package:uuid/uuid.dart';
-import 'dart:io';
-import 'package:image_picker/image_picker.dart';
-import 'package:path_provider/path_provider.dart';
-import 'package:path/path.dart' as p;
 
-// Firebase Imports
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/material.dart';
+import 'package:jidoapp/calendar/calendar_look.dart';
+import 'package:jidoapp/models/calendar_memo_model.dart';
 import 'package:jidoapp/services/user_doc_loader.dart';
+import 'package:jidoapp/services/user_records.dart';
+import 'package:jidoapp/utils/record_loading.dart';
+import 'package:jidoapp/services/photo_backup.dart';
+import 'package:jidoapp/utils/visit_photos.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:uuid/uuid.dart';
 
-class CalendarProvider with ChangeNotifier {
-  final FirebaseFirestore _firestore = FirebaseFirestore.instance;
+class CalendarProvider with ChangeNotifier, RecordLoading {
   final FirebaseAuth _auth = FirebaseAuth.instance;
 
   static const _keyCalendarMemos = 'calendarMemos';
+  static const _keyLook = 'calendarLook';
+  static const _keyMarks = 'calendarMarks';
+
   List<CalendarMemoModel> _memos = [];
-  final Uuid _uuid = const Uuid();
-  final ImagePicker _picker = ImagePicker();
+  CalendarLook _look = const CalendarLook();
+  Map<String, CalMark> _marks = {};
 
   List<CalendarMemoModel> get memos => _memos;
+  CalendarLook get look => _look;
+
+  /// Stickers, colours and pictures the user put on days, months and trips.
+  Map<String, CalMark> get marks => _marks;
+
+  late final Future<void> _firstLoad;
 
   CalendarProvider() {
-    _loadMemos();
+    PhotoBackup.instance.addListener(notifyListeners);
+    _firstLoad = _load();
   }
 
-  // 1. 메모 로드 (서버 + 로컬 동기화)
-  Future<void> _loadMemos() async {
-    final prefs = await SharedPreferences.getInstance();
-    final user = _auth.currentUser;
-
-    // 1-1. 로컬 로드
-    final jsonString = prefs.getString(_keyCalendarMemos);
-    if (jsonString != null) {
-      final List<dynamic> jsonList = json.decode(jsonString);
-      _memos = jsonList.map((json) => CalendarMemoModel.fromJson(json)).toList();
-    }
-
-    // 1-2. 서버 로드
-    if (user != null) {
-      try {
-        final doc = await UserDocLoader.instance.load(user.uid);
-        if (doc.exists && doc.data()!.containsKey(_keyCalendarMemos)) {
-          final String serverJson = doc.data()![_keyCalendarMemos];
-          // 서버 데이터로 업데이트
-          final List<dynamic> jsonList = json.decode(serverJson);
-          _memos = jsonList.map((json) => CalendarMemoModel.fromJson(json)).toList();
-
-          // 로컬에도 최신 데이터 저장
-          await prefs.setString(_keyCalendarMemos, serverJson);
-        }
-      } catch (e) {
-        debugPrint("Failed to load calendar memos from server: $e");
-      }
-    }
-    notifyListeners();
+  @override
+  void dispose() {
+    PhotoBackup.instance.removeListener(notifyListeners);
+    super.dispose();
   }
 
-  // 2. 메모 저장 (서버 + 로컬)
-  Future<void> _saveMemos() async {
-    final prefs = await SharedPreferences.getInstance();
-    final user = _auth.currentUser;
+  @override
+  String get recordsName => 'calendar';
 
-    final jsonString = json.encode(_memos.map((memo) => memo.toJson()).toList());
+  @override
+  Map<String, Object?> encodeRecords() => {
+        _keyCalendarMemos: json.encode([for (final memo in _memos) memo.toJson()]),
+        _keyLook: json.encode(_look.toJson()),
+        _keyMarks: json.encode({for (final e in _marks.entries) e.key: e.value.toJson()}),
+      };
 
-    // 2-1. 로컬 저장
-    await prefs.setString(_keyCalendarMemos, jsonString);
-
-    // 2-2. 서버 저장
-    if (user != null) {
-      try {
-        await _firestore.collection('users').doc(user.uid).set({
-          _keyCalendarMemos: jsonString,
-          'lastUpdated': FieldValue.serverTimestamp(),
-        }, SetOptions(merge: true));
-      } catch (e) {
-        debugPrint("Failed to save calendar memos to server: $e");
-      }
-    }
-  }
-
-  Future<String?> _saveImageLocally(XFile? imageFile) async {
-    if (imageFile == null) return null;
-
-    final appDocDir = await getApplicationDocumentsDirectory();
-    final imageDirectory = Directory(p.join(appDocDir.path, 'memo_images'));
-    if (!await imageDirectory.exists()) {
-      await imageDirectory.create(recursive: true);
-    }
-
-    final fileName = '${_uuid.v4()}${p.extension(imageFile.name)}';
-    final newPath = p.join(imageDirectory.path, fileName);
-    final File localImage = await File(imageFile.path).copy(newPath);
-    return localImage.path;
-  }
-
-  Future<void> addMemo(DateTime date, String? title, String content, XFile? imageFile) async {
-    final imageUrl = await _saveImageLocally(imageFile);
-
-    final newMemo = CalendarMemoModel(
-      id: _uuid.v4(),
-      date: date.toIso8601String().substring(0, 10),
-      title: title,
-      content: content,
-      imageUrl: imageUrl,
-    );
-    _memos.add(newMemo);
-    await _saveMemos(); // 자동 동기화
-    notifyListeners();
-  }
-
-  Future<void> updateMemo(CalendarMemoModel oldMemo, String? newTitle, String newContent, XFile? newImageFile, {bool deleteExistingImage = false}) async {
-    final index = _memos.indexWhere((memo) => memo.id == oldMemo.id);
-    if (index != -1) {
-      String? updatedImageUrl = oldMemo.imageUrl;
-
-      if (deleteExistingImage && oldMemo.imageUrl != null) {
-        try {
-          final file = File(oldMemo.imageUrl!);
-          if (await file.exists()) {
-            await file.delete();
-          }
-          updatedImageUrl = null;
-        } catch (e) {
-          debugPrint('Failed to delete old image: $e');
-        }
-      }
-
-      if (newImageFile != null) {
-        updatedImageUrl = await _saveImageLocally(newImageFile);
-      }
-
-      final updatedMemo = oldMemo.copyWith(
-        title: newTitle,
-        content: newContent,
-        imageUrl: updatedImageUrl,
-      );
-
-      _memos[index] = updatedMemo;
-      await _saveMemos(); // 자동 동기화
-      notifyListeners();
-    }
-  }
-
-  Future<void> deleteMemo(String memoId) async {
-    final memoToDelete = _memos.firstWhereOrNull((memo) => memo.id == memoId);
-    if (memoToDelete != null) {
-      if (memoToDelete.imageUrl != null) {
-        try {
-          final file = File(memoToDelete.imageUrl!);
-          if (await file.exists()) {
-            await file.delete();
-          }
-        } catch (e) {
-          debugPrint('Failed to delete memo image: $e');
-        }
-      }
-      _memos.removeWhere((memo) => memo.id == memoId);
-      await _saveMemos(); // 자동 동기화
-      notifyListeners();
-    }
-  }
-
-  List<CalendarMemoModel> getMemosForDay(DateTime day) {
-    final dateString = day.toIso8601String().substring(0, 10);
-    return _memos.where((memo) => memo.date == dateString).toList();
-  }
-  // ─── 케이스 2: Firestore 데이터로 로컬 덮어씌우기 ──────────────────────
-  // 로컬 데이터를 먼저 비운 후 Firestore에서 새로 로드
-  Future<void> reloadFromServer() async {
-    final prefs = await SharedPreferences.getInstance();
-    final user = _auth.currentUser;
-
-    // 1. 메모리 + 로컬 초기화
+  @override
+  void decodeRecords(Map<String, Object?> values) {
     _memos = [];
-    await prefs.remove(_keyCalendarMemos);
+    _look = const CalendarLook();
+    _marks = {};
+    values.forEach(_readField);
+  }
 
-    // 2. Firestore에서 새로 로드
-    if (user != null) {
-      try {
-        final doc = await UserDocLoader.instance.load(user.uid);
-        if (doc.exists && doc.data()!.containsKey(_keyCalendarMemos)) {
-          final String serverJson = doc.data()![_keyCalendarMemos];
-          final List<dynamic> jsonList = json.decode(serverJson);
-          _memos = jsonList.map((json) => CalendarMemoModel.fromJson(json)).toList();
-          await prefs.setString(_keyCalendarMemos, serverJson);
-        }
-      } catch (e) {
-        debugPrint("Failed to reload calendar memos from server: $e");
-      }
+  @override
+  void saveRecords(Set<String> changed) {
+    for (final key in changed) {
+      _save(key);
     }
+  }
+
+  Future<void> _load() async {
+    beginLoading();
+    await _loadRecords();
+  }
+
+  Future<void> _loadRecords() async {
+    final prefs = await SharedPreferences.getInstance();
+    await _findPhotoFolder(prefs.getString(_keyCalendarMemos));
+    final user = _auth.currentUser;
+    applyLoaded(prefs, () => _readRecords(prefs, null), done: user == null);
+    notifyListeners();
+    if (user == null) return;
+    Map<String, dynamic>? server;
+    try {
+      server = (await UserDocLoader.instance.load(user.uid)).data();
+    } catch (e) {
+      debugPrint("Failed to load the calendar from the server: $e");
+    }
+    await _findPhotoFolder(server?[_keyCalendarMemos]);
+    applyLoaded(prefs, () => _readRecords(prefs, server));
     notifyListeners();
   }
 
-  // ─── 케이스 1: 로컬 데이터를 Firestore로 업로드 ─────────────────────────
-  Future<void> uploadLocalToFirestore() async {
+  /// await 없이 한 번에 끝나야 한다 (RecordLoading.applyLoaded).
+  void _readRecords(SharedPreferences prefs, Map<String, dynamic>? server) {
+    for (final key in const [_keyCalendarMemos, _keyLook, _keyMarks]) {
+      _readField(key, prefs.getString(key));
+      final value = server?[key];
+      if (value is String && _readField(key, value)) prefs.setString(key, value);
+    }
+  }
+
+  /// 읽지 못하면 보이던 것을 그대로 둔다.
+  bool _readField(String key, Object? value) {
+    if (value is! String) return false;
+    try {
+      final data = json.decode(value);
+      switch (key) {
+        case _keyCalendarMemos:
+          _memos = _readMemos(data as List);
+        case _keyLook:
+          _look = CalendarLook.fromJson(data as Map<String, dynamic>);
+        case _keyMarks:
+          _marks = {
+            for (final e in (data as Map<String, dynamic>).entries)
+              e.key: CalMark.fromJson(e.value as Map<String, dynamic>),
+          };
+      }
+      return true;
+    } catch (e) {
+      debugPrint('Failed to read $key: $e');
+      return false;
+    }
+  }
+
+  String? _photoFolder;
+
+  Future<void> _findPhotoFolder(Object? memos) async {
+    if (_photoFolder != null || memos is! String || !memos.contains('memo_images')) return;
+    try {
+      _photoFolder = p.join((await getApplicationDocumentsDirectory()).path, 'memo_images');
+    } catch (_) {}
+  }
+
+  /// iOS는 앱을 업데이트하면 문서 폴더 경로가 바뀐다. 저장된 전체 경로 대신
+  /// 지금 폴더에서 같은 파일 이름을 찾는다.
+  List<CalendarMemoModel> _readMemos(List items) {
+    final memos = [for (final item in items) CalendarMemoModel.fromJson(item as Map<String, dynamic>)];
+    final folder = _photoFolder;
+    if (folder == null) return memos;
+    return [
+      for (final memo in memos)
+        memo.withPhotos([
+          for (final path in memo.allPhotos)
+            path.contains('memo_images') ? p.join(folder, p.basename(path)) : path,
+        ]),
+    ];
+  }
+
+  Future<void> _save(String key) async {
+    if (holdSave()) return;
+    final value = encodeRecords()[key] as String;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(key, value);
+    final user = _auth.currentUser;
+    if (user != null) UserRecords.instance.write(user.uid, {key: value});
+  }
+
+  Future<void> _saveMemos() => _save(_keyCalendarMemos);
+
+  Future<void> setLook(CalendarLook look) async {
+    _look = look;
+    notifyListeners();
+    await _save(_keyLook);
+  }
+
+  /// Changes what lies on [key], a day, month or trip; null takes it off.
+  Future<void> setMark(String key, CalMark? mark) async {
+    final oldCover = _marks[key]?.cover;
+    if (oldCover != null && oldCover != mark?.cover) {
+      _deleteFiles([oldCover]);
+    }
+    _marks = {..._marks}..remove(key);
+    if (mark != null && !mark.isEmpty) _marks[key] = mark;
+    notifyListeners();
+    await _save(_keyMarks);
+  }
+
+  String newId() => const Uuid().v4();
+
+  /// Adds the note, or replaces the one with its id.
+  Future<void> saveMemo(CalendarMemoModel memo) async {
+    final i = _memos.indexWhere((m) => m.id == memo.id);
+    if (i == -1) {
+      _memos.add(memo);
+    } else {
+      _deleteFiles(_memos[i].allPhotos.where((path) => !memo.allPhotos.contains(path)));
+      _memos[i] = memo;
+    }
+    notifyListeners();
     await _saveMemos();
   }
 
-}
+  Future<void> deleteMemo(String memoId) async {
+    final i = _memos.indexWhere((memo) => memo.id == memoId);
+    if (i == -1) return;
+    _deleteFiles(_memos.removeAt(i).allPhotos);
+    notifyListeners();
+    await _saveMemos();
+  }
 
-extension ListExtension<T> on List<T> {
-  T? firstWhereOrNull(bool Function(T element) test) {
-    for (var element in this) {
-      if (test(element)) {
-        return element;
-      }
+  void _deleteFiles(Iterable<String> paths) {
+    for (final path in paths.toList()) {
+      deletePhoto(path).catchError((Object e) => debugPrint('Photo not deleted: $e'));
     }
-    return null;
+  }
+
+  // 로컬 데이터를 먼저 비운 후 Firestore에서 새로 로드
+  Future<void> reloadFromServer() async {
+    await restartLoading(_firstLoad);
+    await _loadRecords();
   }
 }

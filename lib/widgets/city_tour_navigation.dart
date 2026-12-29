@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:jidoapp/l10n/app_localizations.dart';
 import 'package:jidoapp/services/discover_recommendation_runtime.dart';
 import 'package:jidoapp/services/discover_recommender.dart';
+import 'package:jidoapp/utils/city_content_name.dart';
 import 'package:jidoapp/widgets/city_report_screen.dart';
 
 final _tourTargets = <String, Future<DiscoverPlace?>>{};
@@ -13,7 +14,8 @@ Future<DiscoverPlace?> resolveCityTour(String city,
   return _tourTargets.putIfAbsent(key, () async {
     try {
       final model = await DiscoverRecommendationRuntime.load();
-      final place = model.resolve('city', city, country: country,
+      // 동명 도시의 번호("George Town(1)")는 나라를 알 때만 떼고 찾는다.
+      final place = model.resolve('city', country == null ? city : plainCityName(city), country: country,
           latitude: latitude, longitude: longitude);
       if (place == null || !place.candidate || !await CityReports.has(place.name)) return null;
       return place;

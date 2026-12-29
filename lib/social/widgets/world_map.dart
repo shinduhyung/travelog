@@ -208,9 +208,9 @@ class _MapPainter extends CustomPainter {
       }
     }
 
-    for (final a in arcs) {
-      final p1 = WorldMap.project(a.lat1, a.lng1);
-      final p2 = WorldMap.project(a.lat2, a.lng2);
+    void drawArc(MapArc a, double lng1, double lng2) {
+      final p1 = WorldMap.project(a.lat1, lng1);
+      final p2 = WorldMap.project(a.lat2, lng2);
       final s = Offset(p1.dx * size.width, p1.dy * size.height);
       final t = Offset(p2.dx * size.width, p2.dy * size.height);
       final mid = (s + t) / 2;
@@ -228,6 +228,20 @@ class _MapPainter extends CustomPainter {
           ..strokeCap = StrokeCap.round
           ..color = a.color.withValues(alpha: a.color.a * 0.8),
       );
+    }
+
+    for (final a in arcs) {
+      if ((a.lng2 - a.lng1).abs() <= 180) {
+        drawArc(a, a.lng1, a.lng2);
+        continue;
+      }
+      // 날짜변경선을 건너는 비행은 짧은 쪽으로, 지도 양쪽 끝에 나눠 그린다
+      final turn = a.lng1 < a.lng2 ? 360.0 : -360.0;
+      canvas.save();
+      canvas.clipRect(Offset.zero & size);
+      drawArc(a, a.lng1 + turn, a.lng2);
+      drawArc(a, a.lng1, a.lng2 - turn);
+      canvas.restore();
     }
 
     for (final d in dots) {

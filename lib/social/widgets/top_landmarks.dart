@@ -295,7 +295,7 @@ class _TopLandmarksScreenState extends State<TopLandmarksScreen> {
           _TopFilter.neither => nobody(m),
         };
 
-    String short(String s) => s.length <= 8 ? s : '${s.substring(0, 7)}…';
+    String short(String s) => s.characters.length <= 8 ? s : '${s.characters.take(7)}…';
     final filters = <(_TopFilter, String)>[
       (_TopFilter.all, tr('All')),
       if (people.length == 1) (_TopFilter.first, tr('Visited')),

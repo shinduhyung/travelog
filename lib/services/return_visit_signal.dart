@@ -25,6 +25,16 @@ class ReturnVisitSignal {
   /// Meta standard event used as the container for this signal.
   static const metaEvent = 'fb_mobile_achievement_unlocked';
 
+  /// Whether this person had already opened the app before [day]: by the age of
+  /// the account, or by the first launch noted on this device. An install with
+  /// no first launch noted is older than this signal (December 2026).
+  static bool openedBefore(DateTime day, SharedPreferences prefs, {DateTime? accountCreated}) {
+    if (accountCreated != null && accountCreated.isBefore(day)) return true;
+    final first = prefs.getInt(_prefFirstOpenMs);
+    if (first != null) return DateTime.fromMillisecondsSinceEpoch(first).isBefore(day);
+    return prefs.getBool(_prefDone) == true;
+  }
+
   /// Call once per cold start, after the device's first-launch state is known.
   static Future<void> onAppStart({
     required bool isFirstLaunch,

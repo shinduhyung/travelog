@@ -1,600 +1,777 @@
-// lib/screens/calendar_screen.dart
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import 'package:jidoapp/services/screen_tracking.dart';
+import 'package:flutter/services.dart';
+import 'package:jidoapp/calendar/calendar_data.dart';
+import 'package:jidoapp/calendar/calendar_day.dart';
+import 'package:jidoapp/calendar/calendar_look.dart';
+import 'package:jidoapp/calendar/calendar_month.dart';
+import 'package:jidoapp/calendar/calendar_sheets.dart';
+import 'package:jidoapp/calendar/calendar_year.dart';
 import 'package:jidoapp/l10n/app_localizations.dart';
-import 'package:intl/intl.dart';
+import 'package:jidoapp/models/airline_model.dart';
 import 'package:jidoapp/models/calendar_memo_model.dart';
-import 'package:jidoapp/models/itinerary_entry_model.dart';
-import 'package:jidoapp/models/trip_log_entry.dart';
+import 'package:jidoapp/providers/airline_provider.dart';
+import 'package:jidoapp/providers/airport_provider.dart';
 import 'package:jidoapp/providers/calendar_provider.dart';
+import 'package:jidoapp/providers/city_provider.dart';
+import 'package:jidoapp/providers/country_provider.dart';
 import 'package:jidoapp/providers/itinerary_provider.dart';
+import 'package:jidoapp/providers/landmarks_provider.dart';
 import 'package:jidoapp/providers/trip_log_provider.dart';
-// [Update] Remove EditItineraryScreen, add AiItineraryView
-import 'package:jidoapp/screens/ai_itinerary_view.dart';
+import 'package:jidoapp/providers/unesco_provider.dart';
+import 'package:jidoapp/trips/trip_art.dart';
+import 'package:jidoapp/models/trip_log_entry.dart' show TripStopNote;
+import 'package:jidoapp/trips/trip_facts.dart';
+import 'package:jidoapp/trips/trip_search.dart';
+import 'package:jidoapp/trips/trip_style.dart';
+import 'package:jidoapp/trips/trip_suggestions.dart';
 import 'package:provider/provider.dart';
-import 'package:table_calendar/table_calendar.dart';
-import 'package:collection/collection.dart';
-import 'package:image_picker/image_picker.dart';
-import 'dart:io';
 
-class CalendarScreen extends StatefulWidget {
+/// Every dated record of the app on one calendar.
+class CalendarScreen extends StatelessWidget {
   const CalendarScreen({super.key});
 
   @override
-  State<CalendarScreen> createState() => _CalendarScreenState();
+  Widget build(BuildContext context) {
+    Localizations.maybeLocaleOf(context);
+    final countries = context.watch<CountryProvider>();
+    final cities = context.watch<CityProvider>();
+    final airports = context.watch<AirportProvider>();
+    final calendar = context.watch<CalendarProvider>();
+    final places = PlaceIndex.of(cities.allCities, countries.allCountries);
+    final home = places.country(countries.homeCountryIsoA3)?.isoA2.toUpperCase();
+    final book = CalendarBook.build(
+      places: places,
+      logs: context.watch<TripLogProvider>().entries,
+      visits: collectVisits(
+        countries: countries.visitDetails,
+        cities: cities.visitDetails,
+        isoOf: (name) => places.countryNamed(name)?.isoA2,
+        cityIso: (name) {
+          final city = cities.getCityDetail(name);
+          return city == null ? null : (places.country(city.countryIsoA2) ?? places.countryNamed(city.country))?.isoA2;
+        },
+        homeIso: home,
+      ),
+      plans: context.watch<ItineraryProvider>().entries,
+      flights: context.watch<AirlineProvider>().allFlightLogs,
+      airports: {
+        for (final a in airports.allAirports)
+          if (airports.getVisitEntries(a.iataCode) case final all when all.isNotEmpty) a.iataCode: all,
+      },
+      landmarks: context.watch<LandmarksProvider>().allLandmarks,
+      sites: context.watch<UnescoProvider>().allSites,
+      memos: calendar.memos,
+      hidden: calendar.look.hidden,
+      trusted: {
+        for (final m in calendar.marks.entries)
+          if (m.value.trusted) dayId(DateTime.parse(m.key)),
+      },
+      home: home,
+    );
+    return _Calendar(book: book, look: calendar.look, marks: calendar.marks);
+  }
 }
 
-class _CalendarScreenState extends State<CalendarScreen> {
-  late final ValueNotifier<List<dynamic>> _selectedEvents;
-  final Map<DateTime, List<dynamic>> _events = {};
+class _Calendar extends StatefulWidget {
+  const _Calendar({required this.book, required this.look, required this.marks});
 
-  CalendarFormat _calendarFormat = CalendarFormat.month;
-  DateTime _focusedDay = DateTime.now();
-  DateTime? _selectedDay;
-
-  late int _selectedYear;
-  late int _selectedMonth;
-
-  // Color Definitions
-  final Color _pastelRedMain = const Color(0xFFEF9A9A);
-  final Color _pastelRedLightest = const Color(0xFFFFEBEE);
-  final Color _pastelRedLighter = const Color(0xFFFFCDD2);
-
-  final Color _pastelBlueMain = const Color(0xFF90CAF9);
-  final Color _pastelBlueLightest = const Color(0xFFE3F2FD);
-  final Color _pastelBlueLighter = const Color(0xFFBBDEFB);
-
-  final Color _pastelOrangeMain = const Color(0xFFFFCC80);
-  final Color _pastelOrangeLightest = const Color(0xFFFFF3E0);
-  final Color _pastelOrangeLighter = const Color(0xFFFFE0B2);
-
-  final Color _shadowColor = Colors.grey.withOpacity(0.2);
-
-  // Regex to remove leading emojis from content
-  final RegExp _leadingEmojiPattern = RegExp(r'^[\u{1F300}-\u{1F9FF}\u{2600}-\u{26FF}\u{2700}-\u{27BF}]\s*', unicode: true);
+  final CalendarBook book;
+  final CalendarLook look;
+  final Map<String, CalMark> marks;
 
   @override
-  void initState() {
-    super.initState();
-    _selectedDay = _focusedDay;
-    _selectedEvents = ValueNotifier(_getEventsForDay(_selectedDay!));
-    _selectedYear = _focusedDay.year;
-    _selectedMonth = _focusedDay.month;
+  State<_Calendar> createState() => _CalendarState();
+}
 
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _loadEvents(
-        context.read<ItineraryProvider>().entries,
-        context.read<CalendarProvider>().memos,
-        context.read<TripLogProvider>().entries,
-      );
-    });
-  }
+class _CalendarState extends State<_Calendar> {
+  static const _side = 14.0, _coverHeight = 226.0;
 
-  void _loadEvents(
-      List<ItineraryEntry> itineraries,
-      List<CalendarMemoModel> memos,
-      List<TripLogEntry> tripLogs,
-      ) {
-    _events.clear();
+  late CalView _view = widget.look.view;
+  DateTime _day = dayOnly(DateTime.now());
+  late DateTime _month = DateTime(_day.year, _day.month);
+  late final PageController _pages = PageController(initialPage: _page(_month));
+  final _scroll = ScrollController();
 
-    // 1. Manual Itineraries
-    for (var entry in itineraries) {
-      for (var plan in entry.effectiveDailyPlans) {
-        final date = DateTime.utc(plan.date.year, plan.date.month, plan.date.day);
+  CalendarBook get _book => widget.book;
+  CalendarLook get _look => widget.look;
+  DateTime get _today => dayOnly(DateTime.now());
 
-        if (_events[date] == null) _events[date] = [];
+  /// The pager counts months from here, whatever years have records.
+  static int _page(DateTime m) => (m.year - 1900) * 12 + m.month - 1;
+  static DateTime _monthAt(int page) => DateTime(1900 + page ~/ 12, page % 12 + 1);
+  static const _pageCount = 201 * 12;
 
-        final alreadyExists = _events[date]!.any((e) =>
-        e is ItineraryEvent &&
-            e.type == ItineraryType.manual &&
-            e.itineraryId == entry.id);
-
-        if (!alreadyExists) {
-          _events[date]!.add(ItineraryEvent(
-            itineraryId: entry.id,
-            title: entry.title,
-            content: plan.content,
-            type: ItineraryType.manual,
-            date: date,
-          ));
-        }
-      }
-    }
-
-    // 2. AI Trip Logs
-    for (var entry in tripLogs) {
-      if (entry.generatedItinerary == null || entry.generatedItinerary!.isEmpty) {
-        continue;
-      }
-
-      final dailyPlans = ItineraryEntry.parseFromText(
-        entry.generatedItinerary!,
-        entry.date,
-      );
-
-      for (var plan in dailyPlans) {
-        final date = DateTime.utc(plan.date.year, plan.date.month, plan.date.day);
-
-        if (_events[date] == null) _events[date] = [];
-
-        final alreadyExists = _events[date]!.any((e) =>
-        e is ItineraryEvent &&
-            e.type == ItineraryType.tripLog &&
-            e.tripLogId == entry.id);
-
-        if (!alreadyExists) {
-          _events[date]!.add(ItineraryEvent(
-            itineraryId: 0,
-            tripLogId: entry.id,
-            title: entry.title,
-            content: plan.content,
-            type: ItineraryType.tripLog,
-            date: date,
-          ));
-        }
-      }
-    }
-
-    // 3. Memos
-    for (var memo in memos) {
-      try {
-        final d = DateTime.parse(memo.date);
-        final date = DateTime.utc(d.year, d.month, d.day);
-        if (_events[date] == null) _events[date] = [];
-        _events[date]!.add(memo);
-      } catch (_) {}
-    }
-
-    _selectedEvents.value = _getEventsForDay(_selectedDay!);
-    if (mounted) setState(() {});
+  @override
+  void didUpdateWidget(_Calendar old) {
+    super.didUpdateWidget(old);
+    // "Open with" shows its choice at once; the settings also load late.
+    if (old.look.view != _look.view) _view = _look.view;
   }
 
   @override
   void dispose() {
-    _selectedEvents.dispose();
+    _pages.dispose();
+    _scroll.dispose();
     super.dispose();
   }
 
-  List<dynamic> _getEventsForDay(DateTime day) {
-    return _events[DateTime.utc(day.year, day.month, day.day)] ?? [];
-  }
-
-  void _onDaySelected(DateTime selectedDay, DateTime focusedDay) {
-    if (!isSameDay(_selectedDay, selectedDay)) {
-      setState(() {
-        _selectedDay = selectedDay;
-        _focusedDay = focusedDay;
-        _selectedYear = focusedDay.year;
-        _selectedMonth = focusedDay.month;
-      });
-      _selectedEvents.value = _getEventsForDay(selectedDay);
-    }
-  }
-
-  void _onYearChanged(int? newYear) {
-    if (newYear != null) {
-      setState(() {
-        _selectedYear = newYear;
-        _focusedDay = DateTime.utc(_selectedYear, _selectedMonth, 1);
-        _selectedDay = _focusedDay;
-      });
-      _selectedEvents.value = _getEventsForDay(_selectedDay!);
-    }
-  }
-
-  void _onMonthChanged(int? newMonth) {
-    if (newMonth != null) {
-      setState(() {
-        _selectedMonth = newMonth;
-        _focusedDay = DateTime.utc(_selectedYear, _selectedMonth, 1);
-        _selectedDay = _focusedDay;
-      });
-      _selectedEvents.value = _getEventsForDay(_selectedDay!);
-    }
-  }
-
-  void _goToPreviousMonth() {
+  void _show(DateTime month, {DateTime? day}) {
+    if (month.year < 1900 || month.year > 2100) return;
+    final target = DateTime(month.year, month.month);
+    final page = _page(target);
     setState(() {
-      final newFocusedDay = DateTime.utc(_focusedDay.year, _focusedDay.month - 1, 1);
-      _focusedDay = newFocusedDay;
-      _selectedYear = newFocusedDay.year;
-      _selectedMonth = newFocusedDay.month;
-      _selectedDay = newFocusedDay;
-      _selectedEvents.value = _getEventsForDay(_selectedDay!);
+      _month = target;
+      if (day != null) _day = dayOnly(day);
+    });
+    if (!_pages.hasClients || _pages.page?.round() == page) return;
+    if ((_pages.page! - page).abs() <= 1.5) {
+      _pages.animateToPage(page, duration: const Duration(milliseconds: 280), curve: Curves.easeOutCubic);
+    } else {
+      _pages.jumpToPage(page);
+    }
+  }
+
+  void _setView(CalView view) {
+    if (view == _view) return;
+    setState(() => _view = view);
+    if (_scroll.hasClients) _scroll.jumpTo(0);
+    if (view == CalView.month) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (_pages.hasClients) _pages.jumpToPage(_page(_month));
+      });
+    }
+  }
+
+  void _openDay(DateTime day) {
+    _setView(CalView.month);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _show(day, day: day);
     });
   }
 
-  void _goToNextMonth() {
-    setState(() {
-      final newFocusedDay = DateTime.utc(_focusedDay.year, _focusedDay.month + 1, 1);
-      _focusedDay = newFocusedDay;
-      _selectedYear = newFocusedDay.year;
-      _selectedMonth = newFocusedDay.month;
-      _selectedDay = newFocusedDay;
-      _selectedEvents.value = _getEventsForDay(_selectedDay!);
-    });
+  void _tap(DateTime day) {
+    HapticFeedback.selectionClick();
+    setState(() => _day = day);
+    // The day's page lies under the grid: bring it up when there is something.
+    if (!_scroll.hasClients || _book.day(day) == null && widget.marks[dayText(day)] == null) return;
+    final to = math.min(_coverHeight - kToolbarHeight, _scroll.position.maxScrollExtent);
+    if (_look.cover && _scroll.offset < to) {
+      _scroll.animateTo(to, duration: const Duration(milliseconds: 320), curve: Curves.easeOutCubic);
+    }
   }
 
-  void _showMemoEditPage(BuildContext context, {CalendarMemoModel? memoToEdit}) {
-    Navigator.of(context).push(MaterialPageRoute(
-      fullscreenDialog: true,
-      builder: (context) => AnalyticsScreen(name: 'calendar_memo_edit', child: _MemoEditPage(
-        memoToEdit: memoToEdit,
-        selectedDay: memoToEdit != null ? DateTime.parse(memoToEdit.date) : _selectedDay ?? DateTime.now(),
-        pastelBlueMain: _pastelBlueMain,
-      )),
-    ));
+  Future<void> _pickMonth() async {
+    final (first, last) = _book.years(_today);
+    final picked = await showCalSheet<DateTime>(context, _MonthPicker(_month, first, last, yearOnly: _view == CalView.year));
+    if (picked != null && mounted) _show(picked);
+  }
+
+  Future<void> _search() async {
+    final found = await showTripSearch<DateTime>(
+      context,
+      hint: tr('Search trips, places and notes'),
+      find: (q) {
+        final words = q.trim().toLowerCase();
+        if (words.isEmpty) return const [];
+        final hits = <(DateTime, String, IconData)>[];
+        for (final t in _book.trips) {
+          final name = calTripName(context, t);
+          if ([name, for (final s in t.stops) ...[s.name, placeName(s.name)]].any((s) => s.toLowerCase().contains(words))) {
+            hits.add((t.start, name, calIcon(t.kind)));
+          }
+        }
+        for (final d in _book.days.values) {
+          for (final i in d.items) {
+            if (i.kind == CalKind.memo && (i.source as CalendarMemoModel).endDate != null) continue;
+            final f = i.source is FlightLog ? i.source as FlightLog : null;
+            final name = i.kind == CalKind.flight
+                ? [f!.flightNumber, [?f.departureIata, ?f.arrivalIata].join(' → ')].join(' · ')
+                : i.title;
+            if ([name, i.title, i.subtitle, i.note].any((s) => s.toLowerCase().contains(words))) {
+              hits.add((d.date, name.isEmpty ? i.note.split('\n').first : name, calIcon(i.kind)));
+            }
+          }
+        }
+        hits.sort((a, b) => b.$1.compareTo(a.$1));
+        return [
+          for (final h in hits.take(60))
+            TripChoice(h.$1, h.$2,
+                subtitle: tripDates(h.$1, null),
+                leading: Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(color: tripPaper, borderRadius: BorderRadius.circular(13)),
+                  child: Icon(h.$3, size: 21, color: tripInk),
+                )),
+        ];
+      },
+    );
+    if (found != null && mounted) _openDay(found);
   }
 
   @override
   Widget build(BuildContext context) {
-    Localizations.maybeLocaleOf(context);
-    final itineraryProvider = context.watch<ItineraryProvider>();
-    final calendarProvider = context.watch<CalendarProvider>();
-    final tripLogProvider = context.watch<TripLogProvider>();
-
-    _loadEvents(
-      itineraryProvider.entries,
-      calendarProvider.memos,
-      tripLogProvider.entries,
-    );
-
-    final List<int> years = List.generate(21, (index) => DateTime.now().year - 10 + index);
-    final List<String> months = const ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-
+    final skin = _look.colors;
+    final next = _view == CalView.year ? null : _book.next(_today);
     return Scaffold(
-      backgroundColor: Colors.white,
-      body: SafeArea(
-        child: Column(
-          children: [
-            // Title replacement for AppBar
-            Container(
-              padding: const EdgeInsets.symmetric(vertical: 16.0),
-              color: _pastelRedMain,
-              width: double.infinity,
-              child:  Center(
-                child: Text(
-                  tr('My Calendar'),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 20,
-                    fontWeight: FontWeight.w900,
-                    color: Colors.white,
-                  ),
-                ),
+      backgroundColor: skin.paper,
+      floatingActionButton: FloatingActionButton(
+        onPressed: () => addToDay(context, _day),
+        backgroundColor: skin.accent,
+        foregroundColor: skin.onAccent,
+        tooltip: tr('Add'),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        child: const Icon(Icons.add_rounded, size: 30),
+      ),
+      body: CustomScrollView(
+        controller: _scroll,
+        slivers: [
+          _header(skin),
+          SliverToBoxAdapter(child: _views(skin)),
+          if (_view != CalView.timeline && next != null)
+            SliverToBoxAdapter(child: _next(next, skin)),
+          if (_view == CalView.month) ...[
+            SliverToBoxAdapter(child: _grid(skin)),
+            SliverToBoxAdapter(
+              child: DayPanel(
+                book: _book,
+                date: _day,
+                look: _look,
+                marks: widget.marks,
+                today: _today,
+                onAdd: () => addToDay(context, _day),
+                onDecorate: () => decorateDay(context, _day),
+                onDay: _openDay,
               ),
             ),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12.0, vertical: 8.0),
-              color: Colors.white,
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  IconButton(icon: Icon(Icons.chevron_left, color: _pastelRedMain), onPressed: _goToPreviousMonth),
-                  Row(children: [
-                    DropdownButton<int>(value: _selectedYear, items: years.map((y) => DropdownMenuItem(value: y, child: Text(tr('$y')))).toList(), onChanged: _onYearChanged, underline: Container()),
-                    const SizedBox(width: 8),
-                    DropdownButton<int>(value: _selectedMonth, items: months.mapIndexed((i, m) => DropdownMenuItem(value: i + 1, child: Text(tr(m)))).toList(), onChanged: _onMonthChanged, underline: Container()),
-                  ]),
-                  IconButton(icon: Icon(Icons.chevron_right, color: _pastelRedMain), onPressed: _goToNextMonth),
-                ],
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.all(8.0),
-              child: Container(
-                decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), boxShadow: [BoxShadow(color: _shadowColor, blurRadius: 10, offset: const Offset(0, 5))]),
-                child: TableCalendar<dynamic>(
-                  locale: AppLocale.instance.locale.languageCode,
-                  firstDay: DateTime.utc(2010, 1, 1),
-                  lastDay: DateTime.utc(2030, 12, 31),
-                  focusedDay: _focusedDay,
-                  eventLoader: _getEventsForDay,
-                  calendarFormat: _calendarFormat,
-                  selectedDayPredicate: (day) => isSameDay(_selectedDay, day),
-                  onDaySelected: _onDaySelected,
-                  onPageChanged: (focusedDay) {
-                    _focusedDay = focusedDay;
-                    setState(() { _selectedYear = focusedDay.year; _selectedMonth = focusedDay.month; });
-                  },
-                  headerStyle: const HeaderStyle(formatButtonVisible: false, titleCentered: true, headerPadding: EdgeInsets.zero, leftChevronVisible: false, rightChevronVisible: false),
-                  calendarStyle: CalendarStyle(
-                    outsideDaysVisible: false,
-                    todayDecoration: BoxDecoration(color: _pastelRedMain.withOpacity(0.4), shape: BoxShape.circle),
-                    selectedDecoration: BoxDecoration(color: _pastelRedMain, shape: BoxShape.circle),
-                    markerDecoration: BoxDecoration(color: _pastelRedMain, shape: BoxShape.circle),
-                  ),
-                  calendarBuilders: CalendarBuilders(
-                    markerBuilder: (context, day, events) {
-                      if (events.isEmpty) return const SizedBox.shrink();
-
-                      final hasManual = events.any((e) => e is ItineraryEvent && e.type == ItineraryType.manual);
-                      final hasTripLog = events.any((e) => e is ItineraryEvent && e.type == ItineraryType.tripLog);
-                      final hasMemo = events.any((e) => e is CalendarMemoModel);
-
-                      final markerColors = <Color>[];
-                      if (hasManual) markerColors.add(_pastelRedMain);
-                      if (hasTripLog) markerColors.add(_pastelOrangeMain);
-                      if (hasMemo) markerColors.add(_pastelBlueMain);
-
-                      if (markerColors.isEmpty) return const SizedBox.shrink();
-                      return Positioned(
-                        right: 1, bottom: 1,
-                        child: Row(
-                          children: markerColors.mapIndexed((index, color) {
-                            return Container(
-                              margin: EdgeInsets.only(left: index > 0 ? 2.0 : 0.0),
-                              width: 6.0, height: 6.0,
-                              decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-                            );
-                          }).toList(),
-                        ),
-                      );
-                    },
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(height: 16),
-            Expanded(
-              child: ValueListenableBuilder<List<dynamic>>(
-                valueListenable: _selectedEvents,
-                builder: (context, value, _) {
-                  if (value.isEmpty) return const SizedBox.shrink();
-                  return ListView.builder(
-                    itemCount: value.length,
-                    itemBuilder: (context, index) {
-                      final event = value[index];
-
-                      final isMemo = event is CalendarMemoModel;
-                      final isEvent = event is ItineraryEvent;
-                      final isTripLog = isEvent && (event as ItineraryEvent).type == ItineraryType.tripLog;
-
-                      Color borderColor;
-                      Color bgColor;
-                      String displayContent;
-
-                      if (isMemo) {
-                        borderColor = _pastelBlueLighter;
-                        bgColor = _pastelBlueLightest;
-                        displayContent = (event as CalendarMemoModel).content;
-                      } else {
-                        borderColor = isTripLog ? _pastelOrangeLighter : _pastelRedLighter;
-                        bgColor = isTripLog ? _pastelOrangeLightest : _pastelRedLightest;
-
-                        final e = event as ItineraryEvent;
-                        displayContent = e.content;
-
-                        if (isTripLog) {
-                          displayContent = displayContent.replaceAll(_leadingEmojiPattern, '').trim();
-                        }
-                      }
-
-                      return Container(
-                        margin: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 6.0),
-                        decoration: BoxDecoration(
-                          border: Border.all(color: borderColor, width: 1.5),
-                          borderRadius: BorderRadius.circular(16.0),
-                          color: bgColor,
-                          boxShadow: [BoxShadow(color: _shadowColor, blurRadius: 4.0, offset: const Offset(0, 2))],
-                        ),
-                        child: ListTile(
-                          title: Text(
-                              isEvent ? (event as ItineraryEvent).title : (event as CalendarMemoModel).title ?? 'Memo',
-                              style: const TextStyle(fontWeight: FontWeight.w800)
-                          ),
-                          subtitle: Text(
-                            tr(displayContent),
-                          ),
-                          onTap: () {
-                            if (isEvent) {
-                              final e = event as ItineraryEvent;
-
-                              if (e.type == ItineraryType.tripLog) {
-                                Navigator.of(context).push(MaterialPageRoute(
-                                  builder: (context) => AiItineraryView(
-                                    title: e.title,
-                                    entryId: e.tripLogId!,
-                                    sourceType: ItinerarySourceType.tripLog,
-                                    initialDate: e.date,
-                                  ),
-                                ));
-                              } else {
-                                Navigator.of(context).push(MaterialPageRoute(
-                                  builder: (context) => AiItineraryView(
-                                    title: e.title,
-                                    entryId: e.itineraryId.toString(),
-                                    sourceType: ItinerarySourceType.itinerary,
-                                    initialDate: e.date,
-                                  ),
-                                ));
-                              }
-                            } else {
-                              _showMemoEditPage(context, memoToEdit: event as CalendarMemoModel);
-                            }
-                          },
-                        ),
-                      );
-                    },
-                  );
+          ] else if (_view == CalView.year)
+            SliverToBoxAdapter(
+              child: YearView(
+                book: _book,
+                year: _month.year,
+                look: _look,
+                marks: widget.marks,
+                today: _today,
+                onMonth: (m) {
+                  _setView(CalView.month);
+                  _show(m, day: dayId(m) ~/ 100 == dayId(_today) ~/ 100 ? _today : m);
                 },
               ),
-            ),
-          ],
-        ),
-      ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: () => _showMemoEditPage(context),
-        backgroundColor: _pastelBlueMain,
-        child: const Icon(Icons.add, color: Colors.white),
+            )
+          else
+            CalTimeline(book: _book, look: _look, marks: widget.marks, today: _today, onDay: _openDay),
+          if (_book.matches.isNotEmpty) SliverToBoxAdapter(child: _matches(skin)),
+          SliverToBoxAdapter(child: SizedBox(height: 110 + MediaQuery.paddingOf(context).bottom)),
+        ],
       ),
     );
   }
-}
 
-enum ItineraryType { manual, tripLog }
+  // ─── Header ─────────────────────────────────────────────────────────────
 
-class ItineraryEvent {
-  final int itineraryId;
-  final String? tripLogId;
-  final String title;
-  final String content;
-  final ItineraryType type;
-  final DateTime? date;
-
-  ItineraryEvent({
-    required this.itineraryId,
-    this.tripLogId,
-    required this.title,
-    required this.content,
-    this.type = ItineraryType.manual,
-    this.date,
-  });
-}
-
-class _MemoEditPage extends StatefulWidget {
-  final CalendarMemoModel? memoToEdit;
-  final DateTime selectedDay;
-  final Color pastelBlueMain;
-
-  const _MemoEditPage({super.key, this.memoToEdit, required this.selectedDay, required this.pastelBlueMain});
-
-  @override
-  _MemoEditPageState createState() => _MemoEditPageState();
-}
-
-class _MemoEditPageState extends State<_MemoEditPage> {
-  late final TextEditingController _titleController;
-  late final TextEditingController _contentController;
-  XFile? _selectedImage;
-  String? _existingImageUrl;
-  bool _deleteExistingImage = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _titleController = TextEditingController(text: widget.memoToEdit?.title ?? '');
-    _contentController = TextEditingController(text: widget.memoToEdit?.content ?? '');
-    _existingImageUrl = widget.memoToEdit?.imageUrl;
+  /// The picture of a month: the user's choice, the painting of the city where
+  /// most of it was spent, or a photo from it. A year starts with the photos.
+  List<ImageProvider> _cover() {
+    final key = dayText(_month).substring(0, 7);
+    final chosen = widget.marks[key]?.cover;
+    final byMonth = _view == CalView.month;
+    bool within(DateTime d) => d.year == _month.year && (!byMonth || d.month == _month.month);
+    final stays = <TripStop, int>{};
+    final notes = <TripStop, TripStopNote?>{};
+    final photos = <String>[];
+    for (final d in _book.days.values) {
+      if (_view == CalView.timeline ? d.date.isAfter(_today) : !within(d.date)) continue;
+      photos.addAll(d.photos.take(1));
+      if (d.stay case final s?) {
+        notes[s.stop] = s.note;
+        stays[s.stop] = (stays[s.stop] ?? 0) + (_view == CalView.timeline ? dayId(d.date) : 1);
+      }
+    }
+    final best = stays.entries.fold<MapEntry<TripStop, int>?>(null, (a, b) => a == null || b.value > a.value ? b : a);
+    return [
+      if (byMonth && chosen != null) ?TripArt.photo(chosen),
+      if (byMonth && best != null) ?TripArt.chosen(notes[best.key]),
+      if (byMonth && best != null) ?TripArt.painting(best.key.name, iso: best.key.iso),
+      for (final p in photos.take(4)) ?TripArt.photo(p),
+      if (best != null) ...TripArt.stop(best.key, note: notes[best.key]),
+    ];
   }
+
+  /// Colours of the season when there is no picture.
+  static const _seasons = [
+    [Color(0xFF9CC3E6), Color(0xFF33557F)], // Winter
+    [Color(0xFFF3B7C5), Color(0xFF8C5B8E)], // Spring
+    [Color(0xFF59C2C9), Color(0xFF1F6FA3)], // Summer
+    [Color(0xFFF0A860), Color(0xFF9A4A33)], // Autumn
+  ];
+
+  Widget _header(CalSkin skin) {
+    final cover = _look.cover;
+    final figures = _view == CalView.month
+        ? _book.figures(_month.year, month: _month.month)
+        : _book.figures(_month.year, today: _today);
+    final title = switch (_view) {
+      CalView.month => calMonthName(_month),
+      CalView.year => '${_month.year}',
+      CalView.timeline => tr('Timeline'),
+    };
+    final stats = [
+      if (figures.days > 0) (Icons.luggage_rounded, tripCount(figures.days, '1 day away', '{0} days away')),
+      if (figures.countries.isNotEmpty) (Icons.public_rounded, tripCount(figures.countries.length, '1 country', '{0} countries')),
+      if (figures.flights > 0) (Icons.flight_rounded, tripCount(figures.flights, '1 flight', '{0} flights')),
+      if (figures.places > 0) (Icons.photo_camera_rounded, tripCount(figures.places, '1 place', '{0} places')),
+    ];
+    final on = cover ? Colors.white : skin.ink;
+    final art = cover ? _cover() : const <ImageProvider>[];
+    final isNow = _view == CalView.timeline || _month.year == _today.year && (_view == CalView.year || _month.month == _today.month);
+    final season = _seasons[_view == CalView.month ? _month.month % 12 ~/ 3 : 2];
+
+    Widget step(IconData icon, String tip, int by) => IconButton(
+      onPressed: () => _show(DateTime(_month.year + (_view == CalView.year ? by : 0), _month.month + (_view == CalView.year ? 0 : by))),
+      tooltip: tip,
+      color: on,
+      icon: Icon(icon, size: 30),
+    );
+    final heading = Row(
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        Expanded(
+          child: Semantics(
+            button: _view != CalView.timeline,
+            child: InkWell(
+              onTap: _view == CalView.timeline ? null : _pickMonth,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (_view == CalView.month) Text('${_month.year}', style: TripText.meta.copyWith(color: on, fontWeight: FontWeight.w600)),
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Row(
+                      children: [
+                        Text(title, maxLines: 1, style: TripText.display.copyWith(color: on, fontSize: 38)),
+                        if (_view != CalView.timeline) Icon(Icons.expand_more_rounded, color: on, size: 28),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        if (!isNow)
+          TextButton(
+            onPressed: () => _show(_today, day: _today),
+            style: TextButton.styleFrom(
+              foregroundColor: cover ? tripInk : skin.onAccent,
+              backgroundColor: cover ? Colors.white : skin.accent,
+              visualDensity: VisualDensity.compact,
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+            ),
+            child: Text(tr('Today'), style: TripText.button.copyWith(fontSize: 14)),
+          ),
+        if (_view != CalView.timeline) ...[
+          step(Icons.chevron_left_rounded, _view == CalView.year ? tr('Previous year') : tr('Previous month'), -1),
+          step(Icons.chevron_right_rounded, _view == CalView.year ? tr('Next year') : tr('Next month'), 1),
+        ],
+      ],
+    );
+    final chips = SizedBox(
+      height: 32,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 20),
+        itemCount: stats.length,
+        separatorBuilder: (_, _) => const SizedBox(width: 7),
+        itemBuilder: (_, i) => Container(
+          padding: const EdgeInsets.symmetric(horizontal: 11),
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: cover ? const Color(0x59000000) : skin.card,
+            borderRadius: BorderRadius.circular(16),
+          ),
+          child: Row(
+            children: [
+              Icon(stats[i].$1, size: 15, color: on),
+              const SizedBox(width: 6),
+              Text(stats[i].$2, textScaler: MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.2), style: TripText.label.copyWith(color: on)),
+            ],
+          ),
+        ),
+      ),
+    );
+    final top = MediaQuery.paddingOf(context).top;
+    final buttons = [
+      IconButton(onPressed: _search, tooltip: tr('Search'), icon: const Icon(Icons.search_rounded)),
+      IconButton(onPressed: () => customizeCalendar(context, _month), tooltip: tr('Customize'), icon: const Icon(Icons.palette_outlined)),
+      const SizedBox(width: 6),
+    ];
+    return SliverAppBar(
+      pinned: true,
+      backgroundColor: skin.paper,
+      surfaceTintColor: Colors.transparent,
+      foregroundColor: skin.ink,
+      systemOverlayStyle: cover || skin.dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
+      expandedHeight: cover ? _coverHeight : kToolbarHeight + (stats.isEmpty || _view == CalView.timeline ? 78 : 118),
+      actions: buttons,
+      iconTheme: IconThemeData(color: on),
+      actionsIconTheme: IconThemeData(color: on),
+      flexibleSpace: LayoutBuilder(
+        builder: (context, box) {
+          final min = kToolbarHeight + top, max = (cover ? _coverHeight : kToolbarHeight + 118) + top;
+          // 1 while open, 0 when only the bar is left.
+          final open = ((box.maxHeight - min) / (max - min)).clamp(0.0, 1.0);
+          return Stack(
+            fit: StackFit.expand,
+            children: [
+              if (cover) ...[
+                AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 380),
+                  layoutBuilder: (child, old) => Stack(fit: StackFit.expand, children: [...old, ?child]),
+                  child: ArtImage(
+                    key: ValueKey('$_view ${_view == CalView.month ? _month : _month.year}'),
+                    art,
+                    decode: 1080,
+                    fallback: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: season),
+                      ),
+                    ),
+                  ),
+                ),
+                const DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      stops: [0, .4, 1],
+                      colors: [Color(0x80000000), Color(0x1A000000), Color(0xB3000000)],
+                    ),
+                  ),
+                ),
+              ],
+              PositionedDirectional(
+                start: 0,
+                end: 0,
+                bottom: cover ? 14 : 4,
+                child: Opacity(
+                  opacity: (open * 2 - 1).clamp(0, 1),
+                  child: IgnorePointer(
+                    ignoring: open < .6,
+                    child: MediaQuery.withClampedTextScaling(
+                      maxScaleFactor: 1.25,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Padding(padding: const EdgeInsetsDirectional.only(start: 20, end: 4), child: heading),
+                          if (stats.isNotEmpty && _view != CalView.timeline) ...[const SizedBox(height: 8), chips],
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              PositionedDirectional(
+                top: top,
+                start: 60,
+                end: 108,
+                height: kToolbarHeight,
+                child: IgnorePointer(
+                  child: Opacity(
+                    opacity: (1 - open * 2.5).clamp(0, 1),
+                    child: Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          _view == CalView.month ? '$title ${_month.year}' : title,
+                          maxLines: 1,
+                          style: TripText.title.copyWith(color: on, fontSize: 19),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _views(CalSkin skin) {
+    final names = [
+      (CalView.month, tr('Month')),
+      (CalView.year, tr('Year')),
+      (CalView.timeline, tr('Timeline')),
+    ];
+    return Padding(
+    padding: const EdgeInsets.fromLTRB(20, 14, 20, 8),
+    child: Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(color: skin.card, borderRadius: BorderRadius.circular(16)),
+      child: Row(
+        children: [
+          for (final (view, name) in names)
+            Expanded(
+              // One long name takes room from the short ones.
+              flex: names.any((n) => n.$2.length > 9) ? name.length.clamp(5, 12) : 1,
+              child: Semantics(
+                button: true,
+                selected: _view == view,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => _setView(view),
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 200),
+                    height: 42,
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: _view == view ? skin.ink : skin.ink.withValues(alpha: 0),
+                      borderRadius: BorderRadius.circular(12.5),
+                    ),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(name, maxLines: 1, style: TripText.button.copyWith(color: _view == view ? skin.paper : skin.muted)),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    ),
+    );
+  }
+
+  // ─── Month ──────────────────────────────────────────────────────────────
+
+  Widget _grid(CalSkin skin) => Padding(
+    padding: const EdgeInsets.fromLTRB(_side, 6, _side, 0),
+    child: LayoutBuilder(
+      builder: (context, box) {
+        MonthSize size(DateTime m) => MonthSize(box.maxWidth, m, _book, _look);
+        return Column(
+          children: [
+            WeekdayRow(_look),
+            AnimatedContainer(
+              duration: const Duration(milliseconds: 240),
+              curve: Curves.easeOutCubic,
+              height: size(_month).height,
+              child: PageView.builder(
+                controller: _pages,
+                itemCount: _pageCount,
+                onPageChanged: (page) {
+                  final month = _monthAt(page);
+                  if (month == _month) return;
+                  setState(() {
+                    _month = month;
+                    // The page below belongs to the month that is shown.
+                    if (_day.year != month.year || _day.month != month.month) {
+                      _day = month.year == _today.year && month.month == _today.month ? _today : month;
+                    }
+                  });
+                },
+                itemBuilder: (_, page) => OverflowBox(
+                  alignment: Alignment.topCenter,
+                  minHeight: 0,
+                  maxHeight: double.infinity,
+                  child: MonthGrid(
+                    size: size(_monthAt(page)),
+                    marks: widget.marks,
+                    selected: _day,
+                    today: _today,
+                    onTap: _tap,
+                    onHold: (d) {
+                      setState(() => _day = d);
+                      decorateDay(context, d);
+                    },
+                  ),
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    ),
+  );
+
+  Widget _next(CalNext next, CalSkin skin) {
+    final t = next.trip;
+    final on = t != null && t.covers(_today);
+    final name = t != null ? calTripName(context, t) : next.item!.title.isEmpty ? next.item!.note.split('\n').first : next.item!.title;
+    final color = t != null ? calTripColor(t, _look, widget.marks) : memoColor(next.item!.source as CalendarMemoModel, _look);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
+      child: Material(
+        color: color.withValues(alpha: skin.dark ? .26 : .12),
+        borderRadius: BorderRadius.circular(16),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () => _show(next.day, day: on ? _today : next.day),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            child: Row(
+              children: [
+                Icon(on ? Icons.near_me_rounded : Icons.hourglass_bottom_rounded, size: 19, color: skin.dark ? skin.ink : color),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TripText.button.copyWith(color: skin.ink)),
+                ),
+                const SizedBox(width: 10),
+                ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * .42),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      on
+                          ? tr('Day {0} of {1}')
+                              .replaceAll('{0}', tripNumber(daysBetween(t.start, _today) + 1))
+                              .replaceAll('{1}', tripNumber(t.days))
+                          : calWhen(next.day, _today),
+                      style: TripText.button.copyWith(color: skin.dark ? skin.ink : color, fontSize: 14.5),
+                      maxLines: 1,
+                      textScaler: MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.3),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _matches(CalSkin skin) => Padding(
+    padding: const EdgeInsets.fromLTRB(20, 22, 20, 0),
+    child: Material(
+      color: skin.card,
+      borderRadius: BorderRadius.circular(20),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () => matchPlaces(context, _book.matches),
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Row(
+            children: [
+              Icon(Icons.auto_fix_high_rounded, color: skin.accent, size: 26),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(tripCount(_book.matches.length, '1 place fits your trips', '{0} places fit your trips'),
+                        style: TripText.button.copyWith(color: skin.ink)),
+                    Text(tr('Put them on the right days'), style: TripText.meta.copyWith(color: skin.muted)),
+                  ],
+                ),
+              ),
+              Icon(Icons.chevron_right_rounded, color: skin.muted),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+/// Jumps to a year and month.
+class _MonthPicker extends StatefulWidget {
+  const _MonthPicker(this.month, this.first, this.last, {this.yearOnly = false});
+  final DateTime month;
+  final int first, last;
+  final bool yearOnly;
+
+  @override
+  State<_MonthPicker> createState() => _MonthPickerState();
+}
+
+class _MonthPickerState extends State<_MonthPicker> {
+  late int _year = widget.month.year;
+  late final _years = ScrollController(
+    initialScrollOffset: math.max(0, (_year.clamp(widget.first, widget.last) - widget.first) * 84.0 - 120),
+  );
 
   @override
   void dispose() {
-    _titleController.dispose();
-    _contentController.dispose();
+    _years.dispose();
     super.dispose();
   }
 
-  Future<void> _pickImage(ImageSource source) async {
-    final pickedImage = await ImagePicker().pickImage(source: source, imageQuality: 70);
-    if (pickedImage != null) {
-      setState(() {
-        _selectedImage = pickedImage;
-        _existingImageUrl = null;
-        _deleteExistingImage = false;
-      });
-    }
-  }
-
-  void _saveMemo() {
-    final title = _titleController.text.trim().isEmpty ? null : _titleController.text.trim();
-    final content = _contentController.text.trim();
-    if (content.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar( SnackBar(content: Text(tr('Memo content cannot be empty.'))));
-      return;
-    }
-    final calendarProvider = context.read<CalendarProvider>();
-    if (widget.memoToEdit == null) {
-      calendarProvider.addMemo(widget.selectedDay, title, content, _selectedImage);
-    } else {
-      calendarProvider.updateMemo(widget.memoToEdit!, title, content, _selectedImage, deleteExistingImage: _deleteExistingImage);
-    }
-    Navigator.of(context).pop();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    Localizations.maybeLocaleOf(context);
-    final isEditing = widget.memoToEdit != null;
-    return Scaffold(
-      appBar: AppBar(
-        backgroundColor: widget.pastelBlueMain,
-        title: Text(isEditing ? 'Edit Memo' : 'New Memo', style: const TextStyle(fontWeight: FontWeight.w900, color: Colors.white)),
-        leading: IconButton(icon: const Icon(Icons.close, color: Colors.white), onPressed: () => Navigator.of(context).pop()),
-        actions: [
-          TextButton(
-            onPressed: _saveMemo,
-            child: Text(tr(isEditing ? 'UPDATE' : 'SAVE'), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16)),
+  Widget _tile(String text, bool on, VoidCallback onTap) => Semantics(
+    selected: on,
+    button: true,
+    child: Material(
+      color: on ? tripInk : tripPaper,
+      borderRadius: BorderRadius.circular(15),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Center(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(text, maxLines: 1, style: TripText.button.copyWith(color: on ? Colors.white : tripInk)),
+            ),
           ),
-        ],
-      ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(20.0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(tr(DateFormat.yMMMMEEEEd(AppLocale.instance.locale.languageCode).format(widget.selectedDay)), style: TextStyle(fontSize: 18, color: Colors.grey.shade600, fontWeight: FontWeight.w600)),
-            const SizedBox(height: 20),
-            TextField(
-              controller: _titleController,
-              decoration: InputDecoration(
-                labelText: tr('Title'), hintText: tr("Enter memo title"),
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                focusedBorder: OutlineInputBorder(borderSide: BorderSide(color: widget.pastelBlueMain, width: 2), borderRadius: BorderRadius.circular(12)),
-              ),
-              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 20),
-            TextField(
-              controller: _contentController,
-              decoration: InputDecoration(
-                labelText: tr('Content'), hintText: tr("What happened today?"), alignLabelWithHint: true,
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                focusedBorder: OutlineInputBorder(borderSide: BorderSide(color: widget.pastelBlueMain, width: 2), borderRadius: BorderRadius.circular(12)),
-              ),
-              keyboardType: TextInputType.multiline, minLines: 8, maxLines: 15, style: const TextStyle(fontSize: 16),
-            ),
-            const SizedBox(height: 30),
-             Text(tr('Photo'), style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-            const SizedBox(height: 10),
-            if (_selectedImage != null || _existingImageUrl != null && !_deleteExistingImage)
-              Column(
-                children: [
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(12),
-                    child: Image.file(
-                      File(_selectedImage != null ? _selectedImage!.path : _existingImageUrl!),
-                      width: double.infinity, fit: BoxFit.cover,
-                      errorBuilder: (context, error, stackTrace) => Container(height: 200, color: Colors.grey.shade200, alignment: Alignment.center, child:  Text(tr('Image Load Error'), style: TextStyle(color: Colors.red))),
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                    children: [
-                      Flexible(child: ElevatedButton.icon(onPressed: () => _pickImage(ImageSource.gallery), icon: const Icon(Icons.photo_library), label:  Text(tr('Change Photo'), maxLines: 1, overflow: TextOverflow.ellipsis))),
-                      Flexible(
-                        child: ElevatedButton.icon(
-                          onPressed: () => setState(() { _selectedImage = null; _existingImageUrl = null; _deleteExistingImage = true; }),
-                          icon: const Icon(Icons.delete_forever), label:  Text(tr('Remove Photo'), maxLines: 1, overflow: TextOverflow.ellipsis),
-                          style: ElevatedButton.styleFrom(backgroundColor: Colors.red.shade400, foregroundColor: Colors.white),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              )
-            else
-              ElevatedButton.icon(
-                onPressed: () => _pickImage(ImageSource.gallery),
-                icon: const Icon(Icons.add_a_photo), label:  Text(tr('Add Photo')),
-                style: ElevatedButton.styleFrom(foregroundColor: Colors.white, backgroundColor: widget.pastelBlueMain, padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 15), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
-              ),
-          ],
         ),
       ),
-    );
-  }
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) => SafeArea(
+    child: SingleChildScrollView(
+      padding: const EdgeInsets.only(bottom: 20),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const TripHandle(),
+          SizedBox(
+            height: 48,
+            child: ListView.builder(
+              controller: _years,
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              itemExtent: 84,
+              itemCount: widget.last - widget.first + 1,
+              itemBuilder: (_, i) {
+                final y = widget.first + i;
+                return Padding(
+                  padding: const EdgeInsetsDirectional.only(end: 8),
+                  child: _tile('$y', y == _year, () {
+                    if (widget.yearOnly) return Navigator.of(context).pop(DateTime(y, widget.month.month));
+                    setState(() => _year = y);
+                  }),
+                );
+              },
+            ),
+          ),
+          if (!widget.yearOnly) ...[
+            const SizedBox(height: 16),
+            GridView.count(
+              crossAxisCount: 3,
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              mainAxisSpacing: 9,
+              crossAxisSpacing: 9,
+              childAspectRatio: 2.1,
+              children: [
+                for (var m = 1; m <= 12; m++)
+                  _tile(calMonthName(DateTime(_year, m)), _year == widget.month.year && m == widget.month.month,
+                      () => Navigator.of(context).pop(DateTime(_year, m))),
+              ],
+            ),
+          ],
+        ],
+      ),
+    ),
+  );
 }

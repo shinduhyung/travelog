@@ -71,7 +71,53 @@ class _FlightTransferStatsScreenState extends State<FlightTransferStatsScreen> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    // Flights edited on the screens opened from here must show on return.
+    Provider.of<AirlineProvider>(context);
+    Provider.of<AirportProvider>(context);
     _prepareData();
+  }
+
+  static DateTime? _parseLogDate(String? raw) {
+    if (raw == null) return null;
+    final s = raw.trim();
+    if (s.isEmpty || s.toLowerCase() == 'unknown' || s == 'N/A') return null;
+    final full = DateTime.tryParse(s);
+    if (full != null) return DateTime(full.year, full.month, full.day);
+    final ym = RegExp(r'^(\d{4})[-/.](\d{1,2})$').firstMatch(s);
+    if (ym != null) {
+      final y = int.parse(ym[1]!), m = int.parse(ym[2]!);
+      if (m >= 1 && m <= 12) return DateTime(y, m, 1);
+    }
+    final yOnly = RegExp(r'^(\d{4})$').firstMatch(s);
+    if (yOnly != null) return DateTime(int.parse(yOnly[1]!), 1, 1);
+    return null;
+  }
+
+  static String _formatLogDate(String? raw) {
+    if (raw == null) return 'Unknown';
+    final s = raw.trim();
+    if (s.isEmpty || s == 'Unknown') return 'Unknown';
+    final locale = AppLocale.instance.locale.languageCode;
+    final full = DateTime.tryParse(s);
+    if (full != null) {
+      try {
+        return DateFormat.yMMMd(locale).format(full);
+      } catch (_) {
+        return s;
+      }
+    }
+    final ym = RegExp(r'^(\d{4})[-/.](\d{1,2})$').firstMatch(s);
+    if (ym != null) {
+      final y = int.parse(ym[1]!), m = int.parse(ym[2]!);
+      if (m >= 1 && m <= 12) {
+        try {
+          return DateFormat.yMMM(locale).format(DateTime(y, m, 1));
+        } catch (_) {
+          return s;
+        }
+      }
+    }
+    return s;
   }
 
   void _prepareData() {
@@ -84,19 +130,37 @@ class _FlightTransferStatsScreenState extends State<FlightTransferStatsScreen> {
     DateTime? startDate;
     DateTime? endDate;
     final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final endOfToday = DateTime(now.year, now.month, now.day, 23, 59, 59);
 
     switch (_selectedPeriod) {
       case 'Last 365 Days':
-        startDate = now.subtract(const Duration(days: 365));
-        endDate = now;
+        startDate = today.subtract(const Duration(days: 365));
+        endDate = endOfToday;
         break;
       case 'Year':
         startDate = DateTime(_selectedYear, 1, 1);
-        endDate = DateTime(_selectedYear, 12, 31, 23, 59, 59);
+        final yEnd = DateTime(_selectedYear, 12, 31, 23, 59, 59);
+        endDate = yEnd.isAfter(endOfToday) ? endOfToday : yEnd;
         break;
       case 'Custom':
-        startDate = _customStartDate;
-        endDate = _customEndDate;
+        startDate = _customStartDate == null
+            ? null
+            : DateTime(
+                _customStartDate!.year,
+                _customStartDate!.month,
+                _customStartDate!.day,
+              );
+        endDate = _customEndDate == null
+            ? null
+            : DateTime(
+                _customEndDate!.year,
+                _customEndDate!.month,
+                _customEndDate!.day,
+                23,
+                59,
+                59,
+              );
         break;
       case 'All Time':
       default:
@@ -126,17 +190,22 @@ class _FlightTransferStatsScreenState extends State<FlightTransferStatsScreen> {
       });
       allItems = allAirportVisits.where((item) {
         final itemDate = (item['entry'] as AirportVisitEntry).date;
+        if (_selectedPeriod == 'All Time') {
+          return itemDate == null || !itemDate.isAfter(endOfToday);
+        }
         if (itemDate == null) return false;
-        if (_selectedPeriod == 'All Time') return true;
         if (startDate != null && itemDate.isBefore(startDate)) return false;
         if (endDate != null && itemDate.isAfter(endDate)) return false;
         return true;
       }).toList();
     } else {
       allItems = airlineProvider.allFlightLogs.where((log) {
-        final itemDate = DateTime.tryParse(log.date);
+        if (log.isCanceled) return false;
+        final itemDate = _parseLogDate(log.date);
+        if (_selectedPeriod == 'All Time') {
+          return itemDate == null || !itemDate.isAfter(endOfToday);
+        }
         if (itemDate == null) return false;
-        if (_selectedPeriod == 'All Time') return true;
         if (startDate != null && itemDate.isBefore(startDate)) return false;
         if (endDate != null && itemDate.isAfter(endDate)) return false;
         return true;
@@ -304,7 +373,9 @@ class _FlightTransferStatsScreenState extends State<FlightTransferStatsScreen> {
   }
 
   void _prepareLineChartData() {
-    final int currentYear = DateTime.now().year;
+    final now = DateTime.now();
+    final endOfToday = DateTime(now.year, now.month, now.day, 23, 59, 59);
+    final int currentYear = now.year;
     final int startYear = currentYear - 9;
     final Map<int, Map<String, int>> yearlyCounts = {
       for (var i = startYear; i <= currentYear; i++)
@@ -314,7 +385,9 @@ class _FlightTransferStatsScreenState extends State<FlightTransferStatsScreen> {
       context,
       listen: false,
     );
-    final allLogs = airlineProvider.allFlightLogs;
+    final allLogs = airlineProvider.allFlightLogs
+        .where((log) => !log.isCanceled)
+        .toList();
 
     if (_selectedView == 'Airports') {
       final airportProvider = Provider.of<AirportProvider>(
@@ -323,10 +396,13 @@ class _FlightTransferStatsScreenState extends State<FlightTransferStatsScreen> {
       );
       airportProvider.visitedAirports.forEach((iata) {
         airportProvider.getVisitEntries(iata).forEach((entry) {
-          final year = entry.date?.year;
-          if (year != null && year >= startYear && year <= currentYear) {
-            final type = _getVisitType(entry);
-            yearlyCounts[year]![type] = (yearlyCounts[year]![type] ?? 0) + 1;
+          final d = entry.date;
+          if (d != null && !d.isAfter(endOfToday)) {
+            final year = d.year;
+            if (year >= startYear && year <= currentYear) {
+              final type = _getVisitType(entry);
+              yearlyCounts[year]![type] = (yearlyCounts[year]![type] ?? 0) + 1;
+            }
           }
         });
       });
@@ -341,8 +417,10 @@ class _FlightTransferStatsScreenState extends State<FlightTransferStatsScreen> {
       if (_countItineraryAsOne) {
         final Set<String> processedConnectionIds = {};
         for (final log in allLogs) {
-          final year = DateTime.tryParse(log.date)?.year;
-          if (year == null || year < startYear || year > currentYear) continue;
+          final d = _parseLogDate(log.date);
+          if (d == null || d.isAfter(endOfToday)) continue;
+          final year = d.year;
+          if (year < startYear || year > currentYear) continue;
 
           final connectionId = logIdToConnectionId[log.id];
           if (connectionId != null) {
@@ -377,8 +455,10 @@ class _FlightTransferStatsScreenState extends State<FlightTransferStatsScreen> {
           }
         }
         for (final log in allLogs) {
-          final year = DateTime.tryParse(log.date)?.year;
-          if (year == null || year < startYear || year > currentYear) continue;
+          final d = _parseLogDate(log.date);
+          if (d == null || d.isAfter(endOfToday)) continue;
+          final year = d.year;
+          if (year < startYear || year > currentYear) continue;
           final type = flightIdToCategoryType[log.id] ?? 'Normal';
           yearlyCounts[year]![type] =
               (yearlyCounts[year]![type] ?? 0) + log.times;
@@ -420,6 +500,9 @@ class _FlightTransferStatsScreenState extends State<FlightTransferStatsScreen> {
           onChanged: (index) {
             setState(() {
               _selectedView = index == 0 ? 'Airports' : 'Flights';
+              if (_selectedVisitType == 'Mixed' && !_hasMixed) {
+                _selectedVisitType = 'Normal';
+              }
               _prepareData();
             });
           },
@@ -626,9 +709,12 @@ class _FlightTransferStatsScreenState extends State<FlightTransferStatsScreen> {
     );
   }
 
+  /// Only a whole itinerary can mix transfer types.
+  bool get _hasMixed => _selectedView == 'Flights' && _countItineraryAsOne;
+
   Widget _buildTypeDropdown() {
     final visitTypes = Map.of(_visitTypeInfo);
-    if (_selectedView == 'Flights' && !_countItineraryAsOne) {
+    if (!_hasMixed) {
       visitTypes.remove('Mixed');
     }
 
@@ -647,12 +733,7 @@ class _FlightTransferStatsScreenState extends State<FlightTransferStatsScreen> {
               isExpanded: true,
               borderRadius: BorderRadius.circular(12),
               items: visitTypes.entries.map((entry) {
-                String name = entry.value['name'];
-                if (_selectedView == 'Flights' &&
-                    _countItineraryAsOne &&
-                    entry.key == 'Mixed') {
-                  name = _showRanking ? 'Interlined' : 'Mixed';
-                }
+                final String name = entry.value['name'];
                 return DropdownMenuItem<String>(
                   value: entry.key,
                   child: Row(
@@ -844,11 +925,7 @@ class _FlightTransferStatsScreenState extends State<FlightTransferStatsScreen> {
   }
 
   Widget _buildAirlineLogItem(FlightLog log) {
-    final displayDate = log.date != 'Unknown'
-        ? DateFormat.yMMMd(
-            AppLocale.instance.locale.languageCode,
-          ).format(DateTime.parse(log.date))
-        : 'Unknown';
+    final displayDate = _formatLogDate(log.date);
 
     return StatsCard(
       onTap: () => _editLog(log),
@@ -985,16 +1062,7 @@ class _FlightTransferStatsScreenState extends State<FlightTransferStatsScreen> {
   }
 
   Widget _buildLogCardContent(FlightLog log) {
-    String displayDate = log.date;
-    if (displayDate != 'Unknown') {
-      try {
-        displayDate = DateFormat.yMMMd(
-          AppLocale.instance.locale.languageCode,
-        ).format(DateTime.parse(displayDate));
-      } catch (e) {
-        /* Use original date string */
-      }
-    }
+    final displayDate = _formatLogDate(log.date);
 
     final flightNumberUpper = log.flightNumber.toUpperCase();
     final displayFlightNumber =
@@ -1093,7 +1161,7 @@ class _FlightTransferStatsScreenState extends State<FlightTransferStatsScreen> {
     final picked = await showAppDateRangePicker(
       context: context,
       firstDate: DateTime(2000),
-      lastDate: DateTime.now(),
+      lastDate: DateTime(DateTime.now().year + 10, 12, 31),
       initialDateRange: _customStartDate != null && _customEndDate != null
           ? DateTimeRange(start: _customStartDate!, end: _customEndDate!)
           : null,

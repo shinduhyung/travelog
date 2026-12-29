@@ -144,8 +144,8 @@ class _LandmarkStatsScreenState extends State<LandmarkStatsScreen> {
     ],
     'Activities': [
       'Painting', 'Artwork', 'Library', 'Bookstore', 'Filming Location',
-      'Theater', 'Performing Art', 'Food', 'Restaurant', 'Brewery', 'Winery',
-      'Cafe', 'Fast Food', 'Festival', 'Event', 'Amusement Park',
+      'Theater', 'Food', 'Restaurant', 'Brewery',
+      'Cafe', 'Fast Food', 'Festival', 'Amusement Park',
       'Football Stadium', 'Zoo', 'Aquarium', 'Cruise Tour', 'Cable Car'
     ]
   };
@@ -164,6 +164,7 @@ class _LandmarkStatsScreenState extends State<LandmarkStatsScreen> {
   Future<void> _loadSavedFilters() async {
     final prefs = await SharedPreferences.getInstance();
     final List<String>? savedList = prefs.getStringList('stat_selected_attributes');
+    if (!mounted) return;
 
     setState(() {
       if (savedList != null) {
@@ -1012,6 +1013,7 @@ class _ExplorerState extends State<_Explorer> {
             maxLines: 1,
             style: const TextStyle(fontSize: 13, color: _muted)));
     return DropdownButtonFormField<String>(
+      borderRadius: BorderRadius.circular(16),
       key: ValueKey('$hint $value ${items.length}'),
       initialValue: value,
       isExpanded: true,
@@ -1225,8 +1227,8 @@ class _CountryRankingState extends State<_CountryRanking> {
           (c, widget.tallies[c.isoA3]!),
     ]..sort((a, b) {
         final compare = _value(a.$2).compareTo(_value(b.$2));
-        final ordered = compare == 0 ? a.$1.name.compareTo(b.$1.name) : compare;
-        return _lowFirst ? ordered : -ordered;
+        if (compare == 0) return a.$1.name.compareTo(b.$1.name);
+        return _lowFirst ? compare : -compare;
       });
     final top = ranked.fold<num>(
         0, (most, e) => _value(e.$2) > most ? _value(e.$2) : most);

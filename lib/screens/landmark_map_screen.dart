@@ -2,7 +2,6 @@
 
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 import 'dart:ui'; // For ImageFilter
 
 import 'package:collection/collection.dart';
@@ -16,13 +15,11 @@ import 'package:flutter_colorpicker/flutter_colorpicker.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_rating_bar/flutter_rating_bar.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:image_picker/image_picker.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:jidoapp/models/landmarks_model.dart';
-import 'package:jidoapp/models/visit_date_model.dart';
 import 'package:jidoapp/providers/country_provider.dart';
 import 'package:jidoapp/providers/landmarks_provider.dart';
 import 'package:jidoapp/widgets/landmark_map_theme.dart';
@@ -150,6 +147,58 @@ class _LandmarkMapScreenState extends State<LandmarkMapScreen> {
   bool _showUnvisited = false;
   bool _showWishlist = false;
 
+  static const Color _defaultWishlistColor = Colors.redAccent;
+
+  static List<VisitCountRange> _defaultVisitRanges() => [
+    VisitCountRange(from: 1, color: Colors.lightBlue.shade100),
+    VisitCountRange(from: 3, color: Colors.lightBlue.shade400),
+    VisitCountRange(from: 5, color: Colors.blue.shade700),
+    VisitCountRange(from: 10, color: Colors.indigo.shade900),
+  ];
+
+  static List<RatingCategory> _defaultRatingRanges() => [
+    RatingCategory(rating: 1.0, color: Colors.red.shade300),
+    RatingCategory(rating: 2.0, color: Colors.orange.shade400),
+    RatingCategory(rating: 3.0, color: Colors.yellow.shade600),
+    RatingCategory(rating: 4.0, color: Colors.lightGreen.shade500),
+    RatingCategory(rating: 4.5, color: Colors.green.shade700),
+  ];
+
+  static Map<String, Color> _defaultContinentColors() => {
+    'Europe': Colors.yellow.shade700,
+    'Asia': Colors.pink.shade300,
+    'Africa': Colors.brown.shade400,
+    'North America': Colors.blue.shade400,
+    'South America': Colors.green.shade400,
+    'Oceania': Colors.purple.shade400,
+  };
+
+  static Map<String, Color> _defaultSubregionColors() => {
+    'Western Asia': Colors.red.shade400,
+    'Central Asia': Colors.orange.shade600,
+    'Southern Asia': Colors.amber.shade600,
+    'Eastern Asia': Colors.yellow.shade600,
+    'South-Eastern Asia': Colors.lime.shade600,
+    'Northern Europe': Colors.green.shade400,
+    'Western Europe': Colors.teal.shade400,
+    'Eastern Europe': Colors.cyan.shade500,
+    'Southern Europe': Colors.lightBlue.shade400,
+    'Central Europe': Colors.blue.shade800,
+    'Northern Africa': Colors.indigo.shade300,
+    'Western Africa': Colors.purple.shade300,
+    'Middle Africa': Colors.pink.shade300,
+    'Eastern Africa': Colors.red.shade300,
+    'Southern Africa': Colors.orange.shade300,
+    'Northern America': const Color(0xFF3DDAD7),
+    'Central America': Colors.teal.shade700,
+    'Caribbean': Colors.lightGreen.shade700,
+    'South America': Colors.green.shade800,
+    'Australia and New Zealand': Colors.deepPurple.shade400,
+    'Melanesia': Colors.indigo.shade400,
+    'Micronesia': Colors.blue.shade800,
+    'Polynesia': Colors.cyan.shade800,
+  };
+
   @override
   void initState() {
     super.initState();
@@ -159,64 +208,16 @@ class _LandmarkMapScreenState extends State<LandmarkMapScreen> {
 
     _colorMode = LandmarkColorMode.sameColor;
     _sameColor = Colors.purple;
-    _wishlistColor = Colors.red.shade700;
+    _wishlistColor = _defaultWishlistColor;
     _multiRegionColor = Colors.deepOrange;
     _multiContinentColor = Colors.deepOrange;
     _defaultVisitedColor = Colors.blueGrey;
     _unknownRatingColor = Colors.grey.shade400;
 
-    _byVisitRanges = [
-      VisitCountRange(from: 1, color: Colors.lightBlue.shade100),
-      VisitCountRange(from: 3, color: Colors.lightBlue.shade400),
-      VisitCountRange(from: 5, color: Colors.blue.shade700),
-      VisitCountRange(from: 10, color: Colors.indigo.shade900),
-    ];
-    for (var range in _byVisitRanges) {
-      range.controller = TextEditingController(text: range.from.toString());
-    }
-
-    _byRatingRanges = [
-      RatingCategory(rating: 1.0, color: Colors.red.shade300),
-      RatingCategory(rating: 2.0, color: Colors.orange.shade400),
-      RatingCategory(rating: 3.0, color: Colors.yellow.shade600),
-      RatingCategory(rating: 4.0, color: Colors.lightGreen.shade500),
-      RatingCategory(rating: 4.5, color: Colors.green.shade700),
-    ];
-
-    _continentColors = {
-      'Europe': Colors.yellow.shade700,
-      'Asia': Colors.pink.shade300,
-      'Africa': Colors.brown.shade400,
-      'North America': Colors.blue.shade400,
-      'South America': Colors.green.shade400,
-      'Oceania': Colors.purple.shade400,
-    };
-
-    _subregionColors = {
-      'Western Asia': Colors.red.shade400,
-      'Central Asia': Colors.orange.shade600,
-      'Southern Asia': Colors.amber.shade600,
-      'Eastern Asia': Colors.yellow.shade600,
-      'South-Eastern Asia': Colors.lime.shade600,
-      'Northern Europe': Colors.green.shade400,
-      'Western Europe': Colors.teal.shade400,
-      'Eastern Europe': Colors.cyan.shade500,
-      'Southern Europe': Colors.lightBlue.shade400,
-      'Central Europe': Colors.blue.shade800,
-      'Northern Africa': Colors.indigo.shade300,
-      'Western Africa': Colors.purple.shade300,
-      'Middle Africa': Colors.pink.shade300,
-      'Eastern Africa': Colors.red.shade300,
-      'Southern Africa': Colors.orange.shade300,
-      'Northern America': const Color(0xFF3DDAD7),
-      'Central America': Colors.teal.shade700,
-      'Caribbean': Colors.lightGreen.shade700,
-      'South America': Colors.green.shade800,
-      'Australia and New Zealand': Colors.deepPurple.shade400,
-      'Melanesia': Colors.indigo.shade400,
-      'Micronesia': Colors.blue.shade800,
-      'Polynesia': Colors.cyan.shade800,
-    };
+    _byVisitRanges = _defaultVisitRanges();
+    _byRatingRanges = _defaultRatingRanges();
+    _continentColors = _defaultContinentColors();
+    _subregionColors = _defaultSubregionColors();
 
     _loadColorSettings();
     _filterVisibleItems();
@@ -244,7 +245,7 @@ class _LandmarkMapScreenState extends State<LandmarkMapScreen> {
           orElse: () => LandmarkColorMode.sameColor,
         );
         _sameColor = Color(prefs.getInt('landmarkSameColor') ?? Colors.purple.value);
-        _wishlistColor = Color(prefs.getInt('landmarkWishlistColor') ?? Colors.redAccent.value);
+        _wishlistColor = Color(prefs.getInt('landmarkWishlistColor') ?? _defaultWishlistColor.value);
         _multiRegionColor = Color(prefs.getInt('landmarkMultiRegionColor') ?? Colors.deepOrange.value);
         _multiContinentColor = Color(prefs.getInt('landmarkMultiContinentColor') ?? Colors.deepOrange.value);
         _defaultVisitedColor = Color(prefs.getInt('landmarkDefaultVisitedColor') ?? Colors.blueGrey.value);
@@ -339,11 +340,12 @@ class _LandmarkMapScreenState extends State<LandmarkMapScreen> {
   void _filterVisibleItems() {
     if (!mounted) return;
     // A chosen region lists all its places, wherever the map is looking.
-    final bounds = _isMapReady && _region.isEmpty
+    // So does a search.
+    final searchQuery = _searchController.text.toLowerCase();
+    final bounds = _isMapReady && _region.isEmpty && searchQuery.isEmpty
         ? _mapController.camera.visibleBounds
         : null;
     final countries = context.read<CountryProvider>();
-    final searchQuery = _searchController.text.toLowerCase();
 
     final newVisibleItems = widget.allItems.where((item) {
       if (item.latitude == 0.0 && item.longitude == 0.0) return false;
@@ -555,7 +557,7 @@ class _LandmarkMapScreenState extends State<LandmarkMapScreen> {
                             setState(() => _selectedItem = item);
                           },
                           onVisited: () =>
-                              provider.toggleVisitedStatus(item.name),
+                              toggleLandmarkVisited(context, provider, item),
                           onWish: () =>
                               provider.toggleWishlistStatus(item.name),
                         );
@@ -590,7 +592,7 @@ class _LandmarkMapScreenState extends State<LandmarkMapScreen> {
                       maxHeight: constraints.maxHeight - 90,
                       onClose: () => setState(() => _selectedItem = null),
                       onVisited: () =>
-                          provider.toggleVisitedStatus(selected.name),
+                          toggleLandmarkVisited(context, provider, selected),
                       onWish: () =>
                           provider.toggleWishlistStatus(selected.name),
                       onDetails: () => showLandmarkDetailSheet(
@@ -623,7 +625,9 @@ class _LandmarkMapScreenState extends State<LandmarkMapScreen> {
       final wished = provider.wishlistedLandmarks.contains(item.name);
       final marked = visited ||
           (wished &&
-              (_showWishlist || _listFilter == LandmarkListFilter.wishlist));
+              (_showWishlist ||
+                  _listFilter == LandmarkListFilter.wishlist ||
+                  _colorMode == LandmarkColorMode.wishlist));
       if (!marked && !_showUnvisited) continue;
 
       var color = _getMarkerColor(item, provider, countryProvider);
@@ -631,7 +635,9 @@ class _LandmarkMapScreenState extends State<LandmarkMapScreen> {
       if (visited && color.value == Colors.purple.value) {
         color = theme.accent;
       } else if (!visited && wished) {
-        color = theme.wish;
+        color = _wishlistColor.value == _defaultWishlistColor.value
+            ? theme.wish
+            : _wishlistColor;
       }
       (marked ? flagged : plain).add(Marker(
         width: 28,
@@ -715,7 +721,12 @@ class _LandmarkMapScreenState extends State<LandmarkMapScreen> {
     var tempSubregionColors = Map<String, Color>.from(_subregionColors);
 
     void validateAndSave() {
-      // (Validation Logic omitted for brevity, similar to before but updated variables)
+      for (var range in tempByVisitRanges) {
+        range.from = int.tryParse(range.controller.text) ?? range.from;
+      }
+      // The colour lookup walks these from the highest down.
+      tempByVisitRanges.sort((a, b) => a.from.compareTo(b.from));
+      tempByRatingRanges.sort((a, b) => a.rating.compareTo(b.rating));
       for (var range in _byVisitRanges) { range.controller.dispose(); }
 
       setState(() {
@@ -967,8 +978,26 @@ class _LandmarkMapScreenState extends State<LandmarkMapScreen> {
                 TextButton(
                   child: Text(tr('Reset'), style: GoogleFonts.poppins(color: Colors.redAccent)),
                   onPressed: () {
-                    // Reset Logic (Simplified)
-                    Navigator.pop(context);
+                    final oldRanges = tempByVisitRanges;
+                    setStateDialog(() {
+                      tempColorMode = LandmarkColorMode.sameColor;
+                      tempSameColor = Colors.purple;
+                      tempWishlistColor = _defaultWishlistColor;
+                      tempMultiRegionColor = Colors.deepOrange;
+                      tempMultiContinentColor = Colors.deepOrange;
+                      tempDefaultVisitedColor = Colors.blueGrey;
+                      tempUnknownRatingColor = Colors.grey.shade400;
+                      tempShowUnvisited = false;
+                      tempShowWishlist = false;
+                      tempByVisitRanges = _defaultVisitRanges();
+                      tempByRatingRanges = _defaultRatingRanges();
+                      tempContinentColors = _defaultContinentColors();
+                      tempSubregionColors = _defaultSubregionColors();
+                    });
+                    // The fields still hold the old controllers until the next frame.
+                    WidgetsBinding.instance.addPostFrameCallback((_) {
+                      for (var range in oldRanges) { range.controller.dispose(); }
+                    });
                   },
                 ),
                 TextButton(
@@ -996,327 +1025,7 @@ class _LandmarkMapScreenState extends State<LandmarkMapScreen> {
   }
 }
 
-class _LandmarkVisitEditorCard extends StatefulWidget {
-  final String landmarkName;
-  final VisitDate visitDate;
-  final int index;
-  final VoidCallback onDelete;
 
-  const _LandmarkVisitEditorCard({
-    super.key,
-    required this.landmarkName,
-    required this.visitDate,
-    required this.index,
-    required this.onDelete,
-  });
-
-  @override
-  State<_LandmarkVisitEditorCard> createState() =>
-      _LandmarkVisitEditorCardState();
-}
-
-class _LandmarkVisitEditorCardState extends State<_LandmarkVisitEditorCard> {
-  late final TextEditingController _titleController;
-  late final TextEditingController _memoController;
-  late List<String> _currentPhotos;
-  int? _year, _month, _day;
-
-  final ExpansionTileController _expansionTileController = ExpansionTileController();
-
-  @override
-  void initState() {
-    super.initState();
-    _titleController = TextEditingController(text: widget.visitDate.title);
-    _memoController = TextEditingController(text: widget.visitDate.memo);
-    _currentPhotos = List.from(widget.visitDate.photos);
-    _year = widget.visitDate.year;
-    _month = widget.visitDate.month;
-    _day = widget.visitDate.day;
-  }
-
-  @override
-  void didUpdateWidget(covariant _LandmarkVisitEditorCard oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (widget.visitDate.title != _titleController.text) {
-      _titleController.text = widget.visitDate.title;
-    }
-    if (widget.visitDate.memo != _memoController.text) {
-      _memoController.text = widget.visitDate.memo ?? '';
-    }
-    if (!listEquals(_currentPhotos, widget.visitDate.photos)) {
-      if (mounted) {
-        setState(() {
-          _currentPhotos = List.from(widget.visitDate.photos);
-        });
-      }
-    }
-    if (widget.visitDate.year != _year || widget.visitDate.month != _month || widget.visitDate.day != _day) {
-      if (mounted) {
-        setState(() {
-          _year = widget.visitDate.year;
-          _month = widget.visitDate.month;
-          _day = widget.visitDate.day;
-        });
-      }
-    }
-  }
-
-  @override
-  void dispose() {
-    _titleController.dispose();
-    _memoController.dispose();
-    _expansionTileController.dispose();
-    super.dispose();
-  }
-
-  String _formatDate() {
-    if (_year == null && _month == null && _day == null) {
-      return 'Unknown Date';
-    }
-    final y = _year?.toString() ?? '????';
-    final m = _month?.toString().padLeft(2, '0') ?? '??';
-    final d = _day?.toString().padLeft(2, '0') ?? '??';
-    return '$y-$m-$d';
-  }
-
-  void _pickImage(ImageSource source) async {
-    final picker = ImagePicker();
-    final pickedFile = await picker.pickImage(source: source);
-    if (pickedFile != null && mounted) {
-      final newPhotos = List<String>.from(_currentPhotos)..add(pickedFile.path);
-      if (mounted) {
-        setState(() {
-          _currentPhotos = newPhotos;
-        });
-      }
-      if(mounted){
-        context.read<LandmarksProvider>().updateLandmarkVisit(
-            widget.landmarkName,
-            widget.index,
-            photos: newPhotos
-        );
-      }
-    }
-  }
-
-  Widget _buildPhotoPreview(String photoPath, int index) {
-    final file = File(photoPath);
-    bool fileExists = file.existsSync();
-    return Stack(
-      children: [
-        Container(
-          width: 80,
-          height: 80,
-          decoration: BoxDecoration(
-            color: Colors.grey.shade200,
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: Colors.grey.shade400),
-          ),
-          child: fileExists
-              ? ClipRRect(
-            borderRadius: BorderRadius.circular(8),
-            child: Image.file(file, fit: BoxFit.cover),
-          )
-              : const Center(child: Icon(Icons.error_outline, color: Colors.red)),
-        ),
-        Positioned(
-          top: -8,
-          right: -8,
-          child: IconButton(
-            icon: const Icon(Icons.remove_circle, color: Colors.red, size: 20),
-            onPressed: () {
-              if (!mounted) return;
-              final newPhotos = List<String>.from(_currentPhotos)..removeAt(index);
-              if (mounted) {
-                setState(() {
-                  _currentPhotos = newPhotos;
-                });
-              }
-              if (mounted) {
-                context.read<LandmarksProvider>().updateLandmarkVisit(
-                    widget.landmarkName,
-                    widget.index,
-                    photos: newPhotos
-                );
-              }
-            },
-          ),
-        ),
-      ],
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    Localizations.maybeLocaleOf(context);
-    final provider = context.read<LandmarksProvider>();
-
-    final years = [null, ...List.generate(101, (index) => DateTime.now().year - index)];
-    final months = [null, ...List.generate(12, (index) => index + 1)];
-    int daysInMonth = 31;
-    if (_year != null && _month != null) {
-      try {
-        daysInMonth = DateUtils.getDaysInMonth(_year!, _month!);
-      } catch (e) { }
-    }
-    final days = [null, ...List.generate(daysInMonth, (index) => index + 1)];
-    int? currentDay = (_day != null && _day! <= daysInMonth) ? _day : null;
-
-    if (_day != null && _day! > daysInMonth) {
-      currentDay = null;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) {
-          setState(() => _day = null);
-          if (mounted) {
-            provider.updateLandmarkVisit(widget.landmarkName, widget.index, day: null);
-          }
-        }
-      });
-    }
-
-    return Card(
-      margin: const EdgeInsets.symmetric(vertical: 4.0),
-      elevation: 1,
-      child: ExpansionTile(
-        controller: _expansionTileController,
-        title: Text(tr(widget.visitDate.title.isNotEmpty ? widget.visitDate.title : 'Visit Record'), maxLines: 1, overflow: TextOverflow.ellipsis),
-        subtitle: Text(tr(_formatDate()), maxLines: 1, overflow: TextOverflow.ellipsis),
-        trailing: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            IconButton(
-              icon: const Icon(Icons.delete, color: Colors.red),
-              onPressed: widget.onDelete,
-            ),
-          ],
-        ),
-        children: [
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                TextField(
-                  controller: _titleController,
-                  decoration:  InputDecoration(labelText: tr('Title'), border: OutlineInputBorder()),
-                  onEditingComplete: () {
-                    if (mounted) {
-                      provider.updateLandmarkVisit(widget.landmarkName, widget.index, title: _titleController.text);
-                    }
-                  },
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: _memoController,
-                  decoration:  InputDecoration(labelText: tr('Memo'), border: OutlineInputBorder()),
-                  maxLines: 3,
-                  onEditingComplete: () {
-                    if (mounted) {
-                      provider.updateLandmarkVisit(widget.landmarkName, widget.index, memo: _memoController.text);
-                    }
-                  },
-                ),
-                const SizedBox(height: 16),
-                 Text(tr('Photos:'), style: TextStyle(fontWeight: FontWeight.bold)),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 10,
-                  runSpacing: 10,
-                  children: [
-                    GestureDetector(
-                      onTap: () {
-                        if (!mounted) return;
-                        showModalBottomSheet(
-                          context: context,
-                          builder: (modalContext) => SafeArea(
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: <Widget>[
-                                ListTile(leading: const Icon(Icons.photo_library), title:  Text(tr('Photo Library')), onTap: () { Navigator.pop(modalContext); _pickImage(ImageSource.gallery); }),
-                                ListTile(leading: const Icon(Icons.photo_camera), title:  Text(tr('Camera')), onTap: () { Navigator.pop(modalContext); _pickImage(ImageSource.camera); }),
-                              ],
-                            ),
-                          ),
-                        );
-                      },
-                      child: Container(
-                        width: 80, height: 80,
-                        decoration: BoxDecoration(color: Colors.grey.shade100, border: Border.all(color: Colors.grey.shade400), borderRadius: BorderRadius.circular(8)),
-                        child: const Center(child: Icon(Icons.add_a_photo, color: Colors.blue)),
-                      ),
-                    ),
-                    ..._currentPhotos.asMap().entries.map((entry) => _buildPhotoPreview(entry.value, entry.key)).toList(),
-                  ],
-                ),
-                const Divider(height: 24),
-                Row(
-                  children: [
-                    Expanded(child: _buildDropdown('Year', _year, years, (val) {
-                      if (!mounted) return;
-                      setState(() { _year = val; if(val == null) { _month = null; _day = null; } });
-                      if (mounted) {
-                        provider.updateLandmarkVisit(widget.landmarkName, widget.index, year: val, month: (val == null ? null : _month), day: (val == null ? null : _day));
-                      }
-                    })),
-                    const SizedBox(width: 8),
-                    Expanded(child: _buildDropdown('Month', _month, months, (val) {
-                      if (!mounted) return;
-                      setState(() { _month = val; if(val == null) _day = null; });
-                      if (mounted) {
-                        provider.updateLandmarkVisit(widget.landmarkName, widget.index, month: val, day: (val == null ? null : _day));
-                      }
-                    }, enabled: _year != null)),
-                    const SizedBox(width: 8),
-                    Expanded(child: _buildDropdown('Day', currentDay, days, (val) {
-                      if (!mounted) return;
-                      setState(() => _day = val);
-                      if (mounted) {
-                        provider.updateLandmarkVisit(widget.landmarkName, widget.index, day: val);
-                      }
-                    }, enabled: _month != null)),
-                  ],
-                ),
-                const SizedBox(height: 20),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: [
-                    ElevatedButton(
-                      onPressed: () {
-                        _expansionTileController.collapse();
-                      },
-                      child:  Text(tr('Done')),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildDropdown<T>(String hint, T? value, List<T?> items, ValueChanged<T?> onChanged, {bool enabled = true}) {
-    return DropdownButtonFormField<T>(
-      isExpanded: true,
-      value: value,
-      isDense: true,
-      decoration: InputDecoration(
-        labelText: tr(hint),
-        border: const OutlineInputBorder(),
-        contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
-        disabledBorder: OutlineInputBorder(borderSide: BorderSide(color: Colors.grey.shade300)),
-        filled: !enabled,
-        fillColor: Colors.grey.shade50,
-      ),
-      items: items.map((item) => DropdownMenuItem<T>(
-        value: item,
-        child: Text(tr(item?.toString() ?? '?'), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14, color: (item == null) ? Colors.grey.shade600 : null)),
-      )).toList(),
-      onChanged: enabled ? onChanged : null,
-    );
-  }
-}
 
 // Extension for constraints convenience (if needed)
 extension WidgetModifier on Widget {

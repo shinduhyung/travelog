@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:jidoapp/l10n/app_localizations.dart';
+import 'package:jidoapp/services/christmas_campaign.dart';
+import 'package:jidoapp/services/new_year_theme.dart';
 import 'package:jidoapp/widgets/christmas/christmas_header.dart';
 
 const _ink = Color(0xFF172247);
@@ -105,6 +107,9 @@ class UpdateIntroDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     Localizations.maybeLocaleOf(context);
+    // Someone may update after the season: same tour, without the Christmas look.
+    final christmas = ChristmasCampaign.themeActive;
+    final newYear = NewYearTheme.active;
     return PopScope(
       canPop: false,
       child: Dialog(
@@ -119,28 +124,45 @@ class UpdateIntroDialog extends StatelessWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const SizedBox(
+                SizedBox(
                   height: 108,
                   width: double.infinity,
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      ChristmasHeaderBackground(),
-                      Center(
-                        child: Image(
-                          image: AssetImage('assets/christmas/plane_santa.png'),
-                          height: 82,
+                  child: newYear
+                      ? const Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            Image(image: AssetImage(NewYearTheme.header), fit: BoxFit.cover),
+                            Center(child: Image(image: AssetImage(NewYearTheme.plane), height: 76)),
+                          ],
+                        )
+                      : christmas
+                      ? const Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            ChristmasHeaderBackground(),
+                            Center(
+                              child: Image(
+                                image: AssetImage('assets/christmas/plane_santa.png'),
+                                height: 82,
+                              ),
+                            ),
+                          ],
+                        )
+                      : const DecoratedBox(
+                          decoration: BoxDecoration(gradient: _rainbow),
+                          child: Icon(Icons.flight_takeoff_rounded, color: Colors.white, size: 56),
                         ),
-                      ),
-                    ],
-                  ),
                 ),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(18, 8, 18, 8),
                   child: FittedBox(
                     fit: BoxFit.scaleDown,
                     child: Text(
-                      tr('Christmas Update'),
+                      newYear
+                          ? tr('Happy New Year!')
+                          : christmas
+                          ? tr('Christmas Update')
+                          : 'Travelog',
                       maxLines: 1,
                       style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w900, color: _ink),
                     ),
@@ -161,7 +183,11 @@ class UpdateIntroDialog extends StatelessWidget {
                         child: FilledButton(
                           onPressed: () => Navigator.pop(context, true),
                           style: FilledButton.styleFrom(
-                            backgroundColor: ChristmasColors.red,
+                            backgroundColor: newYear
+                                ? NewYearTheme.teal
+                                : christmas
+                                ? ChristmasColors.red
+                                : _ink,
                             foregroundColor: Colors.white,
                             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
                             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),

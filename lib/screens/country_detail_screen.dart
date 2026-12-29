@@ -1,9 +1,9 @@
 import 'package:jidoapp/models/city_model.dart';
+import 'package:jidoapp/utils/visit_years.dart';
 import 'package:jidoapp/utils/storage_name.dart';
 import 'package:jidoapp/screens/cities_screen.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:jidoapp/utils/app_date_picker.dart';
 import 'package:jidoapp/widgets/city_tour_navigation.dart';
 import 'package:jidoapp/l10n/app_localizations.dart';
 import 'package:flutter/services.dart';
@@ -12,7 +12,6 @@ import 'package:collection/collection.dart';
 import 'package:country_flags/country_flags.dart';
 import 'package:flutter_rating_bar/flutter_rating_bar.dart';
 import 'package:image_picker/image_picker.dart';
-import 'dart:io';
 import 'package:provider/provider.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:cached_network_image/cached_network_image.dart';
@@ -21,7 +20,6 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:jidoapp/models/country_info_model.dart';
 import 'package:jidoapp/models/country_model.dart';
 import 'package:jidoapp/models/visit_details_model.dart';
-import 'package:jidoapp/models/visit_date_model.dart';
 import 'package:jidoapp/models/landmarks_model.dart';
 import 'package:jidoapp/widgets/landmark_photo.dart';
 import 'package:jidoapp/models/unesco_model.dart';
@@ -37,10 +35,35 @@ import 'package:jidoapp/widgets/unesco_temple_art.dart';
 import 'package:jidoapp/providers/economy_provider.dart';
 
 // Widgets
-import 'package:jidoapp/widgets/landmark_info_card.dart';
 import 'package:jidoapp/widgets/my_match_badge.dart';
 import 'package:jidoapp/widgets/country_regions_section.dart';
 import 'package:jidoapp/widgets/landmark_detail_sheet.dart';
+import 'package:jidoapp/widgets/unesco_dossier_sheet.dart';
+import 'package:jidoapp/utils/visit_photos.dart';
+import 'package:jidoapp/utils/city_list_v2.dart';
+
+/// 나라 정보의 도시 이름과 도시 데이터의 이름이 다른 곳(같은 도시).
+const Map<String, String> _majorCityAliases = {
+  'SA:Medina': 'Madinah',
+  'MX:León': 'León de los Aldama',
+  'GU:Dededo': 'Dededo Village',
+};
+
+/// 나라 정보의 주요 도시에 해당하는 도시. 같은 이름이 여러 나라에 있으면
+/// 도시 데이터에서는 "이름(번호)"로 나뉘므로 나라 코드까지 맞는 것만 찾는다.
+City? findMajorCity(Iterable<City> cities, String name, String countryIsoA2) {
+  final iso = countryIsoA2.toUpperCase();
+  final target = _majorCityAliases['$iso:$name'] ?? name;
+  City? best, merged;
+  final now = cityKeyNow(target);
+  for (final city in cities) {
+    if (now != target && city.name == now && city.countryIsoA2.toUpperCase() == iso) merged = city;
+    if (city.countryIsoA2.toUpperCase() != iso || !city.name.startsWith(target)) continue;
+    if (city.name.replaceFirst(RegExp(r'\(\d+\)$'), '') != target) continue;
+    if (best == null || city.population > best.population) best = city;
+  }
+  return best ?? merged;
+}
 
 class CountryDetailScreen extends StatefulWidget {
   final Country country;
@@ -53,6 +76,7 @@ class CountryDetailScreen extends StatefulWidget {
 
 class _CountryDetailScreenState extends State<CountryDetailScreen> {
   // Expansion States for Explore Section
+  bool _showAllCities = false;
   bool _isCulturalExpanded = false;
   bool _isNaturalExpanded = false;
   bool _isActivitiesExpanded = false;
@@ -278,96 +302,12 @@ class _CountryDetailScreenState extends State<CountryDetailScreen> {
   // Modal Logic (Full Detail Screens)
 
   void _showUnescoSiteDetailsModal(BuildContext context, UnescoSite site, Color themeColor) {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      builder: (BuildContext sheetContext) {
-        final provider = sheetContext.watch<UnescoProvider>();
-        final freshSite = provider.allSites.firstWhere((l) => l.name == site.name);
-        final isVisited = provider.visitedSites.contains(freshSite.name);
-        final isWishlisted = provider.wishlistedSites.contains(freshSite.name);
-        final visitedSubCount = provider.getVisitedSubLocationCount(freshSite.name);
-        final headerTextColor = ThemeData.estimateBrightnessForColor(themeColor) == Brightness.dark ? Colors.white : Colors.black;
-
-        return FractionallySizedBox(
-          heightFactor: 0.85,
-          child: Column(
-            children: [
-              Container(
-                color: themeColor,
-                padding: const EdgeInsets.only(top: 16, left: 16, right: 8, bottom: 16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                      Flexible(child: TextButton(onPressed: () => Navigator.pop(sheetContext), child: FittedBox(fit: BoxFit.scaleDown, child: Text(tr('Cancel'), maxLines: 1, style: TextStyle(color: headerTextColor, fontWeight: FontWeight.w600))))),
-                      Flexible(child: ElevatedButton(onPressed: () => Navigator.pop(sheetContext), child: FittedBox(fit: BoxFit.scaleDown, child: Text(tr('Done'), maxLines: 1, style: TextStyle(fontWeight: FontWeight.w600, color: themeColor))), style: ElevatedButton.styleFrom(backgroundColor: headerTextColor))),
-                    ]),
-                    const SizedBox(height: 12),
-                    Row(children: [
-                      Expanded(child: Text(freshSite.displayName, style: Theme.of(sheetContext).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold, color: headerTextColor))),
-                      if (isVisited || visitedSubCount > 0) Padding(padding: const EdgeInsets.only(left: 8.0), child: Icon(Icons.check_circle, color: headerTextColor, size: 28)),
-                    ]),
-                  ],
-                ),
-              ),
-              Expanded(
-                child: SingleChildScrollView(
-                  padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom),
-                  child: Padding(
-                    padding: const EdgeInsets.all(16.0),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        if (freshSite.imageKey != null)
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: 16),
-                            child: ClipRRect(
-                              borderRadius: BorderRadius.circular(16),
-                              child: AspectRatio(
-                                aspectRatio: 1,
-                                child: UnescoArt(freshSite, thumb: false, fallback: _unescoArtFallback(freshSite)),
-                              ),
-                            ),
-                          ),
-                        Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                          Flexible(child: Row(mainAxisSize: MainAxisSize.min, children: [ Flexible(child: Text(tr('Wishlist:'), maxLines: 1, overflow: TextOverflow.ellipsis)), IconButton(visualDensity: VisualDensity.compact, icon: Icon(isWishlisted ? Icons.favorite : Icons.favorite_border, color: isWishlisted ? Colors.red : Colors.grey), onPressed: () => provider.toggleWishlistStatus(freshSite.name))])),
-                          Flexible(child: Row(mainAxisSize: MainAxisSize.min, children: [ Flexible(child: Text(tr('My Rating:'), maxLines: 1, overflow: TextOverflow.ellipsis)), const SizedBox(width: 8), RatingBar.builder(initialRating: freshSite.rating ?? 0.0, minRating: 0, direction: Axis.horizontal, allowHalfRating: true, itemCount: 5, itemSize: 28.0, itemBuilder: (context, _) => const Icon(Icons.star, color: Colors.amber), onRatingUpdate: (rating) => provider.updateLandmarkRating(freshSite.name, rating))])),
-                        ]),
-                        const Divider(height: 20),
-                        if (freshSite.locations.length > 1) ...[
-                          Text(tr("Components / Locations"), style: Theme.of(sheetContext).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
-                          const SizedBox(height: 4),
-                          Container(
-                            decoration: BoxDecoration(border: Border.all(color: Colors.grey.shade300), borderRadius: BorderRadius.circular(8)),
-                            child: Column(children: freshSite.locations.map((loc) {
-                              final isLocVisited = provider.isSubLocationVisited(freshSite.name, loc.name);
-                              return CheckboxListTile(title: Text(loc.name, style: const TextStyle(fontSize: 14)), value: isLocVisited, activeColor: themeColor, dense: true, controlAffinity: ListTileControlAffinity.leading, onChanged: (val) => provider.toggleSubLocation(freshSite.name, loc.name));
-                            }).toList()),
-                          ),
-                          const Divider(height: 24),
-                        ],
-                        Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [Flexible(child: Text(tr('History (${freshSite.visitDates.length} entries)'), maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(sheetContext).textTheme.titleSmall)), OutlinedButton.icon(icon: const Icon(Icons.add), label:  Text(tr('Add Visit')), onPressed: () => provider.addVisitDate(freshSite.name))]),
-                        const SizedBox(height: 8),
-                        if (freshSite.visitDates.isNotEmpty) ...freshSite.visitDates.asMap().entries.map((entry) => _UnescoVisitEditorCard(key: ValueKey('${freshSite.name}_${entry.key}'), siteName: freshSite.name, visitDate: entry.value, index: entry.key, onDelete: () => provider.removeVisitDate(freshSite.name, entry.key), availableLocations: freshSite.locations)) else  Center(child: Text(tr('No visits recorded.'))),
-                        const Divider(height: 24),
-                        LandmarkInfoCard(overview: freshSite.overview, historySignificance: freshSite.history_significance, highlights: freshSite.highlights, themeColor: themeColor),
-                        const SizedBox(height: 40),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        );
-      },
-    ).then((_) { setState(() {}); });
+    showUnescoDossier(context, site);
   }
 
   // UI Builders
 
-  Widget _buildSectionHeader(BuildContext context, String title, IconData icon, Color themeColor) {
+  Widget _buildSectionHeader(BuildContext context, String title, IconData icon, Color themeColor, {Widget? trailing}) {
     return Container(
       margin: const EdgeInsets.only(top: 20.0, bottom: 12.0),
       padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 12),
@@ -380,7 +320,8 @@ class _CountryDetailScreenState extends State<CountryDetailScreen> {
         children: [
           Icon(icon, size: 22, color: themeColor),
           const SizedBox(width: 10),
-          Flexible(child: Text(tr(title), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: themeColor))),
+          Expanded(child: Text(tr(title), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: themeColor))),
+          if (trailing != null) trailing,
         ],
       ),
     );
@@ -413,6 +354,63 @@ class _CountryDetailScreenState extends State<CountryDetailScreen> {
       ),
     );
   }
+
+  /// Under the major cities: expands in place to every other city of the country,
+  /// and opens the same cities on the map.
+  List<Widget> _allCitiesRows(BuildContext context, CountryInfo info, Color themeColor) {
+    final cityProvider = context.watch<CityProvider>();
+    final shown = {
+      for (final c in info.majorCities)
+        findMajorCity(cityProvider.allCities, c.name, widget.country.isoA2)?.name ?? c.name,
+    };
+    final others = cityProvider.allCities
+        .where((c) => c.countryIsoA2.toUpperCase() == widget.country.isoA2.toUpperCase() && !shown.contains(c.name))
+        .toList()
+      ..sort((a, b) => b.population.compareTo(a.population));
+    if (others.isEmpty) return const [];
+    return [
+      InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: () => setState(() => _showAllCities = !_showAllCities),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
+          child: Row(
+            children: [
+              Icon(Icons.checklist_rounded, size: 20, color: themeColor),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text('${tr('See all cities')} (${others.length + shown.length})',
+                    maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w700, color: themeColor)),
+              ),
+              Icon(_showAllCities ? Icons.expand_less : Icons.expand_more, color: themeColor),
+            ],
+          ),
+        ),
+      ),
+      if (_showAllCities)
+        for (final city in others)
+          _buildSyncableListItem(
+            title: '${cityLabel(city.name)} (${_compactPopulation(city.population)})',
+            subtitle: null,
+            tourAction: CityTourIconButton(city: city.name, countryCode: city.countryIsoA2, color: themeColor),
+            isVisited: cityProvider.visitedCities.contains(city.name),
+            onToggle: (value) async {
+              if (!value) {
+                final details = cityProvider.visitDetails[city.name];
+                if (details != null && details.visitDateRanges.isNotEmpty) {
+                  if (!await _showRemovalConfirmation(context, cityLabel(city.name), details.visitDateRanges.length)) return;
+                }
+              }
+              cityProvider.setVisitedStatus(city.name, value);
+            },
+            onDetailPressed: () => showExternalCityDetailsModal(context, city),
+            themeColor: themeColor,
+          ),
+    ];
+  }
+
+  String _compactPopulation(int n) =>
+      n >= 1000000 ? '${(n / 1000000).toStringAsFixed(1)}M' : n >= 1000 ? '${(n / 1000).round()}K' : '$n';
 
   Widget _buildSyncableListItem({
     required String title,
@@ -527,7 +525,7 @@ class _CountryDetailScreenState extends State<CountryDetailScreen> {
                   ClipRRect(
                     borderRadius: const BorderRadius.vertical(top: Radius.circular(14)),
                     child: LandmarkPhoto(
-                      urls: landmarkCardImageUrls(landmark),
+                      urls: landmarkImageUrlCandidates(landmark),
                       width: double.infinity,
                       height: double.infinity,
                       placeholder: Container(
@@ -842,7 +840,7 @@ class _CountryDetailScreenState extends State<CountryDetailScreen> {
               width: double.infinity,
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
               color: Colors.grey.shade50,
-              child: Text(tr(key), style: TextStyle(fontWeight: FontWeight.bold, color: Colors.grey.shade700, fontSize: 13)),
+              child: Text(key == 'Unknown Location' ? tr(key) : key, style: TextStyle(fontWeight: FontWeight.bold, color: Colors.grey.shade700, fontSize: 13)),
             ),
             ...sortedItems.map((item) {
               final isVisited = visitedItems.contains(item.name);
@@ -933,7 +931,7 @@ class _CountryDetailScreenState extends State<CountryDetailScreen> {
       'National Dishes': ['Food'],
       'Restaurants': ['Restaurant'],
       'Breweries & Wineries': ['Brewery', 'Winery'],
-      'Starbucks Reserve': ['Cafe'],
+      'Starbucks Reserve': ['Starbucks Reserve'],
       'Fast Food': ['Fast Food'],
       'Festivals & Events': ['Festival', 'Event'],
       'Amusement Parks': ['Amusement Park'],
@@ -1442,8 +1440,8 @@ class _CountryDetailScreenState extends State<CountryDetailScreen> {
                     subtitle = 'Until ${DateFormat('yyyy-MM-dd').format(dateRange.departure!)}';
                   }
 
-                  return _CountryVisitDetailEditorTile(
-                    key: ValueKey('${widget.country.name}_visit_$index'),
+                  return CountryVisitDetailEditorTile(
+                    key: ValueKey('${widget.country.name}_visit_${index}_$countryDateRangeRemovals'),
                     title: title,
                     subtitle: subtitle.isNotEmpty ? subtitle : null,
                     range: dateRange,
@@ -1603,16 +1601,30 @@ class _CountryDetailScreenState extends State<CountryDetailScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             regionsSection,
-            _buildSectionHeader(context, 'Major Cities', Icons.location_city, themeColor),
+            _buildSectionHeader(
+              context,
+              'Major Cities',
+              Icons.location_city,
+              themeColor,
+              trailing: TextButton.icon(
+                style: TextButton.styleFrom(
+                  foregroundColor: themeColor,
+                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                ),
+                icon: const Icon(Icons.map_outlined, size: 20),
+                label: Text(tr('Map'), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700)),
+                onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => CitiesScreen(initialCountryIsoA3: widget.country.isoA3))),
+              ),
+            ),
             ...info.majorCities.map((city) {
               final cityProvider = context.watch<CityProvider>();
-              final isVisited = cityProvider.visitedCities.contains(city.name);
-
-              final cityObj = cityProvider.allCities.firstWhereOrNull((c) => c.name == city.name);
+              final cityObj = findMajorCity(cityProvider.allCities, city.name, widget.country.isoA2);
+              final isVisited = cityObj != null && cityProvider.visitedCities.contains(cityObj.name);
               final isAppDefinedCityInMapData = cityObj != null;
 
               return _buildSyncableListItem(
-                title: '${city.name} (${city.population})',
+                title: '${cityLabel(city.name)} (${city.population})',
                 subtitle: null,
                 tourAction: cityObj == null
                     ? null
@@ -1624,13 +1636,13 @@ class _CountryDetailScreenState extends State<CountryDetailScreen> {
                 onToggle: isAppDefinedCityInMapData
                     ? (value) async {
                   if (!value) {
-                    final details = cityProvider.visitDetails[city.name];
+                    final details = cityProvider.visitDetails[cityObj.name];
                     if (details != null && details.visitDateRanges.isNotEmpty) {
-                      bool confirm = await _showRemovalConfirmation(context, city.name, details.visitDateRanges.length);
+                      bool confirm = await _showRemovalConfirmation(context, cityLabel(city.name), details.visitDateRanges.length);
                       if (!confirm) return;
                     }
                   }
-                  cityProvider.setVisitedStatus(city.name, value);
+                  cityProvider.setVisitedStatus(cityObj.name, value);
                 }
                     : null,
                 onDetailPressed: () {
@@ -1645,6 +1657,7 @@ class _CountryDetailScreenState extends State<CountryDetailScreen> {
                 themeColor: themeColor,
               );
             }),
+            ..._allCitiesRows(context, info, themeColor),
 
             _buildSectionHeader(context, 'General Info', Icons.info_outline, themeColor),
             _buildInfoRow('Capital', info.capital),
@@ -1711,7 +1724,7 @@ class _StarRating extends StatelessWidget {
   }
 }
 
-class _CountryVisitDetailEditorTile extends StatefulWidget {
+class CountryVisitDetailEditorTile extends StatefulWidget {
   final DateRange range;
   final ValueChanged<DateRange> onSave;
   final VoidCallback onDelete;
@@ -1720,7 +1733,7 @@ class _CountryVisitDetailEditorTile extends StatefulWidget {
   final Color themeColor;
   final Country country;
 
-  const _CountryVisitDetailEditorTile({
+  const CountryVisitDetailEditorTile({
     super.key,
     required this.range,
     required this.onSave,
@@ -1732,11 +1745,11 @@ class _CountryVisitDetailEditorTile extends StatefulWidget {
   });
 
   @override
-  State<_CountryVisitDetailEditorTile> createState() =>
-      _CountryVisitDetailEditorTileState();
+  State<CountryVisitDetailEditorTile> createState() =>
+      CountryVisitDetailEditorTileState();
 }
 
-class _CountryVisitDetailEditorTileState extends State<_CountryVisitDetailEditorTile> {
+class CountryVisitDetailEditorTileState extends State<CountryVisitDetailEditorTile> {
   late final TextEditingController _titleController;
   late final TextEditingController _memoController;
   late final TextEditingController _durationController;
@@ -1754,12 +1767,21 @@ class _CountryVisitDetailEditorTileState extends State<_CountryVisitDetailEditor
   @override
   void initState() {
     super.initState();
-    _titleController = TextEditingController(text: widget.range.title);
-    _memoController = TextEditingController(text: widget.range.memo);
+    _titleController = TextEditingController();
+    _memoController = TextEditingController();
+    _durationController = TextEditingController();
+    _citiesController = TextEditingController();
+    _resetToRange();
+  }
+
+  /// 화면의 입력값을 저장된 기록으로 맞춘다(처음 열 때와 편집을 취소할 때).
+  void _resetToRange() {
+    _titleController.text = widget.range.title;
+    _memoController.text = widget.range.memo;
     _isLayover = widget.range.isLayover;
     _isTransfer = widget.range.isTransfer;
     _currentPhotos = List.from(widget.range.photos);
-    _citiesController = TextEditingController(text: widget.range.cities.join(', '));
+    _citiesController.text = widget.range.cities.join(', ');
 
     _arrivalYear = widget.range.arrival?.year;
     _arrivalMonth = widget.range.arrival?.month;
@@ -1770,12 +1792,11 @@ class _CountryVisitDetailEditorTileState extends State<_CountryVisitDetailEditor
     _departureDay = widget.range.departure?.day;
 
     if (widget.range.userDefinedDuration != null) {
-      _durationController = TextEditingController(text: widget.range.userDefinedDuration.toString());
+      _durationController.text = widget.range.userDefinedDuration.toString();
     } else {
       final calculatedDuration = _calculateDuration();
-      _durationController = TextEditingController(
-        text: calculatedDuration?.toString() ?? (widget.range.isDurationUnknown ? 'Unknown' : ''),
-      );
+      _durationController.text =
+          calculatedDuration?.toString() ?? (widget.range.isDurationUnknown ? 'Unknown' : '');
     }
   }
 
@@ -1805,10 +1826,11 @@ class _CountryVisitDetailEditorTileState extends State<_CountryVisitDetailEditor
     if (departureDate.isBefore(arrivalDate)) {
       return null;
     }
-    return departureDate.difference(arrivalDate).inDays + 1;
+    return calendarDaysBetween(arrivalDate, departureDate) + 1;
   }
 
-  void _handleSave() {
+  /// 저장했으면 true, 날짜가 잘못돼 저장하지 않았으면 false.
+  bool _handleSave() {
     final userDuration = int.tryParse(_durationController.text);
 
     if (_arrivalYear != null && _arrivalMonth != null && _arrivalDay != null &&
@@ -1819,7 +1841,7 @@ class _CountryVisitDetailEditorTileState extends State<_CountryVisitDetailEditor
         ScaffoldMessenger.of(context).showSnackBar(
            SnackBar(content: Text(tr('Departure date cannot be before arrival date.'))),
         );
-        return;
+        return false;
       }
     }
 
@@ -1835,7 +1857,8 @@ class _CountryVisitDetailEditorTileState extends State<_CountryVisitDetailEditor
         .where((e) => e.isNotEmpty)
         .toList();
 
-    final updatedRange = widget.range.copyWith(
+    // copyWith는 null을 "그대로"로 보므로, 지운 날짜·기간도 저장되게 새로 만든다.
+    final updatedRange = DateRange(
       title: _titleController.text,
       memo: _memoController.text,
       isLayover: _isLayover,
@@ -1854,20 +1877,25 @@ class _CountryVisitDetailEditorTileState extends State<_CountryVisitDetailEditor
     );
     widget.onSave(updatedRange);
     _expansionTileController.collapse();
+    return true;
   }
 
   void _pickImage(ImageSource source) async {
-    final picker = ImagePicker();
-    final pickedFile = await picker.pickImage(source: source);
-    if (pickedFile != null) {
-      setState(() {
-        _currentPhotos.add(pickedFile.path);
-      });
+    try {
+      final picker = ImagePicker();
+      final pickedFile = await keepPhoto(await picker.pickImage(source: source));
+      if (pickedFile != null && mounted) {
+        setState(() {
+          _currentPhotos.add(pickedFile.path);
+        });
+      }
+    } catch (e) {
+      debugPrint('Photo pick failed: $e');
     }
   }
 
   Widget _buildPhotoPreview(String photoPath, int index) {
-    final file = File(photoPath);
+    final file = photoFile(photoPath);
     bool fileExists = file.existsSync();
     return Stack(
       children: [
@@ -1907,10 +1935,7 @@ class _CountryVisitDetailEditorTileState extends State<_CountryVisitDetailEditor
 
   Widget _buildDateSection(String label, int? year, int? month, int? day,
       Function(int?, int?, int?) onChanged) {
-    final years = [
-      null,
-      ...List.generate(80, (index) => DateTime.now().year - index)
-    ];
+    final years = visitYears(year);
     final months = [null, ...List.generate(12, (index) => index + 1)];
     int daysInMonth = 31;
     if (year != null && month != null) {
@@ -1921,6 +1946,12 @@ class _CountryVisitDetailEditorTileState extends State<_CountryVisitDetailEditor
     }
     final days = [null, ...List.generate(daysInMonth, (index) => index + 1)];
     int? currentDay = (day != null && day <= daysInMonth) ? day : null;
+    // 월·연도를 바꿔 그 달에 없는 날이 되면 말일로 맞춘다(2월 31일 → 3월 3일 방지).
+    int? fitDay(int? y, int? m) {
+      if (currentDay == null || m == null) return currentDay;
+      final last = DateUtils.getDaysInMonth(y ?? 2000, m);
+      return currentDay > last ? last : currentDay;
+    }
 
     return Container(
       padding: const EdgeInsets.all(12),
@@ -1955,11 +1986,11 @@ class _CountryVisitDetailEditorTileState extends State<_CountryVisitDetailEditor
             children: [
               Expanded(
                   child: _buildDropdown(
-                      'Year', year, years, (val) => onChanged(val, month, currentDay))),
+                      'Year', year, years, (val) => onChanged(val, month, fitDay(val, month)))),
               const SizedBox(width: 8),
               Expanded(
                   child: _buildDropdown('Month', month, months,
-                          (val) => onChanged(year, val, currentDay))),
+                          (val) => onChanged(year, val, fitDay(year, val)))),
               const SizedBox(width: 8),
               Expanded(
                   child: _buildDropdown(
@@ -1982,14 +2013,14 @@ class _CountryVisitDetailEditorTileState extends State<_CountryVisitDetailEditor
         decoration: InputDecoration(
           labelText: tr(hint),
           border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: BorderRadius.circular(16),
           ),
           enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: BorderRadius.circular(16),
             borderSide: BorderSide(color: Colors.grey.shade300),
           ),
           focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: BorderRadius.circular(16),
             borderSide: const BorderSide(color: Colors.blue, width: 2),
           ),
           filled: true,
@@ -2210,7 +2241,7 @@ class _CountryVisitDetailEditorTileState extends State<_CountryVisitDetailEditor
                                                   final query = value.toLowerCase();
 
                                                   filteredCities = cityProvider.allCities.where((city) {
-                                                    if (!city.name.toLowerCase().contains(query)) {
+                                                    if (!cityNameContains(city.name, query)) {
                                                       return false;
                                                     }
 
@@ -2261,7 +2292,7 @@ class _CountryVisitDetailEditorTileState extends State<_CountryVisitDetailEditor
                                                 if (filteredCities.isNotEmpty) const Divider(),
 
                                                 ...filteredCities.map((city) => ListTile(
-                                                  title: Text(city.name),
+                                                  title: Text(cityLabel(city.name)),
                                                   subtitle: city.population > 0
                                                       ? Text(tr('Population: ${NumberFormat.compact().format(city.population)}'))
                                                       : null,
@@ -2596,7 +2627,10 @@ class _CountryVisitDetailEditorTileState extends State<_CountryVisitDetailEditor
                     Expanded(
                       child: OutlinedButton(
                         onPressed: _isEditMode ? () {
-                          setState(() => _isEditMode = false);
+                          setState(() {
+                            _resetToRange();
+                            _isEditMode = false;
+                          });
                           _expansionTileController.collapse();
                         } : null,
                         style: OutlinedButton.styleFrom(
@@ -2617,8 +2651,7 @@ class _CountryVisitDetailEditorTileState extends State<_CountryVisitDetailEditor
                     Expanded(
                       child: ElevatedButton(
                         onPressed: _isEditMode ? () {
-                          _handleSave();
-                          setState(() => _isEditMode = false);
+                          if (_handleSave()) setState(() => _isEditMode = false);
                         } : null,
                         style: ElevatedButton.styleFrom(
                           backgroundColor: _isEditMode ? widget.themeColor : Colors.grey.shade300,
@@ -2642,351 +2675,9 @@ class _CountryVisitDetailEditorTileState extends State<_CountryVisitDetailEditor
   }
 }
 
-class _LandmarkVisitEditorCard extends StatefulWidget {
-  final String landmarkName;
-  final VisitDate visitDate;
-  final int index;
-  final VoidCallback onDelete;
-  final List<LandmarkSubLocation>? availableLocations;
 
-  const _LandmarkVisitEditorCard({
-    super.key,
-    required this.landmarkName,
-    required this.visitDate,
-    required this.index,
-    required this.onDelete,
-    this.availableLocations,
-  });
 
-  @override
-  State<_LandmarkVisitEditorCard> createState() => _LandmarkVisitEditorCardState();
-}
 
-class _LandmarkVisitEditorCardState extends State<_LandmarkVisitEditorCard> {
-  late final TextEditingController _titleController;
-  late final TextEditingController _memoController;
-  late List<String> _currentPhotos;
-  int? _year, _month, _day;
-  late String _displayTitle, _displayMemo;
-  bool _isEditing = false;
-  final ExpansionTileController _expansionTileController = ExpansionTileController();
-
-  @override
-  void initState() {
-    super.initState();
-    _displayTitle = widget.visitDate.title;
-    _displayMemo  = widget.visitDate.memo ?? '';
-    _titleController = TextEditingController(text: _displayTitle);
-    _memoController  = TextEditingController(text: _displayMemo);
-    _currentPhotos   = List.from(widget.visitDate.photos);
-    _year = widget.visitDate.year; _month = widget.visitDate.month; _day = widget.visitDate.day;
-    if (_displayTitle.isEmpty && _displayMemo.isEmpty && _currentPhotos.isEmpty) _isEditing = true;
-  }
-
-  @override void dispose() { _titleController.dispose(); _memoController.dispose(); super.dispose(); }
-
-  void _saveChanges() {
-    context.read<LandmarksProvider>().updateLandmarkVisit(
-        widget.landmarkName, widget.index,
-        title: _titleController.text, memo: _memoController.text,
-        year: _year ?? -9999, month: _month ?? -9999, day: _day ?? -9999, photos: _currentPhotos);
-    setState(() { _displayTitle = _titleController.text; _displayMemo = _memoController.text; _isEditing = false; });
-  }
-
-  void _cancelEditing() {
-    setState(() {
-      _titleController.text = _displayTitle; _memoController.text = _displayMemo;
-      _year = widget.visitDate.year; _month = widget.visitDate.month; _day = widget.visitDate.day;
-      _currentPhotos = List.from(widget.visitDate.photos); _isEditing = false;
-    });
-  }
-
-  Future<void> _selectDate(BuildContext context) async {
-    final p = await showAppDatePicker(context: context,
-        initialDate: DateTime(_year ?? DateTime.now().year, _month ?? 1, _day ?? 1),
-        firstDate: DateTime(1900), lastDate: DateTime(2100));
-    if (p != null && mounted) setState(() { _year = p.year; _month = p.month; _day = p.day; });
-  }
-
-  void _pickImage(ImageSource source) async {
-    final f = await ImagePicker().pickImage(source: source);
-    if (f != null && mounted) setState(() => _currentPhotos.add(f.path));
-  }
-
-  Widget _buildPhotoPreview(String path, int i) => Stack(clipBehavior: Clip.none, children: [
-    Container(width: 60, height: 60, margin: const EdgeInsets.only(right: 12),
-        decoration: BoxDecoration(borderRadius: BorderRadius.circular(8),
-            boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.1), blurRadius: 4, offset: const Offset(0, 2))]),
-        child: ClipRRect(borderRadius: BorderRadius.circular(8), child: Image.file(File(path), fit: BoxFit.cover))),
-    if (_isEditing) Positioned(top: -6, right: 6,
-        child: GestureDetector(onTap: () => setState(() => _currentPhotos.removeAt(i)),
-            child: Container(decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle),
-                child: const Icon(Icons.cancel, color: Colors.red, size: 22)))),
-  ]);
-
-  @override
-  Widget build(BuildContext context) {
-    Localizations.maybeLocaleOf(context);
-    final tc = Theme.of(context).primaryColor;
-    return Card(
-      elevation: 1, margin: const EdgeInsets.symmetric(vertical: 4),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      child: ExpansionTile(
-        controller: _expansionTileController, initiallyExpanded: _isEditing,
-        title: Text(tr(_displayTitle.isNotEmpty ? _displayTitle : 'Visit Record'), maxLines: 1, overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15)),
-        subtitle: Text(tr('Date: $_year-$_month-$_day'), style: TextStyle(color: Colors.grey[600], fontSize: 13)),
-        trailing: IconButton(icon: const Icon(Icons.delete_outline, color: Colors.red, size: 22),
-            onPressed: () => showDialog(context: context, builder: (ctx) => AlertDialog(
-                title:  Text(tr('Delete Visit Record')),
-                content:  Text(tr('Are you sure you want to delete this visit record?')),
-                actions: [
-                  TextButton(onPressed: () => Navigator.pop(ctx), child:  Text(tr('Cancel'))),
-                  TextButton(onPressed: () { Navigator.pop(ctx); widget.onDelete(); },
-                      child:  Text(tr('Delete'), style: TextStyle(color: Colors.red))),
-                ]))),
-        children: [Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(color: Colors.grey[50],
-              borderRadius: const BorderRadius.only(bottomLeft: Radius.circular(12), bottomRight: Radius.circular(12))),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            if (_isEditing) ...[
-              Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                Flexible(child: Text(tr('Visit Date: $_year-$_month-$_day'), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14))),
-                TextButton.icon(icon: const Icon(Icons.edit_calendar, size: 18), label:  Text(tr('Edit Date')),
-                    onPressed: () => _selectDate(context), style: TextButton.styleFrom(visualDensity: VisualDensity.compact)),
-              ]),
-              const SizedBox(height: 12),
-              TextField(controller: _titleController,
-                  decoration: InputDecoration(labelText: tr('Title'), isDense: true, filled: true, fillColor: Colors.white,
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide.none))),
-              const SizedBox(height: 12),
-              TextField(controller: _memoController, maxLines: 3, minLines: 1,
-                  decoration: InputDecoration(labelText: tr('Memo'), isDense: true, filled: true, fillColor: Colors.white,
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide.none))),
-            ] else if (_displayMemo.isNotEmpty)
-              Padding(padding: const EdgeInsets.only(bottom: 12),
-                  child: Text(tr(_displayMemo), style: TextStyle(fontSize: 14, color: Colors.grey[800], height: 1.4))),
-            const SizedBox(height: 12),
-            if (_currentPhotos.isNotEmpty || _isEditing)
-              Padding(padding: const EdgeInsets.only(top: 8),
-                  child: SingleChildScrollView(scrollDirection: Axis.horizontal, clipBehavior: Clip.none,
-                      child: Row(children: [
-                        if (_isEditing) Container(margin: const EdgeInsets.only(right: 12),
-                            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(8),
-                                border: Border.all(color: Colors.grey.shade300)),
-                            child: IconButton(icon: const Icon(Icons.add_photo_alternate, color: Colors.grey),
-                                onPressed: () => _pickImage(ImageSource.gallery))),
-                        ..._currentPhotos.asMap().entries.map((e) => _buildPhotoPreview(e.value, e.key)).toList(),
-                      ]))),
-            const SizedBox(height: 16),
-            Row(mainAxisAlignment: MainAxisAlignment.end, children: [
-              if (_isEditing) ...[
-                TextButton(onPressed: _cancelEditing,
-                    child: Text(tr('Cancel'), style: TextStyle(color: Colors.grey[700], fontWeight: FontWeight.w600))),
-                const SizedBox(width: 8),
-                ElevatedButton.icon(onPressed: _saveChanges,
-                    icon: const Icon(Icons.save, size: 18), label:  Text(tr('Save')),
-                    style: ElevatedButton.styleFrom(backgroundColor: tc, foregroundColor: Colors.white, elevation: 0)),
-              ] else
-                OutlinedButton.icon(onPressed: () => setState(() => _isEditing = true),
-                    icon: const Icon(Icons.edit, size: 16), label:  Text(tr('Edit Record')),
-                    style: OutlinedButton.styleFrom(foregroundColor: tc, side: BorderSide(color: tc.withOpacity(0.5)))),
-            ]),
-          ]),
-        )],
-      ),
-    );
-  }
-}
-
-class _UnescoVisitEditorCard extends StatefulWidget {
-  final String siteName;
-  final VisitDate visitDate;
-  final int index;
-  final VoidCallback onDelete;
-  final List<UnescoSubLocation> availableLocations;
-
-  const _UnescoVisitEditorCard({
-    super.key,
-    required this.siteName,
-    required this.visitDate,
-    required this.index,
-    required this.onDelete,
-    required this.availableLocations,
-  });
-
-  @override
-  State<_UnescoVisitEditorCard> createState() => _UnescoVisitEditorCardState();
-}
-
-class _UnescoVisitEditorCardState extends State<_UnescoVisitEditorCard> {
-  late final TextEditingController _titleController;
-  late final TextEditingController _memoController;
-  late List<String> _currentPhotos;
-  int? _year, _month, _day;
-  late String _displayTitle, _displayMemo;
-  bool _isEditing = false;
-  final ExpansionTileController _expansionTileController = ExpansionTileController();
-
-  @override
-  void initState() {
-    super.initState();
-    _displayTitle = widget.visitDate.title;
-    _displayMemo  = widget.visitDate.memo ?? '';
-    _titleController = TextEditingController(text: _displayTitle);
-    _memoController  = TextEditingController(text: _displayMemo);
-    _currentPhotos   = List.from(widget.visitDate.photos);
-    _year = widget.visitDate.year; _month = widget.visitDate.month; _day = widget.visitDate.day;
-    if (_displayTitle.isEmpty && _displayMemo.isEmpty && _currentPhotos.isEmpty) _isEditing = true;
-  }
-
-  @override void dispose() { _titleController.dispose(); _memoController.dispose(); super.dispose(); }
-
-  void _saveChanges() {
-    context.read<UnescoProvider>().updateLandmarkVisit(
-        widget.siteName, widget.index,
-        title: _titleController.text, memo: _memoController.text,
-        year: _year ?? -9999, month: _month ?? -9999, day: _day ?? -9999, photos: _currentPhotos);
-    setState(() { _displayTitle = _titleController.text; _displayMemo = _memoController.text; _isEditing = false; });
-  }
-
-  void _cancelEditing() {
-    setState(() {
-      _titleController.text = _displayTitle; _memoController.text = _displayMemo;
-      _year = widget.visitDate.year; _month = widget.visitDate.month; _day = widget.visitDate.day;
-      _currentPhotos = List.from(widget.visitDate.photos); _isEditing = false;
-    });
-  }
-
-  Future<void> _selectDate(BuildContext context) async {
-    final p = await showAppDatePicker(context: context,
-        initialDate: DateTime(_year ?? DateTime.now().year, _month ?? 1, _day ?? 1),
-        firstDate: DateTime(1900), lastDate: DateTime(2100));
-    if (p != null && mounted) setState(() { _year = p.year; _month = p.month; _day = p.day; });
-  }
-
-  void _pickImage(ImageSource source) async {
-    final f = await ImagePicker().pickImage(source: source);
-    if (f != null && mounted) setState(() => _currentPhotos.add(f.path));
-  }
-
-  void _toggleLocationInVisit(String locName, bool isSelected) {
-    final provider = context.read<UnescoProvider>();
-    final currentDetails = List<String>.from(widget.visitDate.visitedDetails);
-    if (isSelected) {
-      if (!currentDetails.contains(locName)) {
-        currentDetails.add(locName);
-        if (!provider.isSubLocationVisited(widget.siteName, locName)) provider.toggleSubLocation(widget.siteName, locName);
-      }
-    } else { currentDetails.remove(locName); }
-    provider.updateLandmarkVisit(widget.siteName, widget.index, visitedDetails: currentDetails);
-    setState(() {});
-  }
-
-  Widget _buildPhotoPreview(String path, int i) => Stack(clipBehavior: Clip.none, children: [
-    Container(width: 60, height: 60, margin: const EdgeInsets.only(right: 12),
-        decoration: BoxDecoration(borderRadius: BorderRadius.circular(8),
-            boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.1), blurRadius: 4, offset: const Offset(0, 2))]),
-        child: ClipRRect(borderRadius: BorderRadius.circular(8), child: Image.file(File(path), fit: BoxFit.cover))),
-    if (_isEditing) Positioned(top: -6, right: 6,
-        child: GestureDetector(onTap: () => setState(() => _currentPhotos.removeAt(i)),
-            child: Container(decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle),
-                child: const Icon(Icons.cancel, color: Colors.red, size: 22)))),
-  ]);
-
-  @override
-  Widget build(BuildContext context) {
-    Localizations.maybeLocaleOf(context);
-    final tc = Theme.of(context).primaryColor;
-    return Card(
-      elevation: 1, margin: const EdgeInsets.symmetric(vertical: 4),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      child: ExpansionTile(
-        controller: _expansionTileController, initiallyExpanded: _isEditing,
-        title: Text(tr(_displayTitle.isNotEmpty ? _displayTitle : 'Visit Record'), maxLines: 1, overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15)),
-        subtitle: Text(tr('Date: $_year-$_month-$_day'), style: TextStyle(color: Colors.grey[600], fontSize: 13)),
-        trailing: IconButton(icon: const Icon(Icons.delete_outline, color: Colors.red, size: 22),
-            onPressed: () => showDialog(context: context, builder: (ctx) => AlertDialog(
-                title:  Text(tr('Delete Visit Record')),
-                content:  Text(tr('Are you sure you want to delete this visit record?')),
-                actions: [
-                  TextButton(onPressed: () => Navigator.pop(ctx), child:  Text(tr('Cancel'))),
-                  TextButton(onPressed: () { Navigator.pop(ctx); widget.onDelete(); },
-                      child:  Text(tr('Delete'), style: TextStyle(color: Colors.red))),
-                ]))),
-        children: [Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(color: Colors.grey[50],
-              borderRadius: const BorderRadius.only(bottomLeft: Radius.circular(12), bottomRight: Radius.circular(12))),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            if (_isEditing) ...[
-              Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                Flexible(child: Text(tr('Visit Date: $_year-$_month-$_day'), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14))),
-                TextButton.icon(icon: const Icon(Icons.edit_calendar, size: 18), label:  Text(tr('Edit Date')),
-                    onPressed: () => _selectDate(context), style: TextButton.styleFrom(visualDensity: VisualDensity.compact)),
-              ]),
-              const SizedBox(height: 12),
-              TextField(controller: _titleController,
-                  decoration: InputDecoration(labelText: tr('Title'), isDense: true, filled: true, fillColor: Colors.white,
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide.none))),
-              const SizedBox(height: 12),
-              TextField(controller: _memoController, maxLines: 3, minLines: 1,
-                  decoration: InputDecoration(labelText: tr('Memo'), isDense: true, filled: true, fillColor: Colors.white,
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide.none))),
-            ] else if (_displayMemo.isNotEmpty)
-              Padding(padding: const EdgeInsets.only(bottom: 12),
-                  child: Text(tr(_displayMemo), style: TextStyle(fontSize: 14, color: Colors.grey[800], height: 1.4))),
-            const SizedBox(height: 12),
-            if (widget.availableLocations != null && widget.availableLocations!.isNotEmpty) ...[
-               Text(tr('Locations:'), style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Colors.grey)),
-              const SizedBox(height: 4),
-              IgnorePointer(ignoring: !_isEditing,
-                  child: Wrap(spacing: 8.0, runSpacing: 4.0,
-                      children: widget.availableLocations!.map((loc) {
-                        final isChecked = widget.visitDate.visitedDetails.contains(loc.name);
-                        return FilterChip(
-                          label: Text(loc.name, style: const TextStyle(fontSize: 11)),
-                          selected: isChecked,
-                          selectedColor: tc.withOpacity(0.2),
-                          checkmarkColor: tc,
-                          onSelected: (val) => _toggleLocationInVisit(loc.name, val),
-                        );
-                      }).toList())),
-              const SizedBox(height: 16),
-            ],
-            if (_currentPhotos.isNotEmpty || _isEditing)
-              Padding(padding: const EdgeInsets.only(top: 8),
-                  child: SingleChildScrollView(scrollDirection: Axis.horizontal, clipBehavior: Clip.none,
-                      child: Row(children: [
-                        if (_isEditing) Container(margin: const EdgeInsets.only(right: 12),
-                            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(8),
-                                border: Border.all(color: Colors.grey.shade300)),
-                            child: IconButton(icon: const Icon(Icons.add_photo_alternate, color: Colors.grey),
-                                onPressed: () => _pickImage(ImageSource.gallery))),
-                        ..._currentPhotos.asMap().entries.map((e) => _buildPhotoPreview(e.value, e.key)).toList(),
-                      ]))),
-            const SizedBox(height: 16),
-            Row(mainAxisAlignment: MainAxisAlignment.end, children: [
-              if (_isEditing) ...[
-                TextButton(onPressed: _cancelEditing,
-                    child: Text(tr('Cancel'), style: TextStyle(color: Colors.grey[700], fontWeight: FontWeight.w600))),
-                const SizedBox(width: 8),
-                ElevatedButton.icon(onPressed: _saveChanges,
-                    icon: const Icon(Icons.save, size: 18), label:  Text(tr('Save')),
-                    style: ElevatedButton.styleFrom(backgroundColor: tc, foregroundColor: Colors.white, elevation: 0)),
-              ] else
-                OutlinedButton.icon(onPressed: () => setState(() => _isEditing = true),
-                    icon: const Icon(Icons.edit, size: 16), label:  Text(tr('Edit Record')),
-                    style: OutlinedButton.styleFrom(foregroundColor: tc, side: BorderSide(color: tc.withOpacity(0.5)))),
-            ]),
-          ]),
-        )],
-      ),
-    );
-  }
-}
 
 /// 여러 후보 URL을 동시에 요청해서, 먼저 성공하는 것을 보여주는 위젯.
 /// 후보 파일들은 서로 배타적으로만 존재한다는 전제(iso와 m이 동시에 있지 않음).

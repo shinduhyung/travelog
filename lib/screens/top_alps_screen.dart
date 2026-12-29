@@ -178,7 +178,7 @@ class _TopAlpsScreenState extends State<TopAlpsScreen> {
       return;
     }
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(tr('${peak.name} details not found in database'))),
+      SnackBar(content: Text(tr('${peak.name} details not found in database', entities: [peak.name]))),
     );
   }
 

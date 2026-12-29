@@ -120,6 +120,10 @@ class _StatLockedPromoState extends State<StatLockedPromo> {
                       listenable: RewardedUnlockService.instance,
                       builder: (context, _) {
                         final ready = RewardedUnlockService.instance.isReady;
+                        // When loading has given up, the button stays tappable
+                        // and a tap tries again.
+                        final waiting =
+                            !ready && RewardedUnlockService.instance.isWaiting;
                         return SizedBox(
                           width: double.infinity,
                           child: FilledButton.icon(
@@ -127,8 +131,8 @@ class _StatLockedPromoState extends State<StatLockedPromo> {
                               backgroundColor: _brand,
                               padding: const EdgeInsets.symmetric(vertical: 14),
                             ),
-                            onPressed: (ready && !_showing) ? _watch : null,
-                            icon: (_showing || !ready)
+                            onPressed: (waiting || _showing) ? null : _watch,
+                            icon: (_showing || waiting)
                                 ? const SizedBox(
                                     width: 16,
                                     height: 16,

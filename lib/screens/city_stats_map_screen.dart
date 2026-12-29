@@ -14,6 +14,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 import 'package:country_flags/country_flags.dart';
 import 'package:jidoapp/widgets/bordered_polygon_layer.dart';
+import 'package:jidoapp/utils/city_list_v2.dart';
 
 class CityStatsMapScreen extends StatefulWidget {
   final List<City> cities;
@@ -144,7 +145,7 @@ class _CityStatsMapScreenState extends State<CityStatsMapScreen> {
                           title: Text(tr('Confirm Removal'),
                               style: GoogleFonts.poppins(fontWeight: FontWeight.bold, color: Colors.black87)),
                           content: Text(
-                              tr('Are you sure you want to remove all $recordCount visit records for ${city.name}?', entities: [city.name]),
+                              tr('Are you sure you want to remove all $recordCount visit records for ${cityLabel(city.name)}?', entities: [cityLabel(city.name)]),
                               style: GoogleFonts.poppins(color: Colors.black54)),
                           actions: [
                             TextButton(

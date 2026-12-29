@@ -9,7 +9,14 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:jidoapp/models/country_model.dart';
+import 'package:jidoapp/trips/trip_art.dart';
+import 'package:jidoapp/trips/trip_globe.dart';
+import 'package:jidoapp/trips/trip_orb.dart' show Orb, OrbImages, unitVector;
+import 'package:jidoapp/widgets/city_looks.dart';
+import 'package:jidoapp/widgets/drawn_globes.dart';
+import 'package:jidoapp/widgets/drawn_map.dart';
 import 'package:jidoapp/widgets/share_card.dart';
+import 'package:latlong2/latlong.dart' show LatLng;
 
 /// 지구본 테마의 기본 방문 색.
 const globeVisitedColor = Color(0xFFFF7A59);
@@ -25,6 +32,13 @@ class VisitedGlobe extends StatefulWidget {
     this.onTapCountry,
     this.centre,
     this.overlayPadding = EdgeInsets.zero,
+    this.look,
+    this.cities = const [],
+    this.pins = const [],
+    this.city,
+    this.dress = PinDress.none,
+    this.onTapPin,
+    this.marked,
   });
 
   final List<Country> countries;
@@ -38,6 +52,21 @@ class VisitedGlobe extends StatefulWidget {
   final (double, double)? centre;
   final EdgeInsets overlayPadding;
 
+  /// Trip Logs에서 온 모습. null이면 기본 3D 지구본.
+  final DrawnLook? look;
+
+  /// 간 도시들. 불빛과 스티커 지구본에 나온다.
+  final List<GlobeCity> cities;
+
+  /// 도시 화면의 핀. [city]가 그 화면의 디자인이다.
+  final List<CityPin> pins;
+  final CityLook? city;
+  final PinDress dress;
+  final ValueChanged<PinSpot?>? onTapPin;
+
+  /// 위치 찾기로 고른 곳 (위도, 경도). 큰 핀을 꽂는다.
+  final (double, double)? marked;
+
   @override
   State<VisitedGlobe> createState() => VisitedGlobeState();
 }
@@ -47,7 +76,7 @@ class _Shape {
   _Shape(this.iso, this.rings, this.lonLat);
   final String iso;
   final List<Float32List> rings; // x,y,z 반복
-  final List<List<(double, double)>> lonLat; // 누르기 판정용 (첫 고리만)
+  final List<List<List<(double, double)>>> lonLat; // 누르기 판정용 (다각형별 바깥 고리, 구멍들)
 }
 
 class VisitedGlobeState extends State<VisitedGlobe> with SingleTickerProviderStateMixin {
@@ -66,44 +95,118 @@ class VisitedGlobeState extends State<VisitedGlobe> with SingleTickerProviderSta
     _lat = (widget.centre?.$1 ?? 25).clamp(-60.0, 60.0);
     _lon = widget.centre?.$2 ?? 100;
     _shapes = _build(widget.countries);
+    if (widget.look == DrawnLook.sunrise) _lat = (_lat - 36).clamp(-60.0, 24.0);
     _ticker = createTicker(_spin);
+    TripArt.loadStickers();
+    _prepare();
   }
 
   @override
   void didUpdateWidget(VisitedGlobe old) {
     super.didUpdateWidget(old);
     if (old.countries != widget.countries) _shapes = _build(widget.countries);
+    if (old.look != widget.look) {
+      _touched = false;
+      _turn();
+    }
+    _prepare();
   }
 
   @override
   void dispose() {
     _ticker.dispose();
+    _images.dispose();
     super.dispose();
   }
+
+  final _images = OrbImages();
+  final _fades = <String, double>{};
+
+  /// 만지기 전까지는 Trip Logs처럼 천천히 돈다.
+  bool _touched = false;
+  double _wait = 0;
+
+  void _askStickers() {
+    for (final c in widget.cities.take(60)) {
+      _images.ask(c.name, TripArt.stickerImage(c.name, iso: c.iso));
+    }
+  }
+
+  void _prepare() {
+    final look = widget.look;
+    if (look == null) return;
+    if (look == DrawnLook.stickers) {
+      if (TripArt.stickers.isEmpty) {
+        TripArt.loadStickers().then((_) {
+          if (mounted && widget.look == DrawnLook.stickers) {
+            _askStickers();
+            setState(() {});
+          }
+        });
+      } else {
+        _askStickers();
+      }
+    }
+    if (look == DrawnLook.earth && TripGlobe.earth == null) {
+      TripGlobe.loadEarth().then((_) {
+        if (mounted) setState(() {});
+      });
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _turn();
+  }
+
+  void _turn() {
+    if (!_idle || _ticker.isActive) return;
+    _last = Duration.zero;
+    _ticker.start();
+  }
+
+  bool get _idle => widget.look != null && !_touched && !MediaQuery.disableAnimationsOf(context);
 
   static List<_Shape> _build(List<Country> countries) {
     final out = <_Shape>[];
     for (final c in countries) {
       final rings = <Float32List>[];
-      final flat = <List<(double, double)>>[];
+      final flat = <List<List<(double, double)>>>[];
       for (final polygon in c.polygonsData) {
         if (polygon.isEmpty || polygon.first.length < 3) continue;
-        final ring = polygon.first;
-        final v = Float32List(ring.length * 3);
-        final ll = <(double, double)>[];
-        for (var i = 0; i < ring.length; i++) {
-          final la = ring[i].latitude * math.pi / 180, lo = ring[i].longitude * math.pi / 180;
-          v[i * 3] = math.cos(la) * math.cos(lo);
-          v[i * 3 + 1] = math.cos(la) * math.sin(lo);
-          v[i * 3 + 2] = math.sin(la);
-          ll.add((ring[i].longitude, ring[i].latitude));
+        final outerArea = _signedArea(polygon.first);
+        final parts = <List<(double, double)>>[];
+        for (var k = 0; k < polygon.length; k++) {
+          var ring = polygon[k];
+          if (ring.length < 3) continue;
+          // 구멍(남아공 속 레소토 등)은 바깥 고리와 반대로 돌려야 칠에서 빠진다.
+          if (k > 0 && _signedArea(ring) * outerArea > 0) ring = ring.reversed.toList();
+          final v = Float32List(ring.length * 3);
+          final ll = <(double, double)>[];
+          for (var i = 0; i < ring.length; i++) {
+            final la = ring[i].latitude * math.pi / 180, lo = ring[i].longitude * math.pi / 180;
+            v[i * 3] = math.cos(la) * math.cos(lo);
+            v[i * 3 + 1] = math.cos(la) * math.sin(lo);
+            v[i * 3 + 2] = math.sin(la);
+            ll.add((ring[i].longitude, ring[i].latitude));
+          }
+          rings.add(v);
+          parts.add(ll);
         }
-        rings.add(v);
-        flat.add(ll);
+        flat.add(parts);
       }
       if (rings.isNotEmpty) out.add(_Shape(c.isoA3, rings, flat));
     }
     return out;
+  }
+
+  static double _signedArea(List<LatLng> ring) {
+    var sum = 0.0;
+    for (var i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      sum += ring[j].longitude * ring[i].latitude - ring[i].longitude * ring[j].latitude;
+    }
+    return sum;
   }
 
   // 손을 뗀 뒤 조금 더 돈다.
@@ -111,6 +214,28 @@ class VisitedGlobeState extends State<VisitedGlobe> with SingleTickerProviderSta
     final dt = (now - _last).inMicroseconds / 1e6;
     _last = now;
     if (dt <= 0 || dt > .1) return;
+    if (_aim case final aim?) {
+      final k = 1 - math.pow(.02, dt).toDouble();
+      final east = (aim.$2 - _lon + 540) % 360 - 180;
+      setState(() {
+        _lat += (aim.$1 - _lat) * k;
+        _lon += east * k;
+        _zoom += (math.max(_zoom, 1.6) - _zoom) * k;
+      });
+      if ((aim.$1 - _lat).abs() + east.abs() < .3) {
+        _aim = null;
+        _ticker.stop();
+      }
+      return;
+    }
+    if (_idle && _vel == Offset.zero) {
+      // 천천히 돌므로 초당 서른 번이면 넉넉하다. 나라를 보는 동안은 멈춘다.
+      _wait += dt;
+      if (_wait < .03 || widget.selectedIso != null) return;
+      setState(() => _lon += _wait * (widget.look == DrawnLook.sunrise ? 2.2 : 5));
+      _wait = 0;
+      return;
+    }
     setState(() {
       _move(_vel * dt);
       _vel *= math.pow(.04, dt).toDouble();
@@ -118,7 +243,52 @@ class VisitedGlobeState extends State<VisitedGlobe> with SingleTickerProviderSta
     if (_vel.distance < 4) _ticker.stop();
   }
 
-  double get _radius => math.min(_size.width, _size.height) * .42 * _zoom;
+  (double, double)? _aim;
+
+  /// 그곳이 가운데 오도록 돌린다.
+  void turnTo(double lat, double lon) {
+    _touched = true;
+    _vel = Offset.zero;
+    lat = lat.clamp(-70.0, 70.0);
+    if (MediaQuery.disableAnimationsOf(context)) {
+      setState(() {
+        _lat = lat;
+        _lon = lon;
+      });
+      return;
+    }
+    _aim = (lat, lon);
+    if (!_ticker.isActive) {
+      _last = Duration.zero;
+      _ticker.start();
+    }
+  }
+
+  /// 위치 찾기 핀이 화면에 놓일 곳. 지구 뒤쪽이면 null.
+  Offset? get _markAt {
+    final m = widget.marked;
+    if (m == null) return null;
+    final (at, r) = globePlace(widget.look, _size, widget.overlayPadding, _zoom);
+    final (o, z) = Orb(Canvas(ui.PictureRecorder()), at, r, _lon, _lat, Offset.zero & _size).place(unitVector(m.$1, m.$2));
+    return z > .06 ? o : null;
+  }
+
+  @visibleForTesting
+  Offset? get debugMark => _markAt;
+
+  List<PinSpot> _spots() => _spotsOn(_size, widget.overlayPadding, _zoom);
+
+  List<PinSpot> _spotsOn(Size size, EdgeInsets padding, double zoom) {
+    if (widget.pins.isEmpty) return const [];
+    final (at, r) = globePlace(widget.look, size, padding, zoom);
+    final orb = Orb(Canvas(ui.PictureRecorder()), at, r, _lon, _lat, Offset.zero & size);
+    return gatherPins([
+      for (final p in widget.pins)
+        if (orb.place(p.ball) case (final o, final z) when z > .06) (p, o),
+    ], (p) => pinRadius(p, widget.dress), gather: widget.city?.gathers ?? false);
+  }
+
+  double get _radius => globePlace(widget.look, _size, widget.overlayPadding, _zoom).$2;
 
   void _move(Offset d) {
     final k = 180 / math.pi / _radius;
@@ -146,8 +316,7 @@ class VisitedGlobeState extends State<VisitedGlobe> with SingleTickerProviderSta
   }
 
   Offset _centre(Size size) {
-    final pad = widget.overlayPadding;
-    return Offset(size.width / 2, pad.top + (size.height - pad.top - pad.bottom) / 2);
+    return globePlace(widget.look, size, widget.overlayPadding, _zoom).$1;
   }
 
   static bool _inside(List<(double, double)> ring, double x, double y) {
@@ -164,12 +333,33 @@ class VisitedGlobeState extends State<VisitedGlobe> with SingleTickerProviderSta
     final ll = _unproject(p);
     if (ll == null) return null;
     for (final s in _shapes) {
-      for (final ring in s.lonLat) {
-        if (_inside(ring, ll.$1, ll.$2)) return s.iso;
+      for (final polygon in s.lonLat) {
+        if (_inside(polygon.first, ll.$1, ll.$2) &&
+            !polygon.skip(1).any((hole) => _inside(hole, ll.$1, ll.$2))) {
+          return s.iso;
+        }
       }
     }
     return null;
   }
+
+  CustomPainter _drawn(DrawnLook look, {required double zoom, required EdgeInsets padding, String? selected}) => DrawnGlobePainter(
+    look: look,
+    countries: widget.countries,
+    visited: widget.visited,
+    tints: widget.tints,
+    borders: widget.borders,
+    selected: selected,
+    cities: widget.cities,
+    images: _images,
+    fades: _fades,
+    earth: TripGlobe.earth,
+    lat: _lat,
+    lon: _lon,
+    start: widget.centre?.$2 ?? 100,
+    zoom: zoom,
+    padding: padding,
+  );
 
   _GlobePainter _painter({required bool stars}) => _GlobePainter(
     shapes: _shapes,
@@ -191,7 +381,10 @@ class VisitedGlobeState extends State<VisitedGlobe> with SingleTickerProviderSta
     final recorder = ui.PictureRecorder();
     final canvas = Canvas(recorder);
     canvas.drawRect(Rect.fromLTWH(0, 0, w, globe + band), Paint()..color = _GlobePainter.space);
-    final p = _GlobePainter(
+    if (widget.look == DrawnLook.ring) {
+      await FlagPictures.instance.ready([for (final c in widget.countries) if (widget.visited.contains(c.isoA3)) c.isoA2]);
+    }
+    final p = widget.look != null ? _drawn(widget.look!, zoom: widget.look == DrawnLook.sunrise ? 1 : 1.05, padding: EdgeInsets.zero) : _GlobePainter(
       shapes: _shapes,
       visited: widget.visited,
       tints: widget.tints,
@@ -203,7 +396,27 @@ class VisitedGlobeState extends State<VisitedGlobe> with SingleTickerProviderSta
       padding: EdgeInsets.zero,
       stars: true,
     );
-    p.paint(canvas, const Size(w, globe));
+    // 스티커·불빛·선이 화면에서 보던 크기 비율로 나오도록 작은 화면에 그려 키운다.
+    const k = 4.0, small = Size(w / k, globe / k);
+    if (widget.look == null) {
+      p.paint(canvas, const Size(w, globe));
+    } else {
+      canvas
+        ..save()
+        ..clipRect(const Rect.fromLTWH(0, 0, w, globe))
+        ..scale(k);
+      p.paint(canvas, small);
+      canvas.restore();
+    }
+    if (widget.city case final city? when widget.pins.isNotEmpty) {
+      canvas
+        ..save()
+        ..clipRect(const Rect.fromLTWH(0, 0, w, globe))
+        ..scale(k);
+      paintPins(canvas, Offset.zero & small, _spotsOn(small, EdgeInsets.zero, widget.look == DrawnLook.sunrise ? 1 : 1.05),
+          look: city, dress: widget.dress, names: false, images: _images);
+      canvas.restore();
+    }
     await card.paint(canvas, Rect.fromLTWH(0, globe, w, band));
     final picture = recorder.endRecording();
     final out = await picture.toImage(w.round(), (globe + band).round());
@@ -220,6 +433,9 @@ class VisitedGlobeState extends State<VisitedGlobe> with SingleTickerProviderSta
       return GestureDetector(
         behavior: HitTestBehavior.opaque,
         onScaleStart: (_) {
+          _touched = true;
+          _aim = null;
+          _vel = Offset.zero;
           _ticker.stop();
           _zoomStart = _zoom;
         },
@@ -237,14 +453,55 @@ class VisitedGlobeState extends State<VisitedGlobe> with SingleTickerProviderSta
               ..start();
           }
         },
-        onTapUp: (d) => widget.onTapCountry?.call(_hit(d.localPosition)),
+        onTapUp: (d) {
+          widget.onTapPin?.call(nearestPin(_spots(), d.localPosition));
+          widget.onTapCountry?.call(_hit(d.localPosition));
+        },
         onDoubleTap: () => setState(() => _zoom = _zoom > 1.6 ? 1 : 2.2),
         child: RepaintBoundary(
-          child: CustomPaint(size: _size, painter: _painter(stars: true)),
+          child: CustomPaint(size: _size, foregroundPainter: widget.city == null ? null : _GlobePins(_spots(), widget.city!, widget.dress, _images, _markAt), painter: widget.look == null
+              ? _painter(stars: true)
+              : _drawn(widget.look!, zoom: _zoom, padding: widget.overlayPadding, selected: widget.selectedIso)),
         ),
       );
     });
   }
+}
+
+class _GlobePins extends CustomPainter {
+  _GlobePins(this.spots, this.look, this.dress, this.images, this.mark) : super(repaint: FlagPictures.instance);
+
+  final List<PinSpot> spots;
+  final CityLook look;
+  final PinDress dress;
+  final OrbImages images;
+
+  /// 위치 찾기 핀의 끝이 닿는 곳.
+  final Offset? mark;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    paintPins(canvas, Offset.zero & size, spots, look: look, dress: dress, names: false, images: images);
+    if (mark case final at?) {
+      const icon = Icons.location_on;
+      final pin = TextPainter(
+        text: TextSpan(
+          text: String.fromCharCode(icon.codePoint),
+          style: TextStyle(
+            fontFamily: icon.fontFamily, fontSize: 44, height: 1, color: const Color(0xFFE53935),
+            shadows: const [Shadow(color: Colors.white, blurRadius: 3), Shadow(color: Color(0xAA000000), blurRadius: 6, offset: Offset(0, 2))],
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      // 그림 아래쪽 1/12은 빈칸이라 그만큼 내려야 끝이 닿는다.
+      pin.paint(canvas, at - Offset(pin.width / 2, pin.height * 11 / 12));
+      pin.dispose();
+    }
+  }
+
+  @override
+  bool shouldRepaint(_GlobePins old) => true;
 }
 
 class _GlobePainter extends CustomPainter {

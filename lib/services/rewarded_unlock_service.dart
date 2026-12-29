@@ -23,21 +23,51 @@ class RewardedUnlockService extends ChangeNotifier {
       'ca-app-pub-3945470636956441/3552803597';
   static const String _iosAdUnitId = 'ca-app-pub-3945470636956441/7035398704';
 
-  static String get _adUnitId =>
-      Platform.isIOS ? _iosAdUnitId : _androidAdUnitId;
+  // Google's test rewarded ads, so debug/profile builds never request live ads.
+  static const String _androidTestAdUnitId =
+      'ca-app-pub-3940256099942544/5224354917';
+  static const String _iosTestAdUnitId =
+      'ca-app-pub-3940256099942544/1712485313';
+
+  static String get _adUnitId {
+    if (!kReleaseMode) {
+      return Platform.isIOS ? _iosTestAdUnitId : _androidTestAdUnitId;
+    }
+    return Platform.isIOS ? _iosAdUnitId : _androidAdUnitId;
+  }
 
   /// False when this platform has no rewarded unit configured.
   static bool get isSupported => _adUnitId.isNotEmpty;
 
   final Set<String> _unlocked = {};
   RewardedAd? _ad;
+  DateTime? _adLoadedAt;
   bool _loading = false;
+  bool _waitingForConsent = false;
   int _retryAttempt = 0;
   Timer? _retryTimer;
   static const List<int> _retryDelaysSec = [10, 30, 60];
 
   bool get isReady => _ad != null;
   bool get isLoading => _loading;
+
+  /// True only while an ad request is actively in flight (not during idle
+  /// retry backoff timers), so callers can immediately offer a retry or
+  /// fallback when offline or on no-fill.
+  bool get isWaiting => _loading;
+
+  // Same limit as the interstitials: an older ad may fail to show.
+  static const Duration _maxAdAge = Duration(minutes: 50);
+
+  void _discardStaleAd() {
+    if (_ad == null ||
+        _adLoadedAt == null ||
+        DateTime.now().difference(_adLoadedAt!) <= _maxAdAge) {
+      return;
+    }
+    _ad!.dispose();
+    _ad = null;
+  }
 
   bool isUnlocked(String statKey) =>
       SubscriptionService.instance.isPremium || _unlocked.contains(statKey);
@@ -46,9 +76,20 @@ class RewardedUnlockService extends ChangeNotifier {
   void preload() {
     if (!isSupported) return;
     if (SubscriptionService.instance.isPremium) return;
+    _discardStaleAd();
     if (_ad != null || _loading) return;
     // Consent (UMP) and MobileAds.initialize must finish before any request.
-    if (!AdService.instance.adsInitialized) return;
+    if (!AdService.instance.adsInitialized) {
+      if (_waitingForConsent) return;
+      _waitingForConsent = true;
+      notifyListeners();
+      AdService.instance.consentFlowDone.then((_) {
+        _waitingForConsent = false;
+        if (AdService.instance.adsInitialized) preload();
+        notifyListeners();
+      });
+      return;
+    }
 
     _loading = true;
     _retryTimer?.cancel();
@@ -60,6 +101,7 @@ class RewardedUnlockService extends ChangeNotifier {
       rewardedAdLoadCallback: RewardedAdLoadCallback(
         onAdLoaded: (ad) {
           _ad = ad;
+          _adLoadedAt = DateTime.now();
           _loading = false;
           _retryAttempt = 0;
           notifyListeners();
@@ -82,8 +124,10 @@ class RewardedUnlockService extends ChangeNotifier {
 
   /// Shows the rewarded ad and unlocks [statKey] if the user earns the reward.
   Future<RewardedUnlockResult> watchToUnlock(String statKey) async {
+    _discardStaleAd();
     final ad = _ad;
     if (ad == null) {
+      _retryAttempt = 0;
       preload();
       return RewardedUnlockResult.unavailable;
     }
@@ -104,11 +148,31 @@ class RewardedUnlockService extends ChangeNotifier {
 
     // Keep the timed interstitial from firing on top of the rewarded video.
     AdService.instance.setUiOverlayActive();
+    var overlayActive = true;
+    Timer? limit;
+    void clearOverlay() {
+      limit?.cancel();
+      if (!overlayActive) return;
+      overlayActive = false;
+      AdService.instance.clearUiOverlayActive();
+    }
+
+    // The SDK may never report the end: stop waiting like the game ads do.
+    limit = Timer(const Duration(minutes: 3), () {
+      clearOverlay();
+      if (!completer.isCompleted) {
+        completer.complete(
+          earned
+              ? RewardedUnlockResult.unlocked
+              : RewardedUnlockResult.dismissed,
+        );
+      }
+    });
 
     ad.fullScreenContentCallback = FullScreenContentCallback(
       onAdDismissedFullScreenContent: (ad) {
         ad.dispose();
-        AdService.instance.clearUiOverlayActive();
+        clearOverlay();
         preload();
         if (!completer.isCompleted) {
           completer.complete(
@@ -121,7 +185,7 @@ class RewardedUnlockService extends ChangeNotifier {
       onAdFailedToShowFullScreenContent: (ad, error) {
         debugPrint('[RewardedUnlock] failed to show: $error');
         ad.dispose();
-        AdService.instance.clearUiOverlayActive();
+        clearOverlay();
         preload();
         if (!completer.isCompleted) {
           completer.complete(RewardedUnlockResult.unavailable);
@@ -139,7 +203,7 @@ class RewardedUnlockService extends ChangeNotifier {
       );
     } catch (_) {
       ad.dispose();
-      AdService.instance.clearUiOverlayActive();
+      clearOverlay();
       preload();
       if (!completer.isCompleted)
         completer.complete(

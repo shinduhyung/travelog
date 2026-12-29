@@ -25,6 +25,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
+import 'package:country_flags/country_flags.dart' as flags;
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/material.dart';
 import 'package:jidoapp/ads/banner_ads.dart' show BannerAds;
 import 'package:jidoapp/l10n/app_localizations.dart';
@@ -33,9 +35,11 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:jidoapp/services/game_ad_service.dart';
+import 'package:jidoapp/services/game_scores_sync_service.dart';
 import 'package:jidoapp/services/game_insane_trial_service.dart';
 import 'package:jidoapp/services/subscription_service.dart';
 import 'package:jidoapp/widgets/subscription_sheet.dart';
+import 'question_history.dart';
 
 // ============================================================================
 // DATA
@@ -87,7 +91,8 @@ class _FlagCountry {
   /// icon when a perfectly good emoji flag was available all along.
   String get emojiFallback => _emojiOverride ?? _countryFlagEmoji(code);
 
-  bool get hasImage => assetPath != null || imageUrl != null;
+  bool get isPackageFlag => code.length == 2 && assetPath == null && imageUrl == null;
+  bool get hasImage => isPackageFlag || assetPath != null || imageUrl != null;
 
   /// True once a bundled local copy exists — [_FlagGuessGameScreen] uses
   /// this to skip the network image entirely rather than falling back to it.
@@ -116,7 +121,7 @@ String _commons(String fileTitle, {int width = 480}) {
   return 'https://commons.wikimedia.org/wiki/Special:FilePath/$encoded?width=$width';
 }
 
-// ── Easy: 50 instantly-recognizable flags ──────────────────────────────────
+// ── Easy: recognizable flags ──────────────────────────────────
 final List<_FlagCountry> _kEasyCountries = [
   _FlagCountry('Japan', 'JP',
       assetPath: 'assets/images/flags/JP.png', imageUrl: _commons('Flag of Japan.svg')),
@@ -218,6 +223,9 @@ final List<_FlagCountry> _kEasyCountries = [
       assetPath: 'assets/images/flags/CL.png', imageUrl: _commons('Flag of Chile.svg')),
   _FlagCountry('Peru', 'PE',
       assetPath: 'assets/images/flags/PE.png', imageUrl: _commons('Flag of Peru.svg')),
+  ..._additionalWorldCountries.where((c) => const {
+    'IE', 'IS', 'NP', 'JM', 'CU', 'HR', 'CZ', 'HU', 'RO', 'TW', 'MN', 'LK', 'KH', 'BT', 'QA', 'GH', 'UY', 'EC', 'PA', 'TN'
+  }.contains(c.code)),
 ];
 
 // ── World pool: Medium / Hard draw from here ────────────────────────────────
@@ -474,6 +482,30 @@ final List<_FlagCountry> _additionalWorldCountries = [
       assetPath: 'assets/images/flags/FJ.png', imageUrl: _commons('Flag of Fiji.svg')),
   _FlagCountry('Papua New Guinea', 'PG',
       assetPath: 'assets/images/flags/PG.png', imageUrl: _commons('Flag of Papua New Guinea.svg')),
+  // Included in the offline country_flags package.
+  _FlagCountry('Andorra', 'AD'),
+  _FlagCountry('Antigua and Barbuda', 'AG'),
+  _FlagCountry('Burundi', 'BI'),
+  _FlagCountry('Dominica', 'DM'),
+  _FlagCountry('Micronesia', 'FM'),
+  _FlagCountry('Grenada', 'GD'),
+  _FlagCountry('Kiribati', 'KI'),
+  _FlagCountry('Saint Kitts and Nevis', 'KN'),
+  _FlagCountry('Saint Lucia', 'LC'),
+  _FlagCountry('Liechtenstein', 'LI'),
+  _FlagCountry('Marshall Islands', 'MH'),
+  _FlagCountry('Mauritania', 'MR'),
+  _FlagCountry('Nauru', 'NR'),
+  _FlagCountry('Palestine', 'PS'),
+  _FlagCountry('Palau', 'PW'),
+  _FlagCountry('Solomon Islands', 'SB'),
+  _FlagCountry('San Marino', 'SM'),
+  _FlagCountry('Tonga', 'TO'),
+  _FlagCountry('Tuvalu', 'TV'),
+  _FlagCountry('Vatican City', 'VA'),
+  _FlagCountry('Saint Vincent and the Grenadines', 'VC'),
+  _FlagCountry('Vanuatu', 'VU'),
+  _FlagCountry('Samoa', 'WS'),
 ];
 
 /// Full country pool for Medium / Hard, de-duplicated by code.
@@ -518,18 +550,31 @@ const Map<String, List<String>> _kSimilarFlagGroups = {
   'MY': ['US'],
   'US': ['MY', 'LR'],
   'LR': ['US'],
-  'YE': ['EG', 'SY', 'IQ'],
-  'EG': ['YE', 'SY', 'IQ'],
-  'SY': ['YE', 'EG', 'IQ'],
-  'IQ': ['YE', 'EG', 'SY'],
+  'YE': ['EG', 'IQ'],
+  'EG': ['YE', 'IQ'],
+  'IQ': ['YE', 'EG'],
   'NO': ['IS'],
   'IS': ['NO'],
   'HU': ['BG'],
   'BG': ['HU'],
 };
 
+/// Pairs that share one and the same flag. Only one of them may be in a
+/// question, or two of the choices would be right.
+const Map<String, String> _kIdenticalFlags = {
+  'HIST-SVIETNAM': 'HIST-VIETNAM-STATE',
+  'HIST-TEXAS': 'REG-TEXAS-STATE',
+  'HIST-HAWAII': 'REG-HAWAII-STATE',
+  'HIST-SAXONY-KGD': 'REG-SAXONY',
+};
+
+bool _sameFlag(_FlagCountry a, _FlagCountry b) =>
+    a.code == b.code ||
+    _kIdenticalFlags[a.code] == b.code ||
+    _kIdenticalFlags[b.code] == a.code;
+
 /// Countries that appear as a key in [_kSimilarFlagGroups] — the pool Hard
-/// samples from first when building the round order.
+/// interleaves with the rest of the world pool.
 final List<_FlagCountry> _kTrapCountries = _kSimilarFlagGroups.keys
     .map((code) => _kWorldCountries.firstWhere((c) => c.code == code))
     .toList();
@@ -611,7 +656,7 @@ final List<_FlagCountry> _kHistoricalFlags = [
   _FlagCountry('Empire of Ethiopia', 'HIST-ETHIOPIA-EMPIRE',
       assetPath: 'assets/images/flags_insane/HIST-ETHIOPIA-EMPIRE.png', imageUrl: _commons('Flag of Ethiopia (1897-1936).svg'), era: '1270–1974'),
   _FlagCountry('Union of South Africa', 'HIST-SOUTHAFRICA-UNION',
-      assetPath: 'assets/images/flags_insane/HIST-SOUTHAFRICA-UNION.png', imageUrl: _commons('Flag of South Africa (1928-1994).svg'), era: '1928–1994'),
+      assetPath: 'assets/images/flags_insane/HIST-SOUTHAFRICA-UNION.png', imageUrl: _commons('Flag of South Africa (1928-1994).svg'), era: '1910–1961'),
   _FlagCountry('Kingdom of Laos', 'HIST-LAOS-KGD',
       assetPath: 'assets/images/flags_insane/HIST-LAOS-KGD.png', imageUrl: _commons('Flag of Laos (1952-1975).svg'), era: '1953–1975'),
   _FlagCountry('Kingdom of Iraq', 'HIST-IRAQ-KGD',
@@ -837,8 +882,6 @@ final List<_FlagCountry> _kRegionalImageFlags = [
       assetPath: 'assets/images/flags_insane/REG-HAWAII-STATE.png', imageUrl: _commons('Flag of Hawaii.svg')),
   _FlagCountry('Alaska', 'REG-ALASKA-STATE',
       assetPath: 'assets/images/flags_insane/REG-ALASKA-STATE.png', imageUrl: _commons('Flag of Alaska.svg')),
-  _FlagCountry('Tibet Autonomous Region', 'REG-TIBET-CURRENT',
-      assetPath: 'assets/images/flags_insane/REG-TIBET-CURRENT.png', imageUrl: _commons('Flag of the Tibet Autonomous Region (PRC).svg')),
   _FlagCountry('Chechnya', 'REG-CHECHNYA',
       assetPath: 'assets/images/flags_insane/REG-CHECHNYA.png', imageUrl: _commons('Flag of the Chechen Republic.svg')),
   _FlagCountry('Tatarstan', 'REG-TATARSTAN',
@@ -847,6 +890,231 @@ final List<_FlagCountry> _kRegionalImageFlags = [
       assetPath: 'assets/images/flags_insane/REG-BASHKORTOSTAN.png', imageUrl: _commons('Flag of Bashkortostan.svg')),
   _FlagCountry('Yakutia (Sakha)', 'REG-SAKHA',
       assetPath: 'assets/images/flags_insane/REG-SAKHA.png', imageUrl: _commons('Flag of Sakha.svg')),
+  // StateDex entries marked as flags, excluding emblems and shared designs.
+  _FlagCountry('Salta', 'REG-AR-A', assetPath: 'assets/statedex/flags/AR-A.webp'),
+  _FlagCountry('Buenos Aires Province', 'REG-AR-B', assetPath: 'assets/statedex/flags/AR-B.webp'),
+  _FlagCountry('Buenos Aires City', 'REG-AR-C', assetPath: 'assets/statedex/flags/AR-C.webp'),
+  _FlagCountry('San Luis', 'REG-AR-D', assetPath: 'assets/statedex/flags/AR-D.webp'),
+  _FlagCountry('Entre Ríos', 'REG-AR-E', assetPath: 'assets/statedex/flags/AR-E.webp'),
+  _FlagCountry('La Rioja', 'REG-AR-F', assetPath: 'assets/statedex/flags/AR-F.webp'),
+  _FlagCountry('Santiago del Estero', 'REG-AR-G', assetPath: 'assets/statedex/flags/AR-G.webp'),
+  _FlagCountry('Chaco', 'REG-AR-H', assetPath: 'assets/statedex/flags/AR-H.webp'),
+  _FlagCountry('San Juan', 'REG-AR-J', assetPath: 'assets/statedex/flags/AR-J.webp'),
+  _FlagCountry('Catamarca', 'REG-AR-K', assetPath: 'assets/statedex/flags/AR-K.webp'),
+  _FlagCountry('La Pampa', 'REG-AR-L', assetPath: 'assets/statedex/flags/AR-L.webp'),
+  _FlagCountry('Mendoza', 'REG-AR-M', assetPath: 'assets/statedex/flags/AR-M.webp'),
+  _FlagCountry('Misiones', 'REG-AR-N', assetPath: 'assets/statedex/flags/AR-N.webp'),
+  _FlagCountry('Formosa', 'REG-AR-P', assetPath: 'assets/statedex/flags/AR-P.webp'),
+  _FlagCountry('Neuquén', 'REG-AR-Q', assetPath: 'assets/statedex/flags/AR-Q.webp'),
+  _FlagCountry('Río Negro', 'REG-AR-R', assetPath: 'assets/statedex/flags/AR-R.webp'),
+  _FlagCountry('Santa Fe', 'REG-AR-S', assetPath: 'assets/statedex/flags/AR-S.webp'),
+  _FlagCountry('Tucumán', 'REG-AR-T', assetPath: 'assets/statedex/flags/AR-T.webp'),
+  _FlagCountry('Chubut', 'REG-AR-U', assetPath: 'assets/statedex/flags/AR-U.webp'),
+  _FlagCountry('Tierra del Fuego', 'REG-AR-V', assetPath: 'assets/statedex/flags/AR-V.webp'),
+  _FlagCountry('Corrientes', 'REG-AR-W', assetPath: 'assets/statedex/flags/AR-W.webp'),
+  _FlagCountry('Córdoba', 'REG-AR-X', assetPath: 'assets/statedex/flags/AR-X.webp'),
+  _FlagCountry('Jujuy', 'REG-AR-Y', assetPath: 'assets/statedex/flags/AR-Y.webp'),
+  _FlagCountry('Santa Cruz', 'REG-AR-Z', assetPath: 'assets/statedex/flags/AR-Z.webp'),
+  _FlagCountry('Australian Capital Territory', 'REG-AU-ACT', assetPath: 'assets/statedex/flags/AU-ACT.webp'),
+  _FlagCountry('New South Wales', 'REG-AU-NSW', assetPath: 'assets/statedex/flags/AU-NSW.webp'),
+  _FlagCountry('Northern Territory', 'REG-AU-NT', assetPath: 'assets/statedex/flags/AU-NT.webp'),
+  _FlagCountry('Queensland', 'REG-AU-QLD', assetPath: 'assets/statedex/flags/AU-QLD.webp'),
+  _FlagCountry('South Australia', 'REG-AU-SA', assetPath: 'assets/statedex/flags/AU-SA.webp'),
+  _FlagCountry('Tasmania', 'REG-AU-TAS', assetPath: 'assets/statedex/flags/AU-TAS.webp'),
+  _FlagCountry('Victoria', 'REG-AU-VIC', assetPath: 'assets/statedex/flags/AU-VIC.webp'),
+  _FlagCountry('Western Australia', 'REG-AU-WA', assetPath: 'assets/statedex/flags/AU-WA.webp'),
+  _FlagCountry('Acre', 'REG-BR-AC', assetPath: 'assets/statedex/flags/BR-AC.webp'),
+  _FlagCountry('Alagoas', 'REG-BR-AL', assetPath: 'assets/statedex/flags/BR-AL.webp'),
+  _FlagCountry('Amazonas', 'REG-BR-AM', assetPath: 'assets/statedex/flags/BR-AM.webp'),
+  _FlagCountry('Amapá', 'REG-BR-AP', assetPath: 'assets/statedex/flags/BR-AP.webp'),
+  _FlagCountry('Bahia', 'REG-BR-BA', assetPath: 'assets/statedex/flags/BR-BA.webp'),
+  _FlagCountry('Ceará', 'REG-BR-CE', assetPath: 'assets/statedex/flags/BR-CE.webp'),
+  _FlagCountry('Distrito Federal', 'REG-BR-DF', assetPath: 'assets/statedex/flags/BR-DF.webp'),
+  _FlagCountry('Espírito Santo', 'REG-BR-ES', assetPath: 'assets/statedex/flags/BR-ES.webp'),
+  _FlagCountry('Goiás', 'REG-BR-GO', assetPath: 'assets/statedex/flags/BR-GO.webp'),
+  _FlagCountry('Maranhão', 'REG-BR-MA', assetPath: 'assets/statedex/flags/BR-MA.webp'),
+  _FlagCountry('Minas Gerais', 'REG-BR-MG', assetPath: 'assets/statedex/flags/BR-MG.webp'),
+  _FlagCountry('Mato Grosso do Sul', 'REG-BR-MS', assetPath: 'assets/statedex/flags/BR-MS.webp'),
+  _FlagCountry('Mato Grosso', 'REG-BR-MT', assetPath: 'assets/statedex/flags/BR-MT.webp'),
+  _FlagCountry('Pará', 'REG-BR-PA', assetPath: 'assets/statedex/flags/BR-PA.webp'),
+  _FlagCountry('Paraíba', 'REG-BR-PB', assetPath: 'assets/statedex/flags/BR-PB.webp'),
+  _FlagCountry('Pernambuco', 'REG-BR-PE', assetPath: 'assets/statedex/flags/BR-PE.webp'),
+  _FlagCountry('Piauí', 'REG-BR-PI', assetPath: 'assets/statedex/flags/BR-PI.webp'),
+  _FlagCountry('Paraná', 'REG-BR-PR', assetPath: 'assets/statedex/flags/BR-PR.webp'),
+  _FlagCountry('Rio de Janeiro', 'REG-BR-RJ', assetPath: 'assets/statedex/flags/BR-RJ.webp'),
+  _FlagCountry('Rio Grande do Norte', 'REG-BR-RN', assetPath: 'assets/statedex/flags/BR-RN.webp'),
+  _FlagCountry('Rondônia', 'REG-BR-RO', assetPath: 'assets/statedex/flags/BR-RO.webp'),
+  _FlagCountry('Roraima', 'REG-BR-RR', assetPath: 'assets/statedex/flags/BR-RR.webp'),
+  _FlagCountry('Rio Grande do Sul', 'REG-BR-RS', assetPath: 'assets/statedex/flags/BR-RS.webp'),
+  _FlagCountry('Santa Catarina', 'REG-BR-SC', assetPath: 'assets/statedex/flags/BR-SC.webp'),
+  _FlagCountry('Sergipe', 'REG-BR-SE', assetPath: 'assets/statedex/flags/BR-SE.webp'),
+  _FlagCountry('São Paulo', 'REG-BR-SP', assetPath: 'assets/statedex/flags/BR-SP.webp'),
+  _FlagCountry('Tocantins', 'REG-BR-TO', assetPath: 'assets/statedex/flags/BR-TO.webp'),
+  _FlagCountry('Aargau', 'REG-CH-AG', assetPath: 'assets/statedex/flags/CH-AG.webp'),
+  _FlagCountry('Appenzell Innerrhoden', 'REG-CH-AI', assetPath: 'assets/statedex/flags/CH-AI.webp'),
+  _FlagCountry('Appenzell Ausserrhoden', 'REG-CH-AR', assetPath: 'assets/statedex/flags/CH-AR.webp'),
+  _FlagCountry('Bern', 'REG-CH-BE', assetPath: 'assets/statedex/flags/CH-BE.webp'),
+  _FlagCountry('Basel-Landschaft', 'REG-CH-BL', assetPath: 'assets/statedex/flags/CH-BL.webp'),
+  _FlagCountry('Basel-Stadt', 'REG-CH-BS', assetPath: 'assets/statedex/flags/CH-BS.webp'),
+  _FlagCountry('Fribourg', 'REG-CH-FR', assetPath: 'assets/statedex/flags/CH-FR.webp'),
+  _FlagCountry('Genève', 'REG-CH-GE', assetPath: 'assets/statedex/flags/CH-GE.webp'),
+  _FlagCountry('Glarus', 'REG-CH-GL', assetPath: 'assets/statedex/flags/CH-GL.webp'),
+  _FlagCountry('Graubünden', 'REG-CH-GR', assetPath: 'assets/statedex/flags/CH-GR.webp'),
+  _FlagCountry('Jura', 'REG-CH-JU', assetPath: 'assets/statedex/flags/CH-JU.webp'),
+  _FlagCountry('Neuchâtel', 'REG-CH-NE', assetPath: 'assets/statedex/flags/CH-NE.webp'),
+  _FlagCountry('Nidwalden', 'REG-CH-NW', assetPath: 'assets/statedex/flags/CH-NW.webp'),
+  _FlagCountry('Obwalden', 'REG-CH-OW', assetPath: 'assets/statedex/flags/CH-OW.webp'),
+  _FlagCountry('Sankt Gallen', 'REG-CH-SG', assetPath: 'assets/statedex/flags/CH-SG.webp'),
+  _FlagCountry('Schaffhausen', 'REG-CH-SH', assetPath: 'assets/statedex/flags/CH-SH.webp'),
+  _FlagCountry('Solothurn', 'REG-CH-SO', assetPath: 'assets/statedex/flags/CH-SO.webp'),
+  _FlagCountry('Schwyz', 'REG-CH-SZ', assetPath: 'assets/statedex/flags/CH-SZ.webp'),
+  _FlagCountry('Thurgau', 'REG-CH-TG', assetPath: 'assets/statedex/flags/CH-TG.webp'),
+  _FlagCountry('Ticino', 'REG-CH-TI', assetPath: 'assets/statedex/flags/CH-TI.webp'),
+  _FlagCountry('Uri', 'REG-CH-UR', assetPath: 'assets/statedex/flags/CH-UR.webp'),
+  _FlagCountry('Vaud', 'REG-CH-VD', assetPath: 'assets/statedex/flags/CH-VD.webp'),
+  _FlagCountry('Valais', 'REG-CH-VS', assetPath: 'assets/statedex/flags/CH-VS.webp'),
+  _FlagCountry('Zug', 'REG-CH-ZG', assetPath: 'assets/statedex/flags/CH-ZG.webp'),
+  _FlagCountry('Zürich', 'REG-CH-ZH', assetPath: 'assets/statedex/flags/CH-ZH.webp'),
+  _FlagCountry('Brandenburg', 'REG-DE-BB', assetPath: 'assets/statedex/flags/DE-BB.webp'),
+  _FlagCountry('Berlin', 'REG-DE-BE', assetPath: 'assets/statedex/flags/DE-BE.webp'),
+  _FlagCountry('Bremen', 'REG-DE-HB', assetPath: 'assets/statedex/flags/DE-HB.webp'),
+  _FlagCountry('Hamburg', 'REG-DE-HH', assetPath: 'assets/statedex/flags/DE-HH.webp'),
+  _FlagCountry('Mecklenburg-Vorpommern', 'REG-DE-MV', assetPath: 'assets/statedex/flags/DE-MV.webp'),
+  _FlagCountry('Niedersachsen', 'REG-DE-NI', assetPath: 'assets/statedex/flags/DE-NI.webp'),
+  _FlagCountry('Nordrhein-Westfalen', 'REG-DE-NW', assetPath: 'assets/statedex/flags/DE-NW.webp'),
+  _FlagCountry('Rheinland-Pfalz', 'REG-DE-RP', assetPath: 'assets/statedex/flags/DE-RP.webp'),
+  _FlagCountry('Schleswig-Holstein', 'REG-DE-SH', assetPath: 'assets/statedex/flags/DE-SH.webp'),
+  _FlagCountry('Saarland', 'REG-DE-SL', assetPath: 'assets/statedex/flags/DE-SL.webp'),
+  _FlagCountry('Sachsen-Anhalt', 'REG-DE-ST', assetPath: 'assets/statedex/flags/DE-ST.webp'),
+  _FlagCountry('Thüringen', 'REG-DE-TH', assetPath: 'assets/statedex/flags/DE-TH.webp'),
+  _FlagCountry('Hokkaidō', 'REG-JP-01', assetPath: 'assets/statedex/flags/JP-01.webp'),
+  _FlagCountry('Aomori', 'REG-JP-02', assetPath: 'assets/statedex/flags/JP-02.webp'),
+  _FlagCountry('Iwate', 'REG-JP-03', assetPath: 'assets/statedex/flags/JP-03.webp'),
+  _FlagCountry('Miyagi', 'REG-JP-04', assetPath: 'assets/statedex/flags/JP-04.webp'),
+  _FlagCountry('Akita', 'REG-JP-05', assetPath: 'assets/statedex/flags/JP-05.webp'),
+  _FlagCountry('Yamagata', 'REG-JP-06', assetPath: 'assets/statedex/flags/JP-06.webp'),
+  _FlagCountry('Fukushima', 'REG-JP-07', assetPath: 'assets/statedex/flags/JP-07.webp'),
+  _FlagCountry('Ibaraki', 'REG-JP-08', assetPath: 'assets/statedex/flags/JP-08.webp'),
+  _FlagCountry('Tochigi', 'REG-JP-09', assetPath: 'assets/statedex/flags/JP-09.webp'),
+  _FlagCountry('Gunma', 'REG-JP-10', assetPath: 'assets/statedex/flags/JP-10.webp'),
+  _FlagCountry('Saitama', 'REG-JP-11', assetPath: 'assets/statedex/flags/JP-11.webp'),
+  _FlagCountry('Chiba', 'REG-JP-12', assetPath: 'assets/statedex/flags/JP-12.webp'),
+  _FlagCountry('Tokyo', 'REG-JP-13', assetPath: 'assets/statedex/flags/JP-13.webp'),
+  _FlagCountry('Kanagawa', 'REG-JP-14', assetPath: 'assets/statedex/flags/JP-14.webp'),
+  _FlagCountry('Niigata', 'REG-JP-15', assetPath: 'assets/statedex/flags/JP-15.webp'),
+  _FlagCountry('Toyama', 'REG-JP-16', assetPath: 'assets/statedex/flags/JP-16.webp'),
+  _FlagCountry('Ishikawa', 'REG-JP-17', assetPath: 'assets/statedex/flags/JP-17.webp'),
+  _FlagCountry('Fukui', 'REG-JP-18', assetPath: 'assets/statedex/flags/JP-18.webp'),
+  _FlagCountry('Yamanashi', 'REG-JP-19', assetPath: 'assets/statedex/flags/JP-19.webp'),
+  _FlagCountry('Nagano', 'REG-JP-20', assetPath: 'assets/statedex/flags/JP-20.webp'),
+  _FlagCountry('Gifu', 'REG-JP-21', assetPath: 'assets/statedex/flags/JP-21.webp'),
+  _FlagCountry('Shizuoka', 'REG-JP-22', assetPath: 'assets/statedex/flags/JP-22.webp'),
+  _FlagCountry('Aichi', 'REG-JP-23', assetPath: 'assets/statedex/flags/JP-23.webp'),
+  _FlagCountry('Mie', 'REG-JP-24', assetPath: 'assets/statedex/flags/JP-24.webp'),
+  _FlagCountry('Shiga', 'REG-JP-25', assetPath: 'assets/statedex/flags/JP-25.webp'),
+  _FlagCountry('Kyōto', 'REG-JP-26', assetPath: 'assets/statedex/flags/JP-26.webp'),
+  _FlagCountry('Ōsaka', 'REG-JP-27', assetPath: 'assets/statedex/flags/JP-27.webp'),
+  _FlagCountry('Hyōgo', 'REG-JP-28', assetPath: 'assets/statedex/flags/JP-28.webp'),
+  _FlagCountry('Nara', 'REG-JP-29', assetPath: 'assets/statedex/flags/JP-29.webp'),
+  _FlagCountry('Wakayama', 'REG-JP-30', assetPath: 'assets/statedex/flags/JP-30.webp'),
+  _FlagCountry('Tottori', 'REG-JP-31', assetPath: 'assets/statedex/flags/JP-31.webp'),
+  _FlagCountry('Shimane', 'REG-JP-32', assetPath: 'assets/statedex/flags/JP-32.webp'),
+  _FlagCountry('Okayama', 'REG-JP-33', assetPath: 'assets/statedex/flags/JP-33.webp'),
+  _FlagCountry('Hiroshima', 'REG-JP-34', assetPath: 'assets/statedex/flags/JP-34.webp'),
+  _FlagCountry('Yamaguchi', 'REG-JP-35', assetPath: 'assets/statedex/flags/JP-35.webp'),
+  _FlagCountry('Tokushima', 'REG-JP-36', assetPath: 'assets/statedex/flags/JP-36.webp'),
+  _FlagCountry('Kagawa', 'REG-JP-37', assetPath: 'assets/statedex/flags/JP-37.webp'),
+  _FlagCountry('Ehime', 'REG-JP-38', assetPath: 'assets/statedex/flags/JP-38.webp'),
+  _FlagCountry('Kōchi', 'REG-JP-39', assetPath: 'assets/statedex/flags/JP-39.webp'),
+  _FlagCountry('Fukuoka', 'REG-JP-40', assetPath: 'assets/statedex/flags/JP-40.webp'),
+  _FlagCountry('Saga', 'REG-JP-41', assetPath: 'assets/statedex/flags/JP-41.webp'),
+  _FlagCountry('Nagasaki', 'REG-JP-42', assetPath: 'assets/statedex/flags/JP-42.webp'),
+  _FlagCountry('Kumamoto', 'REG-JP-43', assetPath: 'assets/statedex/flags/JP-43.webp'),
+  _FlagCountry('Ōita', 'REG-JP-44', assetPath: 'assets/statedex/flags/JP-44.webp'),
+  _FlagCountry('Miyazaki', 'REG-JP-45', assetPath: 'assets/statedex/flags/JP-45.webp'),
+  _FlagCountry('Kagoshima', 'REG-JP-46', assetPath: 'assets/statedex/flags/JP-46.webp'),
+  _FlagCountry('Okinawa', 'REG-JP-47', assetPath: 'assets/statedex/flags/JP-47.webp'),
+  _FlagCountry('Seoul', 'REG-KR-11', assetPath: 'assets/statedex/flags/KR-11.webp'),
+  _FlagCountry('Busan', 'REG-KR-26', assetPath: 'assets/statedex/flags/KR-26.webp'),
+  _FlagCountry('Daegu', 'REG-KR-27', assetPath: 'assets/statedex/flags/KR-27.webp'),
+  _FlagCountry('Incheon', 'REG-KR-28', assetPath: 'assets/statedex/flags/KR-28.webp'),
+  _FlagCountry('Gwangju', 'REG-KR-29', assetPath: 'assets/statedex/flags/KR-29.webp'),
+  _FlagCountry('Daejeon', 'REG-KR-30', assetPath: 'assets/statedex/flags/KR-30.webp'),
+  _FlagCountry('Ulsan', 'REG-KR-31', assetPath: 'assets/statedex/flags/KR-31.webp'),
+  _FlagCountry('Gyeonggi', 'REG-KR-41', assetPath: 'assets/statedex/flags/KR-41.webp'),
+  _FlagCountry('Gangwon', 'REG-KR-42', assetPath: 'assets/statedex/flags/KR-42.webp'),
+  _FlagCountry('North Chungcheong', 'REG-KR-43', assetPath: 'assets/statedex/flags/KR-43.webp'),
+  _FlagCountry('South Chungcheong', 'REG-KR-44', assetPath: 'assets/statedex/flags/KR-44.webp'),
+  _FlagCountry('North Jeolla', 'REG-KR-45', assetPath: 'assets/statedex/flags/KR-45.webp'),
+  _FlagCountry('South Jeolla', 'REG-KR-46', assetPath: 'assets/statedex/flags/KR-46.webp'),
+  _FlagCountry('North Gyeongsang', 'REG-KR-47', assetPath: 'assets/statedex/flags/KR-47.webp'),
+  _FlagCountry('South Gyeongsang', 'REG-KR-48', assetPath: 'assets/statedex/flags/KR-48.webp'),
+  _FlagCountry('Jeju', 'REG-KR-49', assetPath: 'assets/statedex/flags/KR-49.webp'),
+  _FlagCountry('Sejong', 'REG-KR-50', assetPath: 'assets/statedex/flags/KR-50.webp'),
+  _FlagCountry('Johor', 'REG-MY-01', assetPath: 'assets/statedex/flags/MY-01.webp'),
+  _FlagCountry('Kedah', 'REG-MY-02', assetPath: 'assets/statedex/flags/MY-02.webp'),
+  _FlagCountry('Kelantan', 'REG-MY-03', assetPath: 'assets/statedex/flags/MY-03.webp'),
+  _FlagCountry('Melaka', 'REG-MY-04', assetPath: 'assets/statedex/flags/MY-04.webp'),
+  _FlagCountry('Negeri Sembilan', 'REG-MY-05', assetPath: 'assets/statedex/flags/MY-05.webp'),
+  _FlagCountry('Pahang', 'REG-MY-06', assetPath: 'assets/statedex/flags/MY-06.webp'),
+  _FlagCountry('Pulau Pinang', 'REG-MY-07', assetPath: 'assets/statedex/flags/MY-07.webp'),
+  _FlagCountry('Perak', 'REG-MY-08', assetPath: 'assets/statedex/flags/MY-08.webp'),
+  _FlagCountry('Perlis', 'REG-MY-09', assetPath: 'assets/statedex/flags/MY-09.webp'),
+  _FlagCountry('Selangor', 'REG-MY-10', assetPath: 'assets/statedex/flags/MY-10.webp'),
+  _FlagCountry('Terengganu', 'REG-MY-11', assetPath: 'assets/statedex/flags/MY-11.webp'),
+  _FlagCountry('Sabah', 'REG-MY-12', assetPath: 'assets/statedex/flags/MY-12.webp'),
+  _FlagCountry('Sarawak', 'REG-MY-13', assetPath: 'assets/statedex/flags/MY-13.webp'),
+  _FlagCountry('Kuala Lumpur', 'REG-MY-14', assetPath: 'assets/statedex/flags/MY-14.webp'),
+  _FlagCountry('Labuan', 'REG-MY-15', assetPath: 'assets/statedex/flags/MY-15.webp'),
+  _FlagCountry('Putrajaya', 'REG-MY-16', assetPath: 'assets/statedex/flags/MY-16.webp'),
+  _FlagCountry('Alabama', 'REG-US-AL', assetPath: 'assets/statedex/flags/US-AL.webp'),
+  _FlagCountry('Arkansas', 'REG-US-AR', assetPath: 'assets/statedex/flags/US-AR.webp'),
+  _FlagCountry('Arizona', 'REG-US-AZ', assetPath: 'assets/statedex/flags/US-AZ.webp'),
+  _FlagCountry('California', 'REG-US-CA', assetPath: 'assets/statedex/flags/US-CA.webp'),
+  _FlagCountry('Colorado', 'REG-US-CO', assetPath: 'assets/statedex/flags/US-CO.webp'),
+  _FlagCountry('Connecticut', 'REG-US-CT', assetPath: 'assets/statedex/flags/US-CT.webp'),
+  _FlagCountry('District of Columbia', 'REG-US-DC', assetPath: 'assets/statedex/flags/US-DC.webp'),
+  _FlagCountry('Delaware', 'REG-US-DE', assetPath: 'assets/statedex/flags/US-DE.webp'),
+  _FlagCountry('Florida', 'REG-US-FL', assetPath: 'assets/statedex/flags/US-FL.webp'),
+  _FlagCountry('Georgia (US)', 'REG-US-GA', assetPath: 'assets/statedex/flags/US-GA.webp'),
+  _FlagCountry('Iowa', 'REG-US-IA', assetPath: 'assets/statedex/flags/US-IA.webp'),
+  _FlagCountry('Idaho', 'REG-US-ID', assetPath: 'assets/statedex/flags/US-ID.webp'),
+  _FlagCountry('Illinois', 'REG-US-IL', assetPath: 'assets/statedex/flags/US-IL.webp'),
+  _FlagCountry('Indiana', 'REG-US-IN', assetPath: 'assets/statedex/flags/US-IN.webp'),
+  _FlagCountry('Kansas', 'REG-US-KS', assetPath: 'assets/statedex/flags/US-KS.webp'),
+  _FlagCountry('Kentucky', 'REG-US-KY', assetPath: 'assets/statedex/flags/US-KY.webp'),
+  _FlagCountry('Louisiana', 'REG-US-LA', assetPath: 'assets/statedex/flags/US-LA.webp'),
+  _FlagCountry('Massachusetts', 'REG-US-MA', assetPath: 'assets/statedex/flags/US-MA.webp'),
+  _FlagCountry('Maryland', 'REG-US-MD', assetPath: 'assets/statedex/flags/US-MD.webp'),
+  _FlagCountry('Maine', 'REG-US-ME', assetPath: 'assets/statedex/flags/US-ME.webp'),
+  _FlagCountry('Michigan', 'REG-US-MI', assetPath: 'assets/statedex/flags/US-MI.webp'),
+  _FlagCountry('Minnesota', 'REG-US-MN', assetPath: 'assets/statedex/flags/US-MN.webp'),
+  _FlagCountry('Missouri', 'REG-US-MO', assetPath: 'assets/statedex/flags/US-MO.webp'),
+  _FlagCountry('Mississippi', 'REG-US-MS', assetPath: 'assets/statedex/flags/US-MS.webp'),
+  _FlagCountry('Montana', 'REG-US-MT', assetPath: 'assets/statedex/flags/US-MT.webp'),
+  _FlagCountry('North Carolina', 'REG-US-NC', assetPath: 'assets/statedex/flags/US-NC.webp'),
+  _FlagCountry('North Dakota', 'REG-US-ND', assetPath: 'assets/statedex/flags/US-ND.webp'),
+  _FlagCountry('Nebraska', 'REG-US-NE', assetPath: 'assets/statedex/flags/US-NE.webp'),
+  _FlagCountry('New Hampshire', 'REG-US-NH', assetPath: 'assets/statedex/flags/US-NH.webp'),
+  _FlagCountry('New Jersey', 'REG-US-NJ', assetPath: 'assets/statedex/flags/US-NJ.webp'),
+  _FlagCountry('New Mexico', 'REG-US-NM', assetPath: 'assets/statedex/flags/US-NM.webp'),
+  _FlagCountry('Nevada', 'REG-US-NV', assetPath: 'assets/statedex/flags/US-NV.webp'),
+  _FlagCountry('New York', 'REG-US-NY', assetPath: 'assets/statedex/flags/US-NY.webp'),
+  _FlagCountry('Ohio', 'REG-US-OH', assetPath: 'assets/statedex/flags/US-OH.webp'),
+  _FlagCountry('Oklahoma', 'REG-US-OK', assetPath: 'assets/statedex/flags/US-OK.webp'),
+  _FlagCountry('Oregon', 'REG-US-OR', assetPath: 'assets/statedex/flags/US-OR.webp'),
+  _FlagCountry('Pennsylvania', 'REG-US-PA', assetPath: 'assets/statedex/flags/US-PA.webp'),
+  _FlagCountry('Rhode Island', 'REG-US-RI', assetPath: 'assets/statedex/flags/US-RI.webp'),
+  _FlagCountry('South Carolina', 'REG-US-SC', assetPath: 'assets/statedex/flags/US-SC.webp'),
+  _FlagCountry('South Dakota', 'REG-US-SD', assetPath: 'assets/statedex/flags/US-SD.webp'),
+  _FlagCountry('Tennessee', 'REG-US-TN', assetPath: 'assets/statedex/flags/US-TN.webp'),
+  _FlagCountry('Utah', 'REG-US-UT', assetPath: 'assets/statedex/flags/US-UT.webp'),
+  _FlagCountry('Virginia', 'REG-US-VA', assetPath: 'assets/statedex/flags/US-VA.webp'),
+  _FlagCountry('Vermont', 'REG-US-VT', assetPath: 'assets/statedex/flags/US-VT.webp'),
+  _FlagCountry('Washington', 'REG-US-WA', assetPath: 'assets/statedex/flags/US-WA.webp'),
+  _FlagCountry('Wisconsin', 'REG-US-WI', assetPath: 'assets/statedex/flags/US-WI.webp'),
+  _FlagCountry('West Virginia', 'REG-US-WV', assetPath: 'assets/statedex/flags/US-WV.webp'),
+  _FlagCountry('Wyoming', 'REG-US-WY', assetPath: 'assets/statedex/flags/US-WY.webp'),
 ];
 
 /// Every flag Insane can draw from — historical + regional, and ONLY that;
@@ -890,9 +1158,7 @@ List<_FlagCountry> _distractorPoolFor(_FlagGuessDifficulty difficulty) {
 
 /// Builds the ordered list of flags a round will draw from, one per index.
 ///   - Easy/Medium: a plain shuffle of their pool.
-///   - Hard: every known trap country first (shuffled among themselves),
-///     then the rest of the world pool — so trap flags actually get asked
-///     about, not just offered as wrong answers.
+///   - Hard: mix trap flags with the rest, keeping similar distractors.
 ///   - Insane: historical + regional flags ONLY, shuffled — never a current
 ///     country.
 List<_FlagCountry> _buildRoundOrder(_FlagGuessDifficulty difficulty) {
@@ -907,7 +1173,12 @@ List<_FlagCountry> _buildRoundOrder(_FlagGuessDifficulty difficulty) {
           .where((c) => !traps.any((t) => t.code == c.code))
           .toList()
         ..shuffle();
-      return [...traps, ...rest];
+      return [
+        for (var i = 0; i < max(traps.length, rest.length); i++) ...[
+          if (i < traps.length) traps[i],
+          if (i < rest.length) rest[i],
+        ],
+      ];
     case _FlagGuessDifficulty.insane:
       return (List<_FlagCountry>.from(_kExtraFlags)..shuffle());
   }
@@ -1238,7 +1509,9 @@ class FlagGuessDifficultyScreen extends StatelessWidget {
                       onTap: () => _openLobby(context, _FlagGuessDifficulty.insane),
                     );
                   }
-                  return FutureBuilder<bool>(
+                  return ValueListenableBuilder<int>(
+                    valueListenable: GameInsaneTrialService.instance.revision,
+                    builder: (context, _, _) => FutureBuilder<bool>(
                     future: GameInsaneTrialService.instance.hasUsedTrial('flag_guess'),
                     builder: (context, snapshot) {
                       final trialUsed = snapshot.data ?? false;
@@ -1246,17 +1519,16 @@ class FlagGuessDifficultyScreen extends StatelessWidget {
                         difficulty: _FlagGuessDifficulty.insane,
                         icon: Icons.local_fire_department_rounded,
                         locked: trialUsed,
-                        onTap: () async {
+                        onTap: () {
                           if (trialUsed) {
                             SubscriptionSheet.show(context, triggerContext: 'flag_guess_insane');
                           } else {
-                            await GameInsaneTrialService.instance.markTrialUsed('flag_guess');
-                            if (context.mounted) _openLobby(context, _FlagGuessDifficulty.insane);
+                            _openLobby(context, _FlagGuessDifficulty.insane);
                           }
                         },
                       );
                     },
-                  );
+                  ));
                 },
               ),
             ],
@@ -1460,15 +1732,32 @@ class _FlagGuessLobbyScreenState extends State<_FlagGuessLobbyScreen> {
     });
   }
 
+  bool _starting = false;
+
   Future<void> _startGame() async {
-    await GameAdService.instance.requestStartGame();
+    await QuestionHistory.prepare();
+    if (!mounted) return;
+    if (_starting) return;
+    _starting = true;
+    try {
+      await GameAdService.instance.requestStartGame();
+      if (!mounted) return;
+      if (widget.difficulty == _FlagGuessDifficulty.insane &&
+          !await GameInsaneTrialService.instance.claimRun('flag_guess')) {
+        if (mounted) SubscriptionSheet.show(context, triggerContext: 'flag_guess_insane');
+        return;
+      }
+    } finally {
+      _starting = false;
+    }
+    if (!mounted) return;
     await Navigator.push(
       context,
       MaterialPageRoute(builder: (_) => AnalyticsScreen(name: 'flag_guess_game', child: _FlagGuessGameScreen(difficulty: widget.difficulty))),
     );
     // The game screen saves its record on game-over before popping back
     // here, so a fresh load will include the just-finished run.
-    _reload();
+    if (mounted) _reload();
   }
 
   @override
@@ -1730,7 +2019,7 @@ class _FlagGuessGameScreenState extends State<_FlagGuessGameScreen> {
     super.initState();
     final order = _buildRoundOrder(widget.difficulty);
     _maxRounds = min(_maxRoundsCap, order.length);
-    _rounds = order.take(_maxRounds).toList();
+    _rounds = _history.draw(order, _maxRounds, (q) => q.code);
     _beginPrep();
     // Kick off every image-backed flag's download right away instead of
     // waiting for each round to need it — by the time a round actually
@@ -1743,7 +2032,7 @@ class _FlagGuessGameScreenState extends State<_FlagGuessGameScreen> {
     if (!mounted) return;
     for (final country in _rounds) {
       // Bundled assets render instantly already — nothing to precache.
-      if (country.hasLocalAsset || !country.hasImage) continue;
+      if (country.imageUrl == null || country.hasLocalAsset) continue;
       precacheImage(NetworkImage(country.imageUrl!), context).catchError((_) {
         // A single bad/slow URL shouldn't block the others — the in-round
         // errorBuilder still covers a genuine failure at display time.
@@ -1790,7 +2079,10 @@ class _FlagGuessGameScreenState extends State<_FlagGuessGameScreen> {
     });
   }
 
+  late final _history = QuestionHistory('flag_${widget.difficulty.name}');
+
   void _startRound() {
+    _history.record(_rounds[_roundIndex].code, limit: min(60, _countriesForDifficulty(widget.difficulty).length * 2 ~/ 3));
     final answer = _rounds[_roundIndex];
     final choices = _buildChoices(answer);
     final limit = _timeLimitForRound(_roundIndex);
@@ -1829,18 +2121,19 @@ class _FlagGuessGameScreenState extends State<_FlagGuessGameScreen> {
   List<_FlagCountry> _buildChoices(_FlagCountry answer) {
     final chosen = <_FlagCountry>[answer];
 
-    final similar = _kSimilarFlagGroups[answer.code] ?? const <String>[];
+    final hard = widget.difficulty == _FlagGuessDifficulty.hard;
+    final similar = hard ? _kSimilarFlagGroups[answer.code] ?? const <String>[] : const <String>[];
     for (final code in similar) {
       if (chosen.length >= 4) break;
       final c = _kAllCountriesByCode[code];
-      if (c != null && !chosen.any((x) => x.code == c.code)) chosen.add(c);
+      if (c != null && !chosen.any((x) => _sameFlag(x, c))) chosen.add(c);
     }
-    if (chosen.length < 4) {
+    if (hard && chosen.length < 4) {
       for (final entry in _kSimilarFlagGroups.entries) {
         if (chosen.length >= 4) break;
         if (entry.value.contains(answer.code)) {
           final c = _kAllCountriesByCode[entry.key];
-          if (c != null && !chosen.any((x) => x.code == c.code)) chosen.add(c);
+          if (c != null && !chosen.any((x) => _sameFlag(x, c))) chosen.add(c);
         }
       }
     }
@@ -1851,6 +2144,7 @@ class _FlagGuessGameScreenState extends State<_FlagGuessGameScreen> {
       ..shuffle();
     for (final c in rest) {
       if (chosen.length >= 4) break;
+      if (chosen.any((x) => _sameFlag(x, c))) continue;
       chosen.add(c);
     }
 
@@ -1863,6 +2157,11 @@ class _FlagGuessGameScreenState extends State<_FlagGuessGameScreen> {
     _playTimer?.cancel();
     _stopwatch.stop();
     final elapsed = _stopwatch.elapsedMilliseconds / 1000.0;
+    if (elapsed >= _timeLimit) {
+      setState(() => _remaining = 0);
+      _enterReveal(correct: false);
+      return;
+    }
     final correct = choice.code == _answer!.code;
 
     double? score;
@@ -1889,11 +2188,17 @@ class _FlagGuessGameScreenState extends State<_FlagGuessGameScreen> {
   /// then advances to the next round (or ends the game on a miss).
   void _enterReveal({required bool correct}) {
     setState(() => _phase = _RoundPhase.revealed);
+    // Saved at once: leaving during the reveal must not lose the run.
+    if (!correct) {
+      _saveRecord(_selected == null ? 'timeout' : 'wrong');
+    } else if (_roundIndex + 1 >= _maxRounds) {
+      _saveRecord('complete');
+    }
     _revealTimer?.cancel();
     _revealTimer = Timer(correct ? _correctRevealDuration : _wrongRevealDuration, () {
       if (!mounted) return;
       if (!correct) {
-        _finishGame('wrong');
+        _finishGame(_selected == null ? 'timeout' : 'wrong');
         return;
       }
       if (_roundIndex + 1 >= _maxRounds) {
@@ -1936,9 +2241,27 @@ class _FlagGuessGameScreenState extends State<_FlagGuessGameScreen> {
     } catch (_) {
       // Local-storage hiccups shouldn't block showing the result screen.
     }
+    unawaited(GameScoresSyncService.instance.uploadLocalToFirestore());
   }
 
-  void _retry() {
+  bool _starting = false;
+
+  /// Shows an ad that is still due first, so it can't open mid-round.
+  Future<void> _retry() async {
+    if (_starting) return;
+    _starting = true;
+    try {
+      await GameAdService.instance.requestStartGame();
+      if (!mounted) return;
+      if (widget.difficulty == _FlagGuessDifficulty.insane &&
+          !await GameInsaneTrialService.instance.claimRun('flag_guess')) {
+        if (mounted) SubscriptionSheet.show(context, triggerContext: 'flag_guess_insane');
+        return;
+      }
+    } finally {
+      _starting = false;
+    }
+    if (!mounted) return;
     setState(() {
       _roundIndex = 0;
       _totalScore = 0;
@@ -1948,7 +2271,7 @@ class _FlagGuessGameScreenState extends State<_FlagGuessGameScreen> {
       BannerAds.resultShowing.value = false;
       _endReason = null;
       _recorded = false;
-      _rounds = _buildRoundOrder(widget.difficulty).take(_maxRounds).toList();
+      _rounds = _history.draw(_buildRoundOrder(widget.difficulty), _maxRounds, (q) => q.code);
     });
     _beginPrep();
     WidgetsBinding.instance.addPostFrameCallback((_) => _precacheRoundImages());
@@ -2199,7 +2522,7 @@ class _FlagGuessGameScreenState extends State<_FlagGuessGameScreen> {
     );
 
     Widget networkFallback() {
-      if (!country.hasImage) return emojiFallback();
+      if (country.imageUrl == null) return emojiFallback();
       return Image.network(
         country.imageUrl!,
         width: width,
@@ -2221,6 +2544,19 @@ class _FlagGuessGameScreenState extends State<_FlagGuessGameScreen> {
       );
     }
 
+    if (country.isPackageFlag) {
+      // The bundled country_flags vectors use a 4:3 view box and BoxFit.cover.
+      return SizedBox(
+        width: width,
+        height: height,
+        child: Center(
+          child: flags.CountryFlag.fromCountryCode(
+            country.code,
+            theme: flags.ImageTheme(width: height * 4 / 3, height: height),
+          ),
+        ),
+      );
+    }
     if (country.hasLocalAsset) {
       return ClipRRect(
         borderRadius: BorderRadius.circular(16),
@@ -2335,7 +2671,7 @@ class _FlagGuessGameScreenState extends State<_FlagGuessGameScreen> {
               child: Icon(completed ? Icons.emoji_events_rounded : Icons.flag_rounded, size: 40, color: Colors.white),
             ),
             const SizedBox(height: 18),
-            Text(tr(completed ? 'All Rounds Complete!' : 'Game Over'),
+            Text(tr(completed ? 'All Rounds Complete!' : _endReason == 'timeout' ? 'Time’s Up!' : 'Game Over'),
                 style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: _kInk)),
             const SizedBox(height: 6),
             if (!completed && _answer != null)
@@ -2434,3 +2770,13 @@ class _StatChip extends StatelessWidget {
     );
   }
 }
+
+
+/// Exercise the same rendering path as the question card in widget tests.
+@visibleForTesting
+Map<String, Widget> flagGuessTestImages() => {
+  for (final flag in [..._kWorldCountries, ..._kExtraFlags])
+    flag.code: _FlagGuessGameScreenState._buildFlagImageOrEmoji(
+      flag, width: 220, height: 147, emojiSize: 92,
+    ),
+};

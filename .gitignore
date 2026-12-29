@@ -39,6 +39,7 @@ test_ios_build/
 
 # Translation work in progress (tool/l10n/README.md)
 tool/l10n/*/work/
+tool/l10n/*/review/
 __pycache__/
 tool/affiliate_stats/out/
 tool/persona_validation/out/
@@ -50,3 +51,7 @@ audit/sources/
 audit/*_sources/
 # Local Claude workspace (recovery snapshots contain user data)
 .claude/
+
+# StateDex artwork: check captures and downloaded font subsets
+tool/statedex/art/shots/
+tool/statedex/art/.fonts/

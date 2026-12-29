@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:jidoapp/utils/app_date_picker.dart';
 import 'package:jidoapp/l10n/app_localizations.dart';
 import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -7,18 +6,12 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:provider/provider.dart';
 import 'package:collection/collection.dart';
-import 'package:flutter_rating_bar/flutter_rating_bar.dart';
 import 'package:intl/intl.dart';
-import 'dart:io';
 import 'dart:async';
 import 'dart:math' as math;
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:firebase_storage/firebase_storage.dart';
-import 'package:cached_network_image/cached_network_image.dart';
-import 'package:flutter_cache_manager/flutter_cache_manager.dart';
-import 'package:country_flags/country_flags.dart';
-import 'package:image_picker/image_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:jidoapp/services/subscription_service.dart';
 import 'package:jidoapp/widgets/subscription_sheet.dart';
@@ -26,10 +19,8 @@ import 'package:jidoapp/widgets/subscription_sheet.dart';
 // 기존 모델 및 프로바이더 임포트
 import 'package:jidoapp/models/country_model.dart';
 import 'package:jidoapp/models/landmarks_model.dart';
-import 'package:jidoapp/models/visit_date_model.dart';
 import 'package:jidoapp/providers/country_provider.dart';
 import 'package:jidoapp/providers/landmarks_provider.dart';
-import 'package:jidoapp/widgets/landmark_info_card.dart';
 import 'package:jidoapp/screens/country_detail_screen.dart';
 
 // 도시, 항공사, 공항 관련 모델, 프로바이더, 스크린 임포트
@@ -44,15 +35,8 @@ import 'package:jidoapp/screens/airline_detail_screen.dart';
 import 'package:jidoapp/models/airport_model.dart';
 import 'package:jidoapp/providers/airport_provider.dart';
 import 'package:jidoapp/screens/airports_screen.dart';
+import 'package:jidoapp/widgets/landmark_detail_sheet.dart';
 
-// top_landmarks 모달용 캐시 매니저
-final CacheManager _quizLandmarksCacheManager = CacheManager(
-  Config(
-    'landmarks_cache_key',
-    stalePeriod: const Duration(days: 30),
-    maxNrOfCacheObjects: 300,
-  ),
-);
 
 class DailyQuizScreen extends StatefulWidget {
   final String? initialDate; // 알림 탭 딥링크용 (YYYYMMDD)
@@ -90,7 +74,13 @@ class _DailyQuizScreenState extends State<DailyQuizScreen>
 
   // Expert mode toggle
   bool _isExpertMode = false;
+  // False until the saved answers were really read, so a failed read is tried
+  // again instead of passing for "nothing solved yet".
+  bool _historyLoaded = false;
   bool _expertHistoryLoaded = false;
+  // Changes with every mode/date switch; an older load that finishes late is
+  // dropped.
+  int _loadSeq = 0;
 
   // ── Premium gating (Expert mode) ─────────────────────────
   static const String _prefKeyDefaultQuizMode = 'daily_quiz_default_mode'; // 'normal' | 'expert'
@@ -238,11 +228,7 @@ class _DailyQuizScreenState extends State<DailyQuizScreen>
 
   Future<void> _initializeData() async {
     await _loadDefaultModePreference();
-    await _loadAllQuizHistory();
-    if (_isExpertMode) {
-      await _loadAllQuizHistory(expert: true);
-      _expertHistoryLoaded = true;
-    }
+    if (!mounted) return;
     await _loadQuizForDate(_selectedDate);
   }
 
@@ -271,6 +257,14 @@ class _DailyQuizScreenState extends State<DailyQuizScreen>
           selectedMap[doc.id] = savedIndex as int;
         }
       }
+      // An empty answer from the offline cache proves nothing.
+      if (snapshots.docs.isNotEmpty || !snapshots.metadata.isFromCache) {
+        if (expert) {
+          _expertHistoryLoaded = true;
+        } else {
+          _historyLoaded = true;
+        }
+      }
     } catch (e) {
       debugPrint("Error loading quiz history (expert=$expert): $e");
     }
@@ -297,14 +291,13 @@ class _DailyQuizScreenState extends State<DailyQuizScreen>
       _isLoading = true;
     });
 
-    if (expert && !_expertHistoryLoaded) {
-      await _loadAllQuizHistory(expert: true);
-      _expertHistoryLoaded = true;
-    }
     await _loadQuizForDate(_selectedDate);
   }
 
   Future<void> _loadQuizForDate(DateTime date) async {
+    if (!mounted) return;
+    final seq = ++_loadSeq;
+    bool stale() => !mounted || seq != _loadSeq;
     setState(() => _isLoading = true);
     try {
       final year = date.year.toString();
@@ -312,6 +305,10 @@ class _DailyQuizScreenState extends State<DailyQuizScreen>
       final day = date.day.toString().padLeft(2, '0');
       _dateStr = "$year$month$day";
       final expert = _isExpertMode;
+      if (!(expert ? _expertHistoryLoaded : _historyLoaded)) {
+        await _loadAllQuizHistory(expert: expert);
+        if (stale()) return;
+      }
       final jsonPath = expert ? 'functions/quizzes_hard.json' : 'functions/quizzes.json';
       debugPrint("🗓️ [Quiz] 날짜: $_dateStr (expert=$expert)");
 
@@ -328,10 +325,11 @@ class _DailyQuizScreenState extends State<DailyQuizScreen>
           debugPrint("📡 [Quiz] HTTP 응답 코드: ${response.statusCode}");
           if (response.statusCode != 200) {
             debugPrint("❌ [Quiz] HTTP 실패 → _isQuizAvailable=false");
+            if (stale()) return;
             setState(() { _isQuizAvailable = false; _isLoading = false; });
             return;
           }
-          cache = List<Map<String, dynamic>>.from(jsonDecode(response.body));
+          cache = List<Map<String, dynamic>>.from(jsonDecode(utf8.decode(response.bodyBytes)));
           if (expert) {
             _cachedQuizzesExpert = cache;
           } else {
@@ -343,6 +341,7 @@ class _DailyQuizScreenState extends State<DailyQuizScreen>
           }
         } catch (storageError) {
           debugPrint("❌ [Quiz] Storage/HTTP 오류: $storageError");
+          if (stale()) return;
           setState(() { _isQuizAvailable = false; _isLoading = false; });
           return;
         }
@@ -350,11 +349,13 @@ class _DailyQuizScreenState extends State<DailyQuizScreen>
         debugPrint("💾 [Quiz] 캐시 사용 — 총 ${cache.length}개");
       }
 
+      if (stale()) return;
+
       final quizData = cache.firstWhere(
             (q) => q['date'] == _dateStr,
         orElse: () => {},
       );
-      debugPrint("🔍 [Quiz] $_dateStr 매칭 결과: ${quizData.isEmpty ? '없음' : '찾음 (question: ${quizData['question']?.toString().substring(0, 30)}...)'}");
+      debugPrint("🔍 [Quiz] $_dateStr 매칭 결과: ${quizData.isEmpty ? '없음' : '찾음 (question: ${quizData['question']})'}");
 
       if (quizData.isEmpty) {
         debugPrint("⚠️ [Quiz] 해당 날짜 퀴즈 없음 → _isQuizAvailable=false");
@@ -389,8 +390,10 @@ class _DailyQuizScreenState extends State<DailyQuizScreen>
       debugPrint("❌ [Quiz] 전체 오류: $e");
       debugPrintStack(stackTrace: st);
     } finally {
-      setState(() => _isLoading = false);
-      _evaluateExpertGate();
+      if (!stale()) {
+        setState(() => _isLoading = false);
+        _evaluateExpertGate();
+      }
     }
   }
 
@@ -417,25 +420,64 @@ class _DailyQuizScreenState extends State<DailyQuizScreen>
       return;
     }
 
+    final seq = _loadSeq;
+    final dateStr = _dateStr;
+    final expert = _isExpertMode;
     setState(() => _isLoading = true);
     try {
       final user = _auth.currentUser;
       bool isCorrect = (index == _correctAnswerIndex);
-      final collectionName = _isExpertMode ? 'quiz_history_expert' : 'quiz_history';
+      final doc = user == null
+          ? null
+          : _firestore
+              .collection('users')
+              .doc(user.uid)
+              .collection(expert ? 'quiz_history_expert' : 'quiz_history')
+              .doc(dateStr);
 
-      await _firestore
-          .collection('users')
-          .doc(user?.uid)
-          .collection(collectionName)
-          .doc(_dateStr)
-          .set({
-        'isCorrect': isCorrect,
-        'selectedAnswerIndex': index,
-        'timestamp': FieldValue.serverTimestamp(),
-      });
+      // The saved answers couldn't be read earlier: check this one before it
+      // could be overwritten.
+      if (doc != null && !(expert ? _expertHistoryLoaded : _historyLoaded)) {
+        try {
+          final saved = (await doc.get().timeout(const Duration(seconds: 5))).data();
+          if (saved != null) {
+            index = saved['selectedAnswerIndex'] as int? ?? -1;
+            isCorrect = saved['isCorrect'] as bool? ?? false;
+          }
+          if (!mounted || seq != _loadSeq) return;
+          if (saved != null) {
+            _solvedMap[dateStr] = true;
+            _correctMap[dateStr] = isCorrect;
+            setState(() {
+              _hasSolved = true;
+              _isUserCorrect = isCorrect;
+              _selectedAnswerIndex = index;
+              _isLoading = false;
+            });
+            _expertGateTimer?.cancel();
+            return;
+          }
+        } catch (e) {
+          debugPrint("Error checking the saved answer: $e");
+          if (!mounted || seq != _loadSeq) return;
+        }
+      }
 
-      _solvedMap[_dateStr] = true;
-      _correctMap[_dateStr] = isCorrect;
+      // Not awaited: offline the write only finishes once the connection is
+      // back, and the result must show right away.
+      if (doc != null) {
+        unawaited(doc.set({
+          'isCorrect': isCorrect,
+          'selectedAnswerIndex': index,
+          'timestamp': FieldValue.serverTimestamp(),
+        }).catchError((Object e) {
+          debugPrint("Error saving answer: $e");
+        }));
+      }
+
+      _solvedMap[dateStr] = true;
+      _correctMap[dateStr] = isCorrect;
+      (expert ? _historySelectedIndexMapExpert : _historySelectedIndexMap)[dateStr] = index;
 
       setState(() {
         _hasSolved = true;
@@ -456,7 +498,7 @@ class _DailyQuizScreenState extends State<DailyQuizScreen>
       }
     } catch (e) {
       debugPrint("Error submitting answer: $e");
-      setState(() => _isLoading = false);
+      if (mounted && seq == _loadSeq) setState(() => _isLoading = false);
     }
   }
 
@@ -929,8 +971,10 @@ class _DailyQuizScreenState extends State<DailyQuizScreen>
     final nowUtc = DateTime.now().toUtc();
     final today = DateTime(nowUtc.year, nowUtc.month, nowUtc.day);
     final activeStartDate = _currentStartDate;
-    final startDay = DateTime(activeStartDate.year, activeStartDate.month, activeStartDate.day);
-    final int itemCount = today.difference(startDay).inDays + 1;
+    // Counted in UTC: a local day is 23 or 25 hours long when daylight saving
+    // changes, which skipped today and repeated a day.
+    final startDay = DateTime.utc(activeStartDate.year, activeStartDate.month, activeStartDate.day);
+    final int itemCount = DateTime.utc(today.year, today.month, today.day).difference(startDay).inDays + 1;
 
     return Container(
       height: 116,
@@ -938,7 +982,7 @@ class _DailyQuizScreenState extends State<DailyQuizScreen>
       padding: const EdgeInsets.symmetric(vertical: 8),
       child: LayoutBuilder(builder: (context, constraints) {
         if (_calendarControllerExpert != _isExpertMode) {
-          final selectedDay = DateTime(_selectedDate.year, _selectedDate.month, _selectedDate.day);
+          final selectedDay = DateTime.utc(_selectedDate.year, _selectedDate.month, _selectedDate.day);
           final selectedIndex = selectedDay.difference(startDay).inDays.clamp(0, itemCount - 1);
           final maxOffset = itemCount * _calendarItemExtent - constraints.maxWidth;
           final centered = (selectedIndex + 0.5) * _calendarItemExtent - constraints.maxWidth / 2;
@@ -954,8 +998,8 @@ class _DailyQuizScreenState extends State<DailyQuizScreen>
         scrollDirection: Axis.horizontal,
         itemCount: itemCount,
         itemBuilder: (context, index) {
-          final date = activeStartDate.add(Duration(days: index));
-          final prevDate = index > 0 ? activeStartDate.add(Duration(days: index - 1)) : null;
+          final date = DateTime(startDay.year, startDay.month, startDay.day + index);
+          final prevDate = index > 0 ? DateTime(startDay.year, startDay.month, startDay.day + index - 1) : null;
           final isMonthStart = prevDate == null || date.month != prevDate.month;
 
           bool isSelected = (date.year == _selectedDate.year && date.month == _selectedDate.month && date.day == _selectedDate.day);
@@ -1259,8 +1303,14 @@ class _DailyQuizScreenState extends State<DailyQuizScreen>
     );
   }
 
+  /// The option as the app's own lists spell it.
+  String _optionKey(String optionText) {
+    final key = optionText.trim().toLowerCase();
+    return key == 'czech republic' ? 'czechia' : key;
+  }
+
   bool _isOptionVisited(String optionText) {
-    final lowerText = optionText.trim().toLowerCase();
+    final lowerText = _optionKey(optionText);
     final landmarkProvider = context.read<LandmarksProvider>();
     final countryProvider = context.read<CountryProvider>();
     final cityProvider = context.read<CityProvider>();
@@ -1495,8 +1545,7 @@ class _DailyQuizScreenState extends State<DailyQuizScreen>
   }
 
   void _showInfoModalForOption(String optionText) {
-    final cleanText = optionText.trim();
-    final lowerText = cleanText.toLowerCase();
+    final lowerText = _optionKey(optionText);
 
     final countryProvider = context.read<CountryProvider>();
     final landmarkProvider = context.read<LandmarksProvider>();
@@ -1552,31 +1601,7 @@ class _DailyQuizScreenState extends State<DailyQuizScreen>
   }
 
   void _showTopLandmarksStyleBottomSheet(BuildContext context, Landmark landmark) {
-    final countryProvider = context.read<CountryProvider>();
-
-    Color fallbackThemeColor = const Color(0xFF6366F1);
-    Color themeColor = fallbackThemeColor;
-    if (landmark.countriesIsoA3.isNotEmpty) {
-      final countryObj = countryProvider.allCountries.firstWhereOrNull(
-            (c) => c.isoA3 == landmark.countriesIsoA3.first,
-      );
-      if (countryObj != null) {
-        themeColor = countryObj.themeColor ?? fallbackThemeColor;
-      }
-    }
-
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (BuildContext _) {
-        return _QuizLandmarkModal(
-          initialLandmark: landmark,
-          fallbackThemeColor: themeColor,
-          cacheManager: _quizLandmarksCacheManager,
-        );
-      },
-    );
+    showLandmarkDetailSheet(context, landmark, const Color(0xFF6366F1));
   }
 }
 
@@ -1805,827 +1830,6 @@ class _ConfettiPainter extends CustomPainter {
       oldDelegate.progress != progress;
 }
 
-// ─────────────────────────────────────────────
-// top_landmarks 스타일 랜드마크 모달
-// ─────────────────────────────────────────────
-String _quizGetLandmarkImageUrl(String name) {
-  final snake = name
-      .toLowerCase()
-      .replaceAll(RegExp(r"[''`]"), '')
-      .replaceAll(RegExp(r'[^a-z0-9\s]'), '')
-      .trim()
-      .replaceAll(RegExp(r'\s+'), '_');
-  return 'https://firebasestorage.googleapis.com/v0/b/proboscis-2025.firebasestorage.app/o/top_landmarks%2F$snake.jpg?alt=media';
-}
 
-class _QuizLandmarkModal extends StatefulWidget {
-  final Landmark initialLandmark;
-  final Color fallbackThemeColor;
-  final CacheManager cacheManager;
 
-  const _QuizLandmarkModal({
-    required this.initialLandmark,
-    required this.fallbackThemeColor,
-    required this.cacheManager,
-  });
 
-  @override
-  State<_QuizLandmarkModal> createState() => _QuizLandmarkModalState();
-}
-
-class _QuizLandmarkModalState extends State<_QuizLandmarkModal> {
-  @override
-  Widget build(BuildContext context) {
-    Localizations.maybeLocaleOf(context);
-    return Consumer2<LandmarksProvider, CountryProvider>(
-      builder: (context, provider, countryProvider, _) {
-        final freshLandmark = provider.allLandmarks.firstWhereOrNull(
-              (l) => l.name == widget.initialLandmark.name,
-        ) ??
-            widget.initialLandmark;
-
-        final isVisited = provider.visitedLandmarks.contains(freshLandmark.name);
-        final isWishlisted = provider.wishlistedLandmarks.contains(freshLandmark.name);
-        final visitedSubCount = provider.getVisitedSubLocationCount(freshLandmark.name);
-        final totalSubCount = freshLandmark.locations?.length ?? 0;
-
-        Color? landmarkThemeColor;
-        if (freshLandmark.countriesIsoA3.length == 1) {
-          try {
-            final country = countryProvider.allCountries.firstWhere(
-                  (c) => c.isoA3 == freshLandmark.countriesIsoA3.first,
-            );
-            landmarkThemeColor = country.themeColor;
-          } catch (_) {}
-        }
-        final themeColor = landmarkThemeColor ?? widget.fallbackThemeColor;
-        const headerTextColor = Colors.white;
-
-        final imageUrl = _quizGetLandmarkImageUrl(freshLandmark.name);
-
-        String displayCity = freshLandmark.city != 'Unknown' && freshLandmark.city != 'Unknown City'
-            ? freshLandmark.city
-            : '';
-
-        Widget buildFlags() {
-          final validA2s = freshLandmark.countriesIsoA3.map((isoA3) {
-            return countryProvider.allCountries
-                .firstWhereOrNull((c) => c.isoA3 == isoA3)
-                ?.isoA2;
-          }).whereNotNull().toList();
-
-          if (validA2s.isEmpty) return const SizedBox.shrink();
-          return Wrap(
-            spacing: 4,
-            children: validA2s.map((a2) => ClipRRect(
-              borderRadius: BorderRadius.circular(4),
-              child: SizedBox(
-                width: 24, height: 18,
-                child: CountryFlag.fromCountryCode(a2),
-              ),
-            )).toList(),
-          );
-        }
-
-        return Container(
-          decoration: const BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-          ),
-          child: FractionallySizedBox(
-            heightFactor: 0.85,
-            child: Column(
-              children: [
-                ClipRRect(
-                  borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-                  child: AspectRatio(
-                    aspectRatio: 16 / 9,
-                    child: Stack(
-                      children: [
-                        Positioned.fill(
-                          child: CachedNetworkImage(
-                            cacheManager: widget.cacheManager,
-                            imageUrl: imageUrl,
-                            fit: BoxFit.cover,
-                            placeholder: (_, __) => Container(color: Colors.grey[100]),
-                            errorWidget: (_, __, ___) => Container(
-                              decoration: BoxDecoration(
-                                gradient: LinearGradient(
-                                  begin: Alignment.topLeft,
-                                  end: Alignment.bottomRight,
-                                  colors: [themeColor, themeColor.withOpacity(0.9)],
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                        Positioned.fill(
-                          child: Container(
-                            decoration: BoxDecoration(
-                              gradient: LinearGradient(
-                                begin: Alignment.topCenter,
-                                end: Alignment.bottomCenter,
-                                colors: [
-                                  Colors.black.withOpacity(0.3),
-                                  Colors.transparent,
-                                  Colors.black.withOpacity(0.8),
-                                ],
-                                stops: const [0.0, 0.4, 1.0],
-                              ),
-                            ),
-                          ),
-                        ),
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                children: [
-                                  TextButton.icon(
-                                    onPressed: () => Navigator.pop(context),
-                                    icon: const Icon(Icons.close, color: headerTextColor, size: 20),
-                                    label:  Text(tr('Close'), style: TextStyle(color: headerTextColor, fontWeight: FontWeight.w600)),
-                                    style: TextButton.styleFrom(
-                                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                                    ),
-                                  ),
-                                  if (freshLandmark.global_rank > 0)
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                                      decoration: BoxDecoration(
-                                        color: headerTextColor.withOpacity(0.2),
-                                        borderRadius: BorderRadius.circular(20),
-                                        border: Border.all(color: headerTextColor.withOpacity(0.3)),
-                                      ),
-                                      child: Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          const Icon(Icons.emoji_events, size: 16, color: Colors.amber),
-                                          const SizedBox(width: 4),
-                                          Text(
-                                            tr('#${freshLandmark.global_rank}'),
-                                            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: headerTextColor),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                ],
-                              ),
-                              const Spacer(),
-                              Row(
-                                children: [
-                                  Expanded(
-                                    child: Text(
-                                      freshLandmark.name,
-                                      maxLines: 2,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        fontWeight: FontWeight.w900,
-                                        fontSize: 24,
-                                        color: headerTextColor,
-                                        letterSpacing: -0.5,
-                                        height: 1.2,
-                                      ),
-                                    ),
-                                  ),
-                                  if (isVisited || visitedSubCount > 0)
-                                    Container(
-                                      padding: const EdgeInsets.all(8),
-                                      decoration: BoxDecoration(
-                                        color: headerTextColor.withOpacity(0.2),
-                                        shape: BoxShape.circle,
-                                      ),
-                                      child: const Icon(Icons.check_circle, color: headerTextColor, size: 24),
-                                    ),
-                                ],
-                              ),
-                              const SizedBox(height: 10),
-                              Row(
-                                children: [
-                                  Icon(Icons.location_on, size: 16, color: headerTextColor.withOpacity(0.9)),
-                                  const SizedBox(width: 6),
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      children: [
-                                        buildFlags(),
-                                        if (displayCity.trim().isNotEmpty) ...[
-                                          const SizedBox(height: 6),
-                                          Text(
-                                            displayCity,
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: TextStyle(fontSize: 14, color: headerTextColor.withOpacity(0.9), fontWeight: FontWeight.w500),
-                                          ),
-                                        ],
-                                      ],
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              if (totalSubCount > 1) ...[
-                                const SizedBox(height: 6),
-                                Row(
-                                  children: [
-                                    Icon(Icons.layers, size: 16, color: headerTextColor.withOpacity(0.9)),
-                                    const SizedBox(width: 6),
-                                    Flexible(
-                                      child: Text(
-                                        tr('$visitedSubCount / $totalSubCount locations visited'),
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(fontSize: 13, color: headerTextColor.withOpacity(0.85), fontWeight: FontWeight.w500),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ],
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                Expanded(
-                  child: SingleChildScrollView(
-                    physics: const BouncingScrollPhysics(),
-                    child: Padding(
-                      padding: const EdgeInsets.all(20.0),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.all(16),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFF9FAFB),
-                              borderRadius: BorderRadius.circular(16),
-                              border: Border.all(color: const Color(0xFFE5E7EB)),
-                            ),
-                            child: Column(
-                              children: [
-                                Row(
-                                  children: [
-                                    Icon(Icons.favorite_border, size: 20, color: Colors.grey[700]),
-                                    const SizedBox(width: 8),
-                                    Expanded(child: Text(tr('Wishlist'), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: Colors.grey[800]))),
-                                    IconButton(
-                                      visualDensity: VisualDensity.compact,
-                                      icon: Icon(
-                                        isWishlisted ? Icons.favorite : Icons.favorite_border,
-                                        color: isWishlisted ? Colors.red : Colors.grey[400],
-                                        size: 28,
-                                      ),
-                                      onPressed: () => provider.toggleWishlistStatus(freshLandmark.name),
-                                    ),
-                                  ],
-                                ),
-                                const Divider(height: 24),
-                                Row(
-                                  children: [
-                                    Icon(Icons.star_border, size: 20, color: Colors.grey[700]),
-                                    const SizedBox(width: 8),
-                                    Expanded(child: Text(tr('My Rating'), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: Colors.grey[800]))),
-                                    RatingBar.builder(
-                                      initialRating: freshLandmark.rating ?? 0.0,
-                                      minRating: 0,
-                                      allowHalfRating: true,
-                                      itemCount: 5,
-                                      itemSize: 28.0,
-                                      itemPadding: const EdgeInsets.symmetric(horizontal: 2),
-                                      itemBuilder: (context, _) => const Icon(Icons.star, color: Colors.amber),
-                                      onRatingUpdate: (rating) => provider.updateLandmarkRating(freshLandmark.name, rating),
-                                    ),
-                                  ],
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(height: 24),
-
-                          if (totalSubCount > 1) ...[
-                            Row(children: [
-                              Container(
-                                padding: const EdgeInsets.all(8),
-                                decoration: BoxDecoration(color: themeColor.withOpacity(0.1), borderRadius: BorderRadius.circular(8)),
-                                child: Icon(Icons.layers, size: 18, color: themeColor),
-                              ),
-                              const SizedBox(width: 12),
-                              Flexible(child: Text(tr('Components / Locations'), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: Colors.grey[900]))),
-                            ]),
-                            const SizedBox(height: 12),
-                            Container(
-                              decoration: BoxDecoration(
-                                color: Colors.white,
-                                border: Border.all(color: Colors.grey.shade200),
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              child: Column(
-                                children: freshLandmark.locations!.map((loc) {
-                                  final isLocVisited = provider.isSubLocationVisited(freshLandmark.name, loc.name);
-                                  return CheckboxListTile(
-                                    title: Text(loc.name, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500)),
-                                    value: isLocVisited,
-                                    activeColor: themeColor,
-                                    dense: true,
-                                    controlAffinity: ListTileControlAffinity.leading,
-                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                                    onChanged: (_) => provider.toggleSubLocation(freshLandmark.name, loc.name),
-                                  );
-                                }).toList(),
-                              ),
-                            ),
-                            const SizedBox(height: 24),
-                          ],
-
-                          Row(children: [
-                            Container(
-                              padding: const EdgeInsets.all(8),
-                              decoration: BoxDecoration(color: themeColor.withOpacity(0.1), borderRadius: BorderRadius.circular(8)),
-                              child: Icon(Icons.history, size: 18, color: themeColor),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Row(children: [
-                                Flexible(child: Text(tr('Visit History'), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: Colors.grey[900]))),
-                                const SizedBox(width: 8),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                                  decoration: BoxDecoration(color: Colors.grey[200], borderRadius: BorderRadius.circular(12)),
-                                  child: Text(tr('${freshLandmark.visitDates.length}'), style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Colors.grey[700])),
-                                ),
-                              ]),
-                            ),
-                            OutlinedButton.icon(
-                              icon: const Icon(Icons.add, size: 18),
-                              label:  Text(tr('Add')),
-                              onPressed: () => provider.addVisitDate(freshLandmark.name),
-                              style: OutlinedButton.styleFrom(
-                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                                side: BorderSide(color: themeColor),
-                                foregroundColor: themeColor,
-                              ),
-                            ),
-                          ]),
-                          const SizedBox(height: 12),
-                          if (freshLandmark.visitDates.isNotEmpty)
-                            ...freshLandmark.visitDates.asMap().entries.map((entry) => _LandmarkVisitEditorCard(
-                              key: ValueKey('${freshLandmark.name}_${entry.key}'),
-                              landmarkName: freshLandmark.name,
-                              visitDate: entry.value,
-                              index: entry.key,
-                              onDelete: () => provider.removeVisitDate(freshLandmark.name, entry.key),
-                              availableLocations: freshLandmark.locations,
-                            ))
-                          else
-                            Center(
-                              child: Padding(
-                                padding: const EdgeInsets.all(24.0),
-                                child: Column(
-                                  children: [
-                                    Icon(Icons.event_busy, size: 48, color: Colors.grey[400]),
-                                    const SizedBox(height: 8),
-                                    Text(tr('No visits recorded'), style: TextStyle(color: Colors.grey[600], fontSize: 14)),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          const SizedBox(height: 24),
-
-                          Container(
-                            padding: const EdgeInsets.all(16),
-                            decoration: BoxDecoration(
-                              gradient: LinearGradient(
-                                begin: Alignment.topLeft,
-                                end: Alignment.bottomRight,
-                                colors: [themeColor.withOpacity(0.05), themeColor.withOpacity(0.02)],
-                              ),
-                              borderRadius: BorderRadius.circular(16),
-                              border: Border.all(color: themeColor.withOpacity(0.1)),
-                            ),
-                            child: LandmarkInfoCard(
-                              overview: freshLandmark.overview,
-                              historySignificance: freshLandmark.history_significance,
-                              highlights: freshLandmark.highlights,
-                              themeColor: themeColor,
-                            ),
-                          ),
-                          const SizedBox(height: 40),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        );
-      },
-    );
-  }
-}
-
-class _LandmarkVisitEditorCard extends StatefulWidget {
-  final String landmarkName;
-  final VisitDate visitDate;
-  final int index;
-  final VoidCallback onDelete;
-  final List<LandmarkSubLocation>? availableLocations;
-
-  const _LandmarkVisitEditorCard({
-    super.key,
-    required this.landmarkName,
-    required this.visitDate,
-    required this.index,
-    required this.onDelete,
-    this.availableLocations,
-  });
-
-  @override
-  State<_LandmarkVisitEditorCard> createState() => _LandmarkVisitEditorCardState();
-}
-
-class _LandmarkVisitEditorCardState extends State<_LandmarkVisitEditorCard> {
-  late final TextEditingController _titleController;
-  late final TextEditingController _memoController;
-  late List<String> _currentPhotos;
-  int? _year, _month, _day;
-
-  late String _displayTitle;
-  late String _displayMemo;
-  bool _isEditing = false;
-
-  final ExpansionTileController _expansionTileController = ExpansionTileController();
-
-  @override
-  void initState() {
-    super.initState();
-    _displayTitle = widget.visitDate.title;
-    _displayMemo = widget.visitDate.memo ?? '';
-
-    _titleController = TextEditingController(text: _displayTitle);
-    _memoController = TextEditingController(text: _displayMemo);
-    _currentPhotos = List.from(widget.visitDate.photos);
-    _year = widget.visitDate.year;
-    _month = widget.visitDate.month;
-    _day = widget.visitDate.day;
-
-    if (_displayTitle.isEmpty && _displayMemo.isEmpty && _currentPhotos.isEmpty) {
-      _isEditing = true;
-    }
-  }
-
-  @override
-  void dispose() {
-    _titleController.dispose();
-    _memoController.dispose();
-    super.dispose();
-  }
-
-  void _saveChanges() {
-    context.read<LandmarksProvider>().updateLandmarkVisit(
-      widget.landmarkName,
-      widget.index,
-      title: _titleController.text,
-      memo: _memoController.text,
-      year: _year ?? -9999,
-      month: _month ?? -9999,
-      day: _day ?? -9999,
-      photos: _currentPhotos,
-    );
-
-    setState(() {
-      _displayTitle = _titleController.text;
-      _displayMemo = _memoController.text;
-      _isEditing = false;
-    });
-  }
-
-  void _cancelEditing() {
-    setState(() {
-      _titleController.text = _displayTitle;
-      _memoController.text = _displayMemo;
-      _year = widget.visitDate.year;
-      _month = widget.visitDate.month;
-      _day = widget.visitDate.day;
-      _currentPhotos = List.from(widget.visitDate.photos);
-      _isEditing = false;
-    });
-  }
-
-  Future<void> _selectDate(BuildContext context) async {
-    final DateTime initialDate = DateTime(
-      _year ?? DateTime.now().year,
-      _month ?? DateTime.now().month,
-      _day ?? DateTime.now().day,
-    );
-
-    final DateTime? picked = await showAppDatePicker(
-      context: context,
-      initialDate: initialDate,
-      firstDate: DateTime(1900),
-      lastDate: DateTime(2100),
-    );
-
-    if (picked != null && mounted) {
-      setState(() {
-        _year = picked.year;
-        _month = picked.month;
-        _day = picked.day;
-      });
-    }
-  }
-
-  void _pickImage(ImageSource source) async {
-    final picker = ImagePicker();
-    final pickedFile = await picker.pickImage(source: source);
-    if (pickedFile != null && mounted) {
-      setState(() {
-        _currentPhotos.add(pickedFile.path);
-      });
-    }
-  }
-
-  void _toggleLocationInVisit(String locName, bool isSelected) {
-    final provider = context.read<LandmarksProvider>();
-    List<String> currentDetails = List.from(widget.visitDate.visitedDetails);
-
-    if (isSelected) {
-      if (!currentDetails.contains(locName)) {
-        currentDetails.add(locName);
-        if (!provider.isSubLocationVisited(widget.landmarkName, locName)) {
-          provider.toggleSubLocation(widget.landmarkName, locName);
-        }
-      }
-    } else {
-      currentDetails.remove(locName);
-    }
-
-    provider.updateLandmarkVisit(
-        widget.landmarkName,
-        widget.index,
-        visitedDetails: currentDetails
-    );
-
-    setState(() {});
-  }
-
-  Widget _buildPhotoPreview(String photoPath, int index) {
-    return Stack(
-      clipBehavior: Clip.none,
-      children: [
-        Container(
-          width: 60,
-          height: 60,
-          margin: const EdgeInsets.only(right: 12),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(8),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withOpacity(0.1),
-                blurRadius: 4,
-                offset: const Offset(0, 2),
-              ),
-            ],
-          ),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(8),
-            child: Image.file(File(photoPath), fit: BoxFit.cover),
-          ),
-        ),
-        if (_isEditing)
-          Positioned(
-            top: -6,
-            right: 6,
-            child: GestureDetector(
-              onTap: () {
-                setState(() {
-                  _currentPhotos.removeAt(index);
-                });
-              },
-              child: Container(
-                decoration: const BoxDecoration(
-                  color: Colors.white,
-                  shape: BoxShape.circle,
-                ),
-                child: const Icon(Icons.cancel, color: Colors.red, size: 22),
-              ),
-            ),
-          ),
-      ],
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    Localizations.maybeLocaleOf(context);
-    final themeColor = Theme.of(context).primaryColor;
-
-    return Card(
-      elevation: 1,
-      margin: const EdgeInsets.symmetric(vertical: 6),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      child: ExpansionTile(
-        controller: _expansionTileController,
-        initiallyExpanded: _isEditing,
-        title: Text(
-          tr(_displayTitle.isNotEmpty ? _displayTitle : 'Visit Record'),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
-        ),
-        subtitle: Text(tr('Date: $_year-$_month-$_day'), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: Colors.grey[600], fontSize: 13)),
-        trailing: IconButton(
-          icon: const Icon(Icons.delete_outline, color: Colors.red, size: 22),
-          onPressed: () {
-            showDialog(
-              context: context,
-              builder: (context) => AlertDialog(
-                title:  Text(tr('Delete Visit Record')),
-                content:  Text(tr('Are you sure you want to delete this visit record?')),
-                actions: [
-                  TextButton(
-                    onPressed: () => Navigator.pop(context),
-                    child:  Text(tr('Cancel')),
-                  ),
-                  TextButton(
-                    onPressed: () {
-                      Navigator.pop(context);
-                      widget.onDelete();
-                    },
-                    child:  Text(tr('Delete'), style: TextStyle(color: Colors.red)),
-                  ),
-                ],
-              ),
-            );
-          },
-        ),
-        children: [
-          Container(
-            padding: const EdgeInsets.all(16.0),
-            decoration: BoxDecoration(
-              color: Colors.grey[50],
-              borderRadius: const BorderRadius.only(
-                bottomLeft: Radius.circular(12),
-                bottomRight: Radius.circular(12),
-              ),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (_isEditing) ...[
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Flexible(child: Text(tr('Visit Date: $_year-$_month-$_day'), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14))),
-                      TextButton.icon(
-                        icon: const Icon(Icons.edit_calendar, size: 18),
-                        label:  Text(tr('Edit Date')),
-                        onPressed: () => _selectDate(context),
-                        style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: _titleController,
-                    decoration: InputDecoration(
-                      labelText: tr('Title'),
-                      isDense: true,
-                      filled: true,
-                      fillColor: Colors.white,
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide.none),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: _memoController,
-                    maxLines: 3,
-                    minLines: 1,
-                    decoration: InputDecoration(
-                      labelText: tr('Memo'),
-                      isDense: true,
-                      filled: true,
-                      fillColor: Colors.white,
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide.none),
-                    ),
-                  ),
-                ] else ...[
-                  if (_displayMemo.isNotEmpty)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 12.0),
-                      child: Text(
-                        tr(_displayMemo),
-                        style: TextStyle(fontSize: 14, color: Colors.grey[800], height: 1.4),
-                      ),
-                    ),
-                ],
-
-                const SizedBox(height: 12),
-
-                if (widget.availableLocations != null && widget.availableLocations!.length > 1) ...[
-                  Text(tr("Locations included in this visit:"),
-                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Colors.grey[700])),
-                  const SizedBox(height: 8),
-                  IgnorePointer(
-                    ignoring: !_isEditing,
-                    child: Wrap(
-                      spacing: 8.0,
-                      runSpacing: 4.0,
-                      children: widget.availableLocations!.map((loc) {
-                        final isChecked = widget.visitDate.visitedDetails.contains(loc.name);
-                        return FilterChip(
-                          label: Text(loc.name, style: const TextStyle(fontSize: 12)),
-                          selected: isChecked,
-                          selectedColor: themeColor.withOpacity(0.2),
-                          checkmarkColor: themeColor,
-                          backgroundColor: Colors.white,
-                          shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(8),
-                              side: BorderSide(color: Colors.grey.shade300)
-                          ),
-                          onSelected: (bool selected) {
-                            _toggleLocationInVisit(loc.name, selected);
-                          },
-                        );
-                      }).toList(),
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                ],
-
-                if (_currentPhotos.isNotEmpty || _isEditing)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 8.0),
-                    child: SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      clipBehavior: Clip.none,
-                      child: Row(
-                        children: [
-                          if (_isEditing)
-                            Container(
-                              margin: const EdgeInsets.only(right: 12),
-                              decoration: BoxDecoration(
-                                color: Colors.white,
-                                borderRadius: BorderRadius.circular(8),
-                                border: Border.all(color: Colors.grey.shade300),
-                              ),
-                              child: IconButton(
-                                icon: const Icon(Icons.add_photo_alternate, color: Colors.grey),
-                                onPressed: () => _pickImage(ImageSource.gallery),
-                              ),
-                            ),
-                          ..._currentPhotos.asMap().entries.map((e) => _buildPhotoPreview(e.value, e.key)).toList(),
-                        ],
-                      ),
-                    ),
-                  ),
-
-                const SizedBox(height: 20),
-
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: [
-                    if (_isEditing) ...[
-                      TextButton(
-                        onPressed: _cancelEditing,
-                        child: Text(tr('Cancel'), style: TextStyle(color: Colors.grey[700], fontWeight: FontWeight.w600)),
-                      ),
-                      const SizedBox(width: 8),
-                      ElevatedButton.icon(
-                        onPressed: _saveChanges,
-                        icon: const Icon(Icons.save, size: 18),
-                        label:  Text(tr('Save')),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: themeColor,
-                          foregroundColor: Colors.white,
-                          elevation: 0,
-                        ),
-                      ),
-                    ] else ...[
-                      OutlinedButton.icon(
-                        onPressed: () {
-                          setState(() {
-                            _isEditing = true;
-                          });
-                        },
-                        icon: const Icon(Icons.edit, size: 16),
-                        label:  Text(tr('Edit Record')),
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: themeColor,
-                          side: BorderSide(color: themeColor.withOpacity(0.5)),
-                        ),
-                      ),
-                    ]
-                  ],
-                ),
-              ],
-            ),
-          )
-        ],
-      ),
-    );
-  }
-}

@@ -705,7 +705,7 @@ class _WorldCupResultsCardState extends State<WorldCupResultsCard> {
                   final c = byIso[r.dimensions['iso_a3']];
                   final cat = r.values['best_result'];
                   if (c == null || !groups.containsKey(cat)) continue;
-                  qualified++;
+                  if (!c.isTerritory) qualified++;
                   if (_visitedOnly &&
                       !widget.visitedCountryNames.contains(c.name)) {
                     continue;

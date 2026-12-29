@@ -83,6 +83,9 @@ ThemeData buildTheme() {
   final base = ThemeData(colorScheme: scheme, useMaterial3: true, brightness: Brightness.light);
   final text = _textTheme(base.textTheme);
   return base.copyWith(
+    popupMenuTheme: PopupMenuThemeData(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+    ),
     textTheme: text,
     scaffoldBackgroundColor: AppColors.background,
     cardTheme: const CardThemeData(

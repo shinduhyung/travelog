@@ -27,6 +27,7 @@ import 'package:jidoapp/providers/passport_provider.dart';
 import 'package:jidoapp/models/airport_model.dart';
 import 'package:jidoapp/models/country_model.dart';
 import 'package:jidoapp/models/landmarks_model.dart';
+import 'package:jidoapp/widgets/landmark_detail_sheet.dart' show landmarkImageUrlCandidates;
 import 'package:jidoapp/widgets/landmark_photo.dart';
 
 const List<String> _defaultPopularCountries = [
@@ -185,7 +186,8 @@ class _OnboardingTutorialScreenState extends State<OnboardingTutorialScreen>
       final airportProvider = context.read<AirportProvider>();
       airportProvider.updateHubStatus(_selectedHubAirport!, true);
       if (!airportProvider.isVisited(_selectedHubAirport!)) {
-        airportProvider.addVisitEntry(_selectedHubAirport!);
+        // 집 공항으로 고른 것뿐이라 다녀온 날짜는 모른다.
+        airportProvider.addVisitEntry(_selectedHubAirport!, undated: true);
       }
     }
     for (final lmName in _visitedHighlights) {
@@ -462,13 +464,14 @@ class _Step1PassportAirportState extends State<_Step1PassportAirport> {
       final String jsonStr =
       await rootBundle.loadString('assets/hub_airport.json');
       final Map<String, dynamic> data = json.decode(jsonStr);
+      if (!mounted) return;
       setState(() {
         _hubAirports = data.map((k, v) =>
             MapEntry(k, List<String>.from(v as List)));
         _loadingHub = false;
       });
     } catch (e) {
-      setState(() => _loadingHub = false);
+      if (mounted) setState(() => _loadingHub = false);
     }
   }
 
@@ -1303,7 +1306,7 @@ class _LandmarkCard extends StatelessWidget {
             ClipRRect(
               borderRadius: BorderRadius.circular(14),
               child: LandmarkPhoto(
-                urls: landmarkCardImageUrls(landmark),
+                urls: landmarkImageUrlCandidates(landmark),
                 width: double.infinity, height: double.infinity,
                 placeholder: Container(
                   color: Colors.white.withOpacity(0.12),
@@ -1601,7 +1604,7 @@ class _GawcCityCard extends StatelessWidget {
                   const SizedBox(width: 5),
                   Expanded(
                     child: Text(
-                      tr(displayName),
+                      displayName,
                       style: GoogleFonts.poppins(
                         color: Colors.white,
                         fontSize: 9.5,

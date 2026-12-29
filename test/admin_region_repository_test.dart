@@ -44,19 +44,20 @@ void main() {
       expect(all.values.where((r) => r.every((v) => v.isWholeArea)).length, 25);
       expect(
         all.values.expand((r) => r).where((r) => !r.isWholeArea).length,
-        4501, // Malta 68 councils -> 6 districts (2026-11)
+        3410, // Jervis Bay, Macquarie and Lord Howe are not states: hidden. 2026-12-27: 80 countries redrawn at first-level regions (tool/statedex/new_regions.py, new_regions_v3.py)
       );
     },
   );
 
   // Crimea (UA-43) and Sevastopol (UA-40) moved from RU to UA on 2026-11-24;
-  // every other original key is unchanged.
-  test('original 30-country names and visit keys remain identical', () async {
+  // every other original key is unchanged. Wrong or misspelled source names
+  // were corrected on 2026-12-24 (tool/admin1_overrides/apply.py NAME_FIXES).
+  // AE, ES, FR, GB, ID, IT, NL, PH, RU and VN were redrawn on 2026-12-27 (tool/statedex/new_regions*.py).
+  test('names and visit keys of untouched original countries remain identical', () async {
     final data = jsonDecode(
       await rootBundle.loadString('assets/admin1_regions.geojson'),
     );
     const legacy = {
-      'AE',
       'AR',
       'AT',
       'AU',
@@ -66,25 +67,16 @@ void main() {
       'CN',
       'DE',
       'EG',
-      'ES',
-      'FR',
-      'GB',
       'GR',
-      'ID',
       'IN',
-      'IT',
       'JP',
       'KR',
       'MX',
       'MY',
-      'NL',
-      'PH',
       'PT',
-      'RU',
       'TH',
       'TR',
       'US',
-      'VN',
       'ZA',
     };
     final rows = <List<String>>[];
@@ -107,9 +99,12 @@ void main() {
       }
       return 0;
     });
+    // Two display names changed, with the same ISO visit keys.
+    expect(rows.singleWhere((r) => r.last == 'TR-46'), ['TR', 'Kahramanmaraş', 'TR-46']);
+    expect(rows.singleWhere((r) => r.last == 'TR-67'), ['TR', 'Zonguldak', 'TR-67']);
     expect(
       sha256.convert(utf8.encode(jsonEncode(rows))).toString(),
-      'b7dc78914d70396e43db925bd2aebdc538f3f79eb30064d819649e0f1a365368',
+      '2783c5ab60a0d1fbc78ff9effd01b7babd651efc14d9f2fb7970b4fe9abdcc84',
     );
   });
 
@@ -125,11 +120,9 @@ void main() {
           reason: iso,
         );
       }
-      final kazakhstan = all['KZ']!
-          .where((r) => r.iso31662 == 'KZ-ALA')
-          .toList();
-      expect(kazakhstan.length, 2);
-      expect(kazakhstan[0].stableKey, isNot(kazakhstan[1].stableKey));
+      final almaty = all['KZ']!.where((r) => r.name.startsWith('Almaty')).toList();
+      expect(almaty.length, 2); // the city and the region around it
+      expect(almaty[0].stableKey, isNot(almaty[1].stableKey));
     },
   );
 
@@ -223,6 +216,66 @@ void main() {
 
     expect(countryAt(const LatLng(45.0, 34.1)), 'UA'); // central Crimea
     expect(countryAt(const LatLng(55.75, 37.62)), 'RU'); // Moscow
+  });
+
+  test('source names that belonged to another region are corrected', () async {
+    final all = await AdminRegionRepository.loadAll();
+    String nameAt(String iso, LatLng point) =>
+        all[iso]!.singleWhere((r) => isPointInRegion(point, r.polygonsData)).name;
+    expect(nameAt('GB', const LatLng(53.39, -3.05)), 'North West');
+    expect(nameAt('AF', const LatLng(33.72, 66.13)), 'Daykundi');
+    expect(nameAt('VN', const LatLng(10.957, 106.843)), 'Đồng Nai');
+    expect(all['AE']!.length, 7);
+  });
+
+  test('Norway opens on the mainland, not down to Bouvet Island', () async {
+    final all = await AdminRegionRepository.loadAll();
+    final bounds = AdminRegionRepository.fitBoundsFor('NO', all['NO']!)!;
+    expect(bounds.north - bounds.south, lessThan(20));
+  });
+
+  test('new maps: every migrated key exists and split regions are cleared', () async {
+    final table = jsonDecode(
+      File('assets/admin1_key_migration.json').readAsStringSync(),
+    ) as Map<String, dynamic>;
+    final all = await AdminRegionRepository.loadAll();
+    final live = {for (final r in all.values.expand((r) => r)) r.stableKey};
+    for (final move in table['moves'] as List) {
+      final keys = (move['keys'] as Map).cast<String, String>();
+      expect(keys.values.where((k) => !live.contains(k)), isEmpty, reason: move['to']);
+      expect(keys.keys.toSet().intersection((move['drop'] as List? ?? []).toSet()), isEmpty);
+    }
+    for (final (iso, n) in [
+      ('ES', 19), ('GB', 12), ('NO', 16), ('IE', 26), ('IS', 8), ('HU', 20), ('VN', 34),
+      ('ID', 38), ('PH', 18), ('MA', 12), ('LK', 9), ('NP', 7), ('KH', 25), ('IT', 20),
+      ('NZ', 17), ('TW', 22), ('DK', 4), ('LA', 18), ('TN', 24), ('MG', 24),
+      ('FR', 18), ('SI', 12), ('LV', 5), ('UG', 4), ('MK', 8), ('AZ', 14), ('XK', 7), ('BF', 17), ('BI', 5), ('GN', 10), ('KE', 47), ('DZ', 69), ('GH', 16), ('CD', 26), ('ET', 14), ('PS', 16),
+    ]) {
+      expect(all[iso]!.map((r) => r.stableKey).toSet(), hasLength(n), reason: iso);
+    }
+    final visited = <String, Set<String>>{
+      'GBR': {'GB-DRY', 'GB-STB'}, // both now Northern Ireland
+      'IDN': {'ID-PA', 'Kalimantan Barat'}, // Papua was split in 2022: cleared
+      'NPL': {'NP-JA', 'NP-KA'},
+    };
+    expect(SubregionProvider.migrateVisitedRegionKeys(visited, table), isTrue);
+    expect(visited, {
+      'GBR': {'GB-NIR'},
+      'IDN': {'ID-KB'},
+      'NPL': {'NP-P6'},
+    });
+  });
+
+  test('moves already finished on this device are not repeated', () {
+    final table = {
+      'moves': [
+        {'version': 2, 'from': 'NPL', 'to': 'NPL', 'keys': {'NP-A': 'NP-B'}, 'drop': ['NP-C']},
+        {'version': 3, 'from': 'FRA', 'to': 'FRA', 'keys': {'FR-75': 'FR-IDF'}},
+      ],
+    };
+    final visited = {'NPL': {'NP-A', 'NP-C'}, 'FRA': {'FR-75'}};
+    expect(SubregionProvider.migrateVisitedRegionKeys(visited, table, done: 2), isTrue);
+    expect(visited, {'NPL': {'NP-A', 'NP-C'}, 'FRA': {'FR-IDF'}});
   });
 
   test('saved region keys migrate to the new regions once', () {

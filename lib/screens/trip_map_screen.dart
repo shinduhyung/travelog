@@ -10,18 +10,31 @@ import 'package:latlong2/latlong.dart';
 import 'dart:async';
 import 'package:jidoapp/models/airport_model.dart';
 import 'package:jidoapp/models/city_model.dart'; // City 모델 임포트
+import 'package:jidoapp/models/city_visit_detail_model.dart';
+import 'package:jidoapp/models/country_model.dart';
 import 'package:jidoapp/models/trip_log_entry.dart';
 import 'package:jidoapp/providers/airport_provider.dart';
 import 'package:jidoapp/providers/city_provider.dart';
 import 'package:jidoapp/providers/country_provider.dart';
-import 'package:jidoapp/my_tile_layer.dart';
+import 'package:jidoapp/providers/trip_log_provider.dart';
+import 'package:jidoapp/trips/trip_art.dart' show TripArt;
+import 'package:jidoapp/trips/trip_facts.dart' show TripStop, daysBetween;
+import 'package:jidoapp/trips/trip_items.dart' show TripFieldType, TripItemKind, followCities, followFlags, readLength, tripItems;
+import 'package:jidoapp/trips/trip_globe_map.dart';
+import 'package:jidoapp/trips/trip_map_style.dart' show TripMapCredit, TripMapStyle, TripMapStyleButton, TripTiles;
+import 'package:jidoapp/trips/trip_map.dart' show centredPoints, gatherPoints, unwrapRoute, wrapLongitude;
+import 'package:jidoapp/trips/trip_pins.dart';
+import 'package:jidoapp/trips/trip_pin_style.dart';
+import 'package:jidoapp/trips/trip_style.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:intl/intl.dart'; // 🆕 이 줄을 추가하세요.
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'dart:developer' as developer; // developer.log 사용을 위해 추가
 import 'package:collection/collection.dart'; // firstWhereOrNull 사용을 위해 추가
+import 'package:jidoapp/utils/trip_places.dart';
 
 // 마커에 대한 원본 데이터를 저장하기 위한 내부 클래스 (파일 최상단으로 이동)
 class _MarkerData {
@@ -31,6 +44,7 @@ class _MarkerData {
   final String cityDisplayName; // 표시될 도시/공항 이름
   final Color markerColor; // 마커 색상
   final String? countryIsoA2; // 국가 코드 (국기 표시용)
+  final String? entryId; // 소속 TripLogEntry ID
 
   _MarkerData({
     required this.point,
@@ -39,6 +53,7 @@ class _MarkerData {
     required this.cityDisplayName,
     required this.markerColor,
     this.countryIsoA2,
+    this.entryId,
   });
 
   // Equals와 hashCode를 오버라이드하여 Set에서 객체 비교가 가능하도록 함
@@ -52,18 +67,21 @@ class _MarkerData {
               duration == other.duration &&
               cityDisplayName == other.cityDisplayName &&
               markerColor == other.markerColor &&
-              countryIsoA2 == other.countryIsoA2;
+              countryIsoA2 == other.countryIsoA2 &&
+              entryId == other.entryId;
 
   @override
   int get hashCode =>
-      point.hashCode ^ markerChar.hashCode ^ duration.hashCode ^ cityDisplayName.hashCode ^ markerColor.hashCode ^ countryIsoA2.hashCode;
+      Object.hash(point, markerChar, duration, cityDisplayName, markerColor, countryIsoA2, entryId);
 }
 
 // TripLeg에 Key를 부여하여 선택 및 수정을 용이하게 함
 class EditableTripLeg extends TripLeg {
   final Key key;
   final Color customColor;
+  final bool colorPicked; // 사용자가 직접 고른 색
   final String lineStyle;
+  final bool stylePicked; // 이 구간만 직접 고른 선 모양
   final int sequence; // 🆕 이 줄 추가!
 
   EditableTripLeg({
@@ -74,14 +92,19 @@ class EditableTripLeg extends TripLeg {
     String? transportIdentifier,
     String? companyName,
     String? date,
+    String? departureTime,
+    String? arrivalTime,
     String? duration,
     Airport? originAirport,
     Airport? destinationAirport,
     String? originCityName,
     String? destinationCityName,
     Color? customColor,
+    this.colorPicked = false,
+    this.stylePicked = false,
     String? lineStyle,
     int? sequence,
+    String? entryId,
   }) : customColor = customColor ?? Colors.blue,
         lineStyle = lineStyle ?? "solid",
         sequence = sequence ?? 0,
@@ -92,11 +115,14 @@ class EditableTripLeg extends TripLeg {
         transportIdentifier: transportIdentifier,
         companyName: companyName,
         date: date,
+        departureTime: departureTime,
+        arrivalTime: arrivalTime,
         duration: duration,
         originAirport: originAirport,
         destinationAirport: destinationAirport,
         originCityName: originCityName,
         destinationCityName: destinationCityName,
+        entryId: entryId,
       );
 
   // EditableTripLeg의 속성을 변경하여 새로운 인스턴스를 생성하는 copyWith
@@ -107,14 +133,19 @@ class EditableTripLeg extends TripLeg {
     String? transportIdentifier,
     String? companyName,
     String? date,
+    String? departureTime,
+    String? arrivalTime,
     String? duration,
     Airport? originAirport,
     Airport? destinationAirport,
     String? originCityName,
     String? destinationCityName,
     Color? customColor,
+    bool? colorPicked,
+    bool? stylePicked,
     String? lineStyle,
-    int? sequence,  // 이 줄 추가
+    int? sequence,
+    String? entryId,
   }) {
     return EditableTripLeg(
       key: key,
@@ -124,17 +155,20 @@ class EditableTripLeg extends TripLeg {
       transportIdentifier: transportIdentifier ?? this.transportIdentifier,
       companyName: companyName ?? this.companyName,
       date: date ?? this.date,
+      departureTime: departureTime ?? this.departureTime,
+      arrivalTime: arrivalTime ?? this.arrivalTime,
       duration: duration ?? this.duration,
       originAirport: originAirport ?? this.originAirport,
       destinationAirport: destinationAirport ?? this.destinationAirport,
       originCityName: originCityName ?? this.originCityName,
       destinationCityName: destinationCityName ?? this.destinationCityName,
       customColor: customColor ?? this.customColor,
+      colorPicked: colorPicked ?? this.colorPicked,
+      stylePicked: stylePicked ?? (this.stylePicked || lineStyle != null),
       lineStyle: lineStyle ?? this.lineStyle,
-      sequence: sequence ?? this.sequence,  // 이 줄 추가
-
+      sequence: sequence ?? this.sequence,
+      entryId: entryId ?? this.entryId,
     );
-
   }
 }
 
@@ -170,12 +204,15 @@ class TripLeg {
   final String? transportIdentifier;
   final String? companyName;
   final String? date;
+  final String? departureTime;
+  final String? arrivalTime;
   final String? duration;
   final Airport? originAirport;
   final Airport? destinationAirport;
   final String? originCityName;
   final String? destinationCityName;
   final int sequence; // 🆕 추가
+  final String? entryId;
 
 
   bool isRoundTrip = false;
@@ -188,12 +225,15 @@ class TripLeg {
     this.transportIdentifier,
     this.companyName,
     this.date,
+    this.departureTime,
+    this.arrivalTime,
     this.duration,
     this.originAirport,
     this.destinationAirport,
     this.originCityName,
     this.destinationCityName,
     this.sequence = 0, // 🆕 기본값
+    this.entryId,
   });
 
   Color get legColor {
@@ -215,10 +255,20 @@ class TripMapScreen extends StatefulWidget {
   final AiSummary summary;
   final List<Map<String, dynamic>> matchedCitiesWithDetails;
 
+  /// What the traveller kept of each city, for the pins.
+  final Map<String, TripStopNote> notes;
+
+  /// Owning trip ID(s) so Edit Mode changes persist via [TripLogProvider].
+  final String? entryId;
+  final List<TripLogEntry>? entries;
+
   const TripMapScreen({
     super.key,
     required this.summary,
     required this.matchedCitiesWithDetails,
+    this.notes = const {},
+    this.entryId,
+    this.entries,
   });
 
   @override
@@ -227,7 +277,13 @@ class TripMapScreen extends StatefulWidget {
 
 class _TripMapScreenState extends State<TripMapScreen>
     with TickerProviderStateMixin {
+  static const _stylesPrefsKey = 'trip_map_transport_styles_v1';
+
   final MapController _mapController = MapController();
+  late AiSummary _activeSummary = widget.summary;
+  late List<Map<String, dynamic>> _activeMatchedCities = [
+    for (final m in widget.matchedCitiesWithDetails) Map<String, dynamic>.from(m),
+  ];
   Map<String, List<Map<String, dynamic>>>? _cachedTransportData;
 
 
@@ -239,108 +295,57 @@ class _TripMapScreenState extends State<TripMapScreen>
   bool _showCitiesAirportsIcons = true; // New state for Cities/Airports Icons switch
   bool _showCitiesAirportsNames = true; // New state for Cities/Airports Names switch
   bool _showTransportation = true; // New state for Transportation switch
-  String? _selectedTransportId; // 선택된 교통편의 고유 ID
+  Key? _selectedTransportId; // 선택된 교통편의 고유 ID
   double _markerIconSize = 1.0; // 아이콘 크기 배율 (0.5 ~ 2.0)
   double _markerNameSize = 1.0; // 이름 크기 배율 (0.5 ~ 2.0)
   double _transportationWidth = 1.0; // 경로 굵기 배율 (0.5 ~ 3.0)
 
   Widget _buildAnimationControlPanel() {
     return Positioned(
-      top: 100, // AppBar 아래쪽
-      left: 20,
-      right: 20,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        decoration: BoxDecoration(
-          color: Colors.black.withOpacity(0.8),
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: Colors.white.withOpacity(0.2)),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withOpacity(0.3),
-              blurRadius: 10,
-              offset: const Offset(0, 5),
+      top: MediaQuery.paddingOf(context).top + 64,
+      left: 16,
+      right: 16,
+      child: Center(
+        child: Material(
+          color: Colors.white,
+          elevation: 6,
+          borderRadius: BorderRadius.circular(24),
+          child: Padding(
+            padding: const EdgeInsets.all(5),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final (speed, label) in const [(.5, '0.5x'), (1.0, '1x'), (2.0, '2x')])
+                  Semantics(
+                    selected: _animationSpeedMultiplier == speed,
+                    button: true,
+                    label: '${tr('Speed:')} $label',
+                    excludeSemantics: true,
+                    child: InkWell(
+                      onTap: () => setState(() {
+                        _animationSpeedMultiplier = speed;
+                        _updateAnimationSpeed();
+                      }),
+                      borderRadius: BorderRadius.circular(20),
+                      child: Container(
+                        constraints: const BoxConstraints(minWidth: 60, minHeight: 40),
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: _animationSpeedMultiplier == speed ? tripInk : Colors.transparent,
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: Text(label, style: TripText.button.copyWith(color: _animationSpeedMultiplier == speed ? Colors.white : tripInk)),
+                      ),
+                    ),
+                  ),
+              ],
             ),
-          ],
-        ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-          children: [
-            // 속도 조절 라벨
-            Flexible(
-              child: Text(
-                tr('Speed:'),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: 14,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-            ),
-            // 감속 버튼 (1시간당 1초)
-            _buildAnimationButton(
-              icon: Icons.speed,
-              label: '0.5x',
-              color: _animationSpeedMultiplier == 0.5 ? Colors.yellow : Colors.orange,
-              onPressed: () {
-                setState(() {
-                  _animationSpeedMultiplier = 0.5;
-                  _updateAnimationSpeed();
-                });
-              },
-            ),
-            // 기본속도 버튼 (1시간당 2초)
-            _buildAnimationButton(
-              icon: Icons.play_circle_outline,
-              label: '1x',
-              color: _animationSpeedMultiplier == 1.0 ? Colors.yellow : Colors.blue,
-              onPressed: () {
-                setState(() {
-                  _animationSpeedMultiplier = 1.0;
-                  _updateAnimationSpeed();
-                });
-              },
-            ),
-            // 가속 버튼 (1시간당 4초)
-            _buildAnimationButton(
-              icon: Icons.fast_forward,
-              label: '2x',
-              color: _animationSpeedMultiplier == 2.0 ? Colors.yellow : Colors.purple,
-              onPressed: () {
-                setState(() {
-                  _animationSpeedMultiplier = 2.0;
-                  _updateAnimationSpeed();
-                });
-              },
-            ),
-          ],
+          ),
         ),
       ),
     );
   }
 
-  // 애니메이션 속도 조절 버튼 위젯 헬퍼
-  Widget _buildAnimationButton({
-    required IconData icon,
-    required String label,
-    required Color color,
-    required VoidCallback onPressed,
-  }) {
-    return Column(
-      children: [
-        IconButton(
-          icon: Icon(icon, color: color),
-          onPressed: onPressed,
-        ),
-        Text(
-          tr(label),
-          style: TextStyle(color: color, fontSize: 10),
-        ),
-      ],
-    );
-  }
 
   Map<String, String> _transportLineStyles = {
     'flight': 'solid',
@@ -349,6 +354,11 @@ class _TripMapScreenState extends State<TripMapScreen>
     'ferry': 'wavy',
     'car': 'shadow',
   };
+  Map<String, int> _transportColors = {};
+  bool _isStylePanelExpanded = false;
+
+  String? get _primaryEntryId =>
+      widget.entryId ?? widget.entries?.firstOrNull?.id;
 
   // 여기에 새 변수들 추가!
   bool _showLocationPanel = false;  // 위치 패널 표시 여부
@@ -359,6 +369,7 @@ class _TripMapScreenState extends State<TripMapScreen>
   Map<Key, AnimationController> _legAnimationControllers = {};
   Map<Key, Animation<double>> _legAnimations = {};
   bool _isAnimationPlaying = false;
+  AnimationController? _pausedController; // 일시정지한 구간
   double _animationSpeedMultiplier = 1.0; // 기본 속도 (1시간당 2초)
   DateTime? _currentTripTime; // 🆕 이 줄을 추가하세요.
 
@@ -370,6 +381,8 @@ class _TripMapScreenState extends State<TripMapScreen>
 
   List<Marker> _currentLocationMarkers = [];
   List<EditableTripLeg> _currentTripLegs = []; // 이제 TripLeg 대신 EditableTripLeg 사용
+  /// 처음에 지도에 그린 경로 (수단, 출발지, 도착지, 날짜)
+  Set<(String, String?, String?, String?)> _placedLegs = {};
   List<CityStay> _cityStays = []; // 도시 체류 정보 리스트
   // 지도 클릭으로 새로운 마커를 추가할 때 임시로 저장될 위치
   LatLng? _newMarkerLatLng;
@@ -386,31 +399,61 @@ class _TripMapScreenState extends State<TripMapScreen>
   @override
   void initState() {
     super.initState();
+    TripArt.loadStickers();
+    TripPlayback.changes.addListener(_updateAnimationSpeed);
+    _loadSavedTransportStyles();
 
     _tripLegsFuture = _loadTripLegs().then((legs) {
+      if (!mounted) return legs;
+      final savedRoutes = [
+        ..._activeSummary.mapRoutes,
+        if (widget.entries != null && widget.entries!.length > 1)
+          for (final e in widget.entries!) ...?e.summary?.mapRoutes,
+      ];
       setState(() {
+        _placedLegs = {for (final leg in legs) (leg.transportType, leg.originCityName, leg.destinationCityName, leg.date)};
         // 기존 TripLegs를 EditableTripLegs로 변환하여 저장
-        _currentTripLegs = legs.map((leg) => EditableTripLeg(
-          key: UniqueKey(), // 각 기존 TripLeg에 UniqueKey 부여
-          originPoint: leg.originPoint,
-          destinationPoint: leg.destinationPoint,
-          transportType: leg.transportType,
-          transportIdentifier: leg.transportIdentifier,
-          companyName: leg.companyName,
-          date: leg.date,
-          duration: leg.duration,
-          originAirport: leg.originAirport,
-          destinationAirport: leg.destinationAirport,
-          originCityName: leg.originCityName,
-          destinationCityName: leg.destinationCityName,
-          customColor: leg.legColor, // 기존 legColor를 customColor로 사용
-          // 기존 transportType에 따라 lineStyle 설정 (_buildPathLines 로직과 유사하게)
-          lineStyle: _getInitialLineStyle(leg.transportType),
-        )).toList();
+        _currentTripLegs = legs.map((leg) {
+          final saved = savedRoutes.firstWhereOrNull(
+            (r) =>
+                r['transportType'] == leg.transportType &&
+                r['origin'] == leg.originCityName &&
+                r['destination'] == leg.destinationCityName &&
+                r['date'] == leg.date &&
+                (r['identifier'] == null || r['identifier'] == leg.transportIdentifier),
+          );
+          final savedColorInt = saved?['color'] as int? ?? _transportColors[leg.transportType];
+          final hasSavedColor = (saved?['colorPicked'] == true && saved?['color'] is int) ||
+              _transportColors.containsKey(leg.transportType);
+          final savedLineStyle = saved?['stylePicked'] == true ? (saved?['lineStyle'] as String?) : null;
+          return EditableTripLeg(
+            key: UniqueKey(), // 각 기존 TripLeg에 UniqueKey 부여
+            originPoint: leg.originPoint,
+            destinationPoint: leg.destinationPoint,
+            transportType: leg.transportType,
+            transportIdentifier: leg.transportIdentifier,
+            companyName: leg.companyName,
+            date: leg.date,
+            departureTime: leg.departureTime,
+            arrivalTime: leg.arrivalTime,
+            duration: leg.duration,
+            originAirport: leg.originAirport,
+            destinationAirport: leg.destinationAirport,
+            originCityName: leg.originCityName,
+            destinationCityName: leg.destinationCityName,
+            customColor: savedColorInt != null ? Color(savedColorInt) : leg.legColor,
+            colorPicked: hasSavedColor,
+            stylePicked: savedLineStyle != null,
+            lineStyle: savedLineStyle ?? _getInitialLineStyle(leg.transportType),
+            sequence: leg.sequence,
+            entryId: leg.entryId ?? _primaryEntryId,
+          );
+        }).toList();
       });
       return legs;
     });
     _locationMarkersFuture = _loadLocationMarkers().then((markers) {
+      if (!mounted) return markers;
       setState(() {
         _currentLocationMarkers = markers;
       });
@@ -418,12 +461,100 @@ class _TripMapScreenState extends State<TripMapScreen>
     });
 
     _tripLegsFuture.then((_) {
+      if (!mounted) return;
       // 체류 정보 로드
       _loadCityStays();
       // 경로 로드가 완료된 후 애니메이션 컨트롤러 생성
       _createAnimationControllers();
     });
+  }
 
+  Future<void> _loadSavedTransportStyles() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_stylesPrefsKey);
+      if (raw == null || !mounted) return;
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return;
+      setState(() {
+        if (decoded['lineStyles'] is Map) {
+          for (final e in (decoded['lineStyles'] as Map).entries) {
+            if (e.key is String && e.value is String) {
+              _transportLineStyles[e.key as String] = e.value as String;
+            }
+          }
+        }
+        if (decoded['colors'] is Map) {
+          _transportColors = {
+            for (final e in (decoded['colors'] as Map).entries)
+              if (e.key is String && e.value is num) e.key as String: (e.value as num).toInt(),
+          };
+        }
+        if (decoded['strokeWidth'] is num) {
+          _transportationWidth = (decoded['strokeWidth'] as num).toDouble().clamp(0.5, 3.0);
+        }
+        if (decoded['markerIconSize'] is num) {
+          _markerIconSize = (decoded['markerIconSize'] as num).toDouble().clamp(0.5, 2.0);
+        }
+        if (decoded['markerNameSize'] is num) {
+          _markerNameSize = (decoded['markerNameSize'] as num).toDouble().clamp(0.5, 2.0);
+        }
+        if (decoded['showIcons'] is bool) _showCitiesAirportsIcons = decoded['showIcons'] as bool;
+        if (decoded['showNames'] is bool) _showCitiesAirportsNames = decoded['showNames'] as bool;
+        if (decoded['showTransport'] is bool) _showTransportation = decoded['showTransport'] as bool;
+
+        for (var i = 0; i < _currentTripLegs.length; i++) {
+          final leg = _currentTripLegs[i];
+          final nextStyle = leg.stylePicked ? leg.lineStyle : _getInitialLineStyle(leg.transportType);
+          final customColorVal = _transportColors[leg.transportType];
+          _currentTripLegs[i] = EditableTripLeg(
+            key: leg.key,
+            originPoint: leg.originPoint,
+            destinationPoint: leg.destinationPoint,
+            transportType: leg.transportType,
+            transportIdentifier: leg.transportIdentifier,
+            companyName: leg.companyName,
+            date: leg.date,
+            departureTime: leg.departureTime,
+            arrivalTime: leg.arrivalTime,
+            duration: leg.duration,
+            originAirport: leg.originAirport,
+            destinationAirport: leg.destinationAirport,
+            originCityName: leg.originCityName,
+            destinationCityName: leg.destinationCityName,
+            customColor: !leg.colorPicked && customColorVal != null ? Color(customColorVal) : leg.customColor,
+            colorPicked: leg.colorPicked || customColorVal != null,
+            stylePicked: leg.stylePicked,
+            lineStyle: nextStyle,
+            sequence: leg.sequence,
+            entryId: leg.entryId,
+          );
+        }
+      });
+    } catch (e) {
+      developer.log('Failed to load saved transport styles: $e', name: 'TripMapScreen');
+    }
+  }
+
+  Future<void> _saveTransportStyles() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        _stylesPrefsKey,
+        jsonEncode({
+          'lineStyles': _transportLineStyles,
+          'colors': _transportColors,
+          'strokeWidth': _transportationWidth,
+          'markerIconSize': _markerIconSize,
+          'markerNameSize': _markerNameSize,
+          'showIcons': _showCitiesAirportsIcons,
+          'showNames': _showCitiesAirportsNames,
+          'showTransport': _showTransportation,
+        }),
+      );
+    } catch (e) {
+      developer.log('Failed to save transport styles: $e', name: 'TripMapScreen');
+    }
   }
 
   String _getInitialLineStyle(String transportType) {
@@ -440,7 +571,7 @@ class _TripMapScreenState extends State<TripMapScreen>
     // 이 맵에는 ai_summary_screen.dart에서 매칭된 도시 이름과 좌표가 포함됩니다.
     // AI가 제공한 이름과 Google Maps API를 통해 얻은 정확한 이름을 모두 포함할 수 있도록 합니다.
     final Map<String, LatLng> cityLatLngMap = {};
-    for (var cityDetailMap in widget.matchedCitiesWithDetails) {
+    for (var cityDetailMap in _activeMatchedCities) {
       final City city = cityDetailMap['city'] as City;
       // 매칭된 도시의 정확한 이름 (DB/Google Maps)
       cityLatLngMap[city.name.toLowerCase()] = LatLng(city.latitude, city.longitude);
@@ -459,6 +590,45 @@ class _TripMapScreenState extends State<TripMapScreen>
         // AI가 제공한 이름 그대로도 매핑 (예: "Paris (FRA)")
         cityLatLngMap[aiProvidedName.toLowerCase()] = LatLng(city.latitude, city.longitude);
       }
+    }
+    for (final m in _activeSummary.mapMarkers) {
+      if (m['name'] is String && m['lat'] is num && m['lng'] is num) {
+        cityLatLngMap[(m['name'] as String).toLowerCase()] =
+            LatLng((m['lat'] as num).toDouble(), (m['lng'] as num).toDouble());
+      }
+    }
+    if (widget.entries != null && widget.entries!.length > 1) {
+      for (final e in widget.entries!) {
+        for (final m in e.summary?.mapMarkers ?? const <Map<String, dynamic>>[]) {
+          if (m['name'] is String && m['lat'] is num && m['lng'] is num) {
+            cityLatLngMap[(m['name'] as String).toLowerCase()] =
+                LatLng((m['lat'] as num).toDouble(), (m['lng'] as num).toDouble());
+          }
+        }
+      }
+    }
+    final allSavedRoutes = <Map<String, dynamic>>[
+      ..._activeSummary.mapRoutes,
+      if (widget.entries != null && widget.entries!.length > 1)
+        for (final e in widget.entries!) ...?e.summary?.mapRoutes,
+    ];
+    (LatLng, LatLng)? savedRoutePoints(String type, String? origin, String? dest, String? date) {
+      final hit = allSavedRoutes.firstWhereOrNull(
+        (r) =>
+            r['transportType'] == type &&
+            r['origin'] == origin &&
+            r['destination'] == dest &&
+            r['date'] == date &&
+            r['originLat'] is num &&
+            r['originLng'] is num &&
+            r['destLat'] is num &&
+            r['destLng'] is num,
+      );
+      if (hit == null) return null;
+      return (
+        LatLng((hit['originLat'] as num).toDouble(), (hit['originLng'] as num).toDouble()),
+        LatLng((hit['destLat'] as num).toDouble(), (hit['destLng'] as num).toDouble()),
+      );
     }
     // Helper to get LatLng for a city name (공항 데이터베이스 검색 로직 제거)
     Future<LatLng?> _getCityCoordinates(String? cityName) async {
@@ -483,6 +653,8 @@ class _TripMapScreenState extends State<TripMapScreen>
       } catch (e) {
         developer.log('City "$cityName" not found in DB.', name: 'TripMapScreen._getCityCoordinates');
       }
+      // 페트라처럼 도시는 아니지만 여행지로 고를 수 있는 곳
+      if (TripPlaces.named(cityName) case final p?) return LatLng(p.latitude, p.longitude);
 
       return null;
     }
@@ -491,8 +663,8 @@ class _TripMapScreenState extends State<TripMapScreen>
     int currentLegIndex = 0; // TripLeg 인덱스 초기화
 
     // Process Flights
-    final List<FlightDetail> allFlights = widget.summary.flights.expand((airlineLog) => airlineLog.flights).toList();
-    final Set<String> transitAirportsFromSummary = widget.summary.transitAirports.toSet(); // 경유 공항 목록 가져오기
+    final List<FlightDetail> allFlights = _activeSummary.flights.expand((airlineLog) => airlineLog.flights).toList();
+    final Set<String> transitAirportsFromSummary = _activeSummary.transitAirports.toSet(); // 경유 공항 목록 가져오기
 
     for (int i = 0; i < allFlights.length; i++) {
       final flightDetail = allFlights[i];
@@ -522,16 +694,17 @@ class _TripMapScreenState extends State<TripMapScreen>
         }
       }
 
+      final fallbackFlightPts = savedRoutePoints('flight', flightDetail.origin, flightDetail.destination, flightDetail.flightDate);
       // 2. 공항을 찾지 못했다면 도시 이름으로 좌표 찾기
       if (originAirport == null) {
-        originCityPoint = await _getCityCoordinates(flightDetail.origin);
+        originCityPoint = await _getCityCoordinates(flightDetail.origin) ?? fallbackFlightPts?.$1;
         if (originCityPoint == null) {
           developer.log('Could not resolve origin city/airport for flight: ${flightDetail.origin}', name: 'TripMapScreen._loadTripLegs');
           continue; // 출발지 또는 목적지 불분명 시 건너뛰기
         }
       }
       if (destinationAirport == null) {
-        destinationCityPoint = await _getCityCoordinates(flightDetail.destination);
+        destinationCityPoint = await _getCityCoordinates(flightDetail.destination) ?? fallbackFlightPts?.$2;
         if (destinationCityPoint == null) {
           developer.log('Could not resolve destination city/airport for flight: ${flightDetail.destination}', name: 'TripMapScreen._loadTripLegs');
           continue; // 출발지 또는 목적지 불분명 시 건너뛰기
@@ -590,15 +763,17 @@ class _TripMapScreenState extends State<TripMapScreen>
         destinationPoint: finalDestinationPoint,
         transportType: 'flight',
         transportIdentifier: flightDetail.flightNumber,
-        companyName: widget.summary.flights.firstWhere((log) => log.flights.contains(flightDetail)).airlineName,
+        companyName: _activeSummary.flights.firstWhere((log) => log.flights.contains(flightDetail)).airlineName,
         date: flightDetail.flightDate,
+        departureTime: flightDetail.departureTime,
+        arrivalTime: flightDetail.arrivalTime,
         duration: finalFlightDuration, // 수정된 부분
         originAirport: originAirport,
         destinationAirport: destinationAirport,
         originCityName: flightDetail.origin,
         destinationCityName: flightDetail.destination,
-        sequence: flightDetail.sequence ?? 0, // 🆕 추가
-
+        sequence: flightDetail.sequence,
+        entryId: _findOwningEntryIdForLeg('flight', flightDetail.origin, flightDetail.destination, flightDetail.flightDate),
       );
 
       // 경유 항공편 처리 로직 (이전과 동일)
@@ -606,7 +781,7 @@ class _TripMapScreenState extends State<TripMapScreen>
         if (transitAirportsFromSummary.contains(currentLeg.originAirport!.iataCode) ||
             transitAirportsFromSummary.contains(currentLeg.destinationAirport!.iataCode)
         ) {
-          if (i > 0 && tripLegs.last.transportType == 'flight' &&
+          if (tripLegs.isNotEmpty && tripLegs.last.transportType == 'flight' &&
               tripLegs.last.destinationAirport?.iataCode == currentLeg.originAirport?.iataCode &&
               transitAirportsFromSummary.contains(currentLeg.originAirport!.iataCode)) {
             currentLeg.legIndex = tripLegs.last.legIndex;
@@ -624,38 +799,15 @@ class _TripMapScreenState extends State<TripMapScreen>
       }
       tripLegs.add(currentLeg);
     }
-    print('🔍 ===== AI Summary 원본 데이터 확인 =====');
-    for (final trainLog in widget.summary.trains) {
-      print('🚆 Train: ${trainLog.origin} → ${trainLog.destination}, Date: ${trainLog.date}, Sequence: ${trainLog.sequence}');
-    }
-    for (final airlineLog in widget.summary.flights) {
-      for (final flight in airlineLog.flights) {
-        print('✈️ Flight: ${flight.origin} → ${flight.destination}, Date: ${flight.flightDate}, Sequence: ${flight.sequence}');
-      }
-    }
-
-    for (final bus in widget.summary.buses) {
-      print('🚌 Bus: ${bus.origin} → ${bus.destination}, Date: ${bus.date}, Sequence: ${bus.sequence}');
-    }
-
-    for (final ferry in widget.summary.ferries) {
-      print('⛴️ Ferry: ${ferry.origin} → ${ferry.destination}, Date: ${ferry.date}, Sequence: ${ferry.sequence}');
-    }
-
-    for (final car in widget.summary.cars) {
-      print('🚗 Car: ${car.origin} → ${car.destination}, Date: ${car.date}, Sequence: ${car.sequence}');
-    }
-
-
     // Process Trains
-    for (final trainLog in widget.summary.trains) {
-      // trainLog.origin, trainLog.destination이 String? 타입이므로, null 체크 후 함수 호출
+    for (final trainLog in _activeSummary.trains) {
       if (trainLog.origin == null || trainLog.destination == null) {
         developer.log('Skipping train log due to null origin or destination: ${trainLog.origin} -> ${trainLog.destination}', name: 'TripMapScreen._loadTripLegs');
         continue;
       }
-      LatLng? originPoint = await _getCityCoordinates(trainLog.origin); // 도시 좌표 검색 함수 사용
-      LatLng? destinationPoint = await _getCityCoordinates(trainLog.destination); // 도시 좌표 검색 함수 사용
+      final fallbackPts = savedRoutePoints('train', trainLog.origin, trainLog.destination, trainLog.date);
+      LatLng? originPoint = await _getCityCoordinates(trainLog.origin) ?? fallbackPts?.$1;
+      LatLng? destinationPoint = await _getCityCoordinates(trainLog.destination) ?? fallbackPts?.$2;
 
       if (originPoint != null && destinationPoint != null) {
         String finalTrainDuration = trainLog.duration ?? 'Unknown';
@@ -663,14 +815,16 @@ class _TripMapScreenState extends State<TripMapScreen>
           originPoint: originPoint,
           destinationPoint: destinationPoint,
           transportType: 'train',
+          transportIdentifier: trainLog.trainNumber,
           companyName: trainLog.trainCompany,
           date: trainLog.date,
+          departureTime: trainLog.departureTime,
+          arrivalTime: trainLog.arrivalTime,
           duration: finalTrainDuration,
           originCityName: trainLog.origin,
           destinationCityName: trainLog.destination,
-          sequence: trainLog.sequence ?? 0, // 🆕 추가
-
-
+          sequence: trainLog.sequence,
+          entryId: _findOwningEntryIdForLeg('train', trainLog.origin, trainLog.destination, trainLog.date),
         )..legIndex = currentLegIndex++);
       } else {
         developer.log('Skipping train log due to missing coordinates for: ${trainLog.origin} -> ${trainLog.destination}', name: 'TripMapScreen._loadTripLegs');
@@ -678,13 +832,14 @@ class _TripMapScreenState extends State<TripMapScreen>
     }
 
     // Process Buses
-    for (final busLog in widget.summary.buses) {
+    for (final busLog in _activeSummary.buses) {
       if (busLog.origin == null || busLog.destination == null) {
         developer.log('Skipping bus log due to null origin or destination: ${busLog.origin} -> ${busLog.destination}', name: 'TripMapScreen._loadTripLegs');
         continue;
       }
-      LatLng? originPoint = await _getCityCoordinates(busLog.origin); // 도시 좌표 검색 함수 사용
-      LatLng? destinationPoint = await _getCityCoordinates(busLog.destination); // 도시 좌표 검색 함수 사용
+      final fallbackPts = savedRoutePoints('bus', busLog.origin, busLog.destination, busLog.date);
+      LatLng? originPoint = await _getCityCoordinates(busLog.origin) ?? fallbackPts?.$1;
+      LatLng? destinationPoint = await _getCityCoordinates(busLog.destination) ?? fallbackPts?.$2;
 
       if (originPoint != null && destinationPoint != null) {
         String finalBusDuration = busLog.duration ?? 'Unknown';
@@ -694,11 +849,13 @@ class _TripMapScreenState extends State<TripMapScreen>
           transportType: 'bus',
           companyName: busLog.busCompany,
           date: busLog.date,
-          duration: finalBusDuration,  // ← 이렇게 바뀜
+          departureTime: busLog.departureTime,
+          arrivalTime: busLog.arrivalTime,
+          duration: finalBusDuration,
           originCityName: busLog.origin,
           destinationCityName: busLog.destination,
-          sequence: busLog.sequence ?? 0, // 🆕 추가
-
+          sequence: busLog.sequence,
+          entryId: _findOwningEntryIdForLeg('bus', busLog.origin, busLog.destination, busLog.date),
         )..legIndex = currentLegIndex++);
       } else {
         developer.log('Skipping bus log due to missing coordinates for: ${busLog.origin} -> ${busLog.destination}', name: 'TripMapScreen._loadTripLegs');
@@ -706,13 +863,14 @@ class _TripMapScreenState extends State<TripMapScreen>
     }
 
     // Process Ferries
-    for (final ferryLog in widget.summary.ferries) {
+    for (final ferryLog in _activeSummary.ferries) {
       if (ferryLog.origin == null || ferryLog.destination == null) {
         developer.log('Skipping ferry log due to null origin or destination: ${ferryLog.origin} -> ${ferryLog.destination}', name: 'TripMapScreen._loadTripLegs');
         continue;
       }
-      LatLng? originPoint = await _getCityCoordinates(ferryLog.origin); // 도시 좌표 검색 함수 사용
-      LatLng? destinationPoint = await _getCityCoordinates(ferryLog.destination); // 도시 좌표 검색 함수 사용
+      final fallbackPts = savedRoutePoints('ferry', ferryLog.origin, ferryLog.destination, ferryLog.date);
+      LatLng? originPoint = await _getCityCoordinates(ferryLog.origin) ?? fallbackPts?.$1;
+      LatLng? destinationPoint = await _getCityCoordinates(ferryLog.destination) ?? fallbackPts?.$2;
 
       if (originPoint != null && destinationPoint != null) {
         String finalFerryDuration = ferryLog.duration ?? 'Unknown';
@@ -723,11 +881,13 @@ class _TripMapScreenState extends State<TripMapScreen>
           transportType: 'ferry',
           companyName: ferryLog.ferryName,
           date: ferryLog.date,
+          departureTime: ferryLog.departureTime,
+          arrivalTime: ferryLog.arrivalTime,
           duration: finalFerryDuration,
           originCityName: ferryLog.origin,
           destinationCityName: ferryLog.destination,
-          sequence: ferryLog.sequence ?? 0, // 🆕 추가
-
+          sequence: ferryLog.sequence,
+          entryId: _findOwningEntryIdForLeg('ferry', ferryLog.origin, ferryLog.destination, ferryLog.date),
         )..legIndex = currentLegIndex++);
       } else {
         developer.log('Skipping ferry log due to missing coordinates for: ${ferryLog.origin} -> ${ferryLog.destination}', name: 'TripMapScreen._loadTripLegs');
@@ -736,13 +896,14 @@ class _TripMapScreenState extends State<TripMapScreen>
 
 
     // Process Cars
-    for (final carLog in widget.summary.cars) {
+    for (final carLog in _activeSummary.cars) {
       if (carLog.origin == null || carLog.destination == null) {
         developer.log('Skipping car log due to null origin or destination: ${carLog.origin} -> ${carLog.destination}', name: 'TripMapScreen._loadTripLegs');
         continue;
       }
-      LatLng? originPoint = await _getCityCoordinates(carLog.origin); // 도시 좌표 검색 함수 사용
-      LatLng? destinationPoint = await _getCityCoordinates(carLog.destination); // 도시 좌표 검색 함수 사용
+      final fallbackPts = savedRoutePoints('car', carLog.origin, carLog.destination, carLog.date);
+      LatLng? originPoint = await _getCityCoordinates(carLog.origin) ?? fallbackPts?.$1;
+      LatLng? destinationPoint = await _getCityCoordinates(carLog.destination) ?? fallbackPts?.$2;
 
       if (originPoint != null && destinationPoint != null) {
         String finalCarDuration = carLog.duration ?? 'Unknown';
@@ -752,10 +913,13 @@ class _TripMapScreenState extends State<TripMapScreen>
           transportType: 'car',
           companyName: carLog.carType,
           date: carLog.date,
-          duration: finalCarDuration,          originCityName: carLog.origin,
+          departureTime: carLog.departureTime,
+          arrivalTime: carLog.arrivalTime,
+          duration: finalCarDuration,
+          originCityName: carLog.origin,
           destinationCityName: carLog.destination,
-          sequence: carLog.sequence ?? 0, // 🆕 추가
-
+          sequence: carLog.sequence,
+          entryId: _findOwningEntryIdForLeg('car', carLog.origin, carLog.destination, carLog.date),
         )..legIndex = currentLegIndex++);
       } else {
         developer.log('Skipping car log due to missing coordinates for: ${carLog.origin} -> ${carLog.destination}', name: 'TripMapScreen._loadTripLegs');
@@ -814,12 +978,15 @@ class _TripMapScreenState extends State<TripMapScreen>
             transportIdentifier: leg.transportIdentifier,
             companyName: leg.companyName,
             date: leg.date,
+            departureTime: leg.departureTime,
+            arrivalTime: leg.arrivalTime,
             duration: leg.duration,
             originAirport: leg.originAirport,
             destinationAirport: leg.destinationAirport,
             originCityName: leg.originCityName,
             destinationCityName: leg.destinationCityName,
             sequence: newSequence, // 🆕 새로운 연속 번호
+            entryId: leg.entryId,
           );
 
           // 기존 속성들 복사
@@ -853,11 +1020,24 @@ class _TripMapScreenState extends State<TripMapScreen>
 
   Future<List<Marker>> _loadLocationMarkers() async {
     final List<Marker> locationMarkers = [];
-    Set<Map<String, dynamic>> addedLocationDetails = {}; // LatLng와 markerChar를 함께 저장
+    final Set<(LatLng, String?)> addedLocationDetails = {}; // LatLng와 markerChar를 함께 저장
 
-    final String? overallStartLocationName = widget.summary.startLocation;
-    final String? overallEndLocationName = widget.summary.endLocation;
-    final Set<String> transitAirportsFromSummary = widget.summary.transitAirports.toSet();
+    final String? overallStartLocationName = _activeSummary.startLocation;
+    final String? overallEndLocationName = _activeSummary.endLocation;
+    final Set<String> transitAirportsFromSummary = _activeSummary.transitAirports.toSet();
+    final savedMarkers = <Map<String, dynamic>>[
+      ..._activeSummary.mapMarkers,
+      if (widget.entries != null && widget.entries!.length > 1)
+        for (final e in widget.entries!)
+          for (final m in e.summary?.mapMarkers ?? const <Map<String, dynamic>>[])
+            {...m, 'entryId': m['entryId'] ?? e.id},
+    ];
+    Map<String, dynamic>? findSavedMarker(String name, String? markerChar) =>
+        savedMarkers.firstWhereOrNull(
+          (m) =>
+              m['markerChar'] == markerChar &&
+              (m['name'] as String?)?.toLowerCase() == name.toLowerCase(),
+        );
 
     developer.log('Overall Start Location from Summary: $overallStartLocationName', name: 'TripMapScreen._loadLocationMarkers');
     developer.log('Overall End Location from Summary: $overallEndLocationName', name: 'TripMapScreen._loadLocationMarkers');
@@ -927,14 +1107,14 @@ class _TripMapScreenState extends State<TripMapScreen>
     }
 
     // 일반 도시 마커 추가
-    for (final cityDetailMap in widget.matchedCitiesWithDetails) {
+    for (final cityDetailMap in _activeMatchedCities) {
       final City city = cityDetailMap['city'] as City;
       final String? duration = cityDetailMap['duration'] as String?;
       // LatLng와 markerChar를 결합한 고유 키 생성
-      final Map<String, dynamic> locationKey = {
-        'point': LatLng(city.latitude, city.longitude),
-        'char': null // 일반 도시는 특정 마커 문자 없음
-      };
+      final (LatLng, String?) locationKey = (
+        LatLng(city.latitude, city.longitude),
+        null // 일반 도시는 특정 마커 문자 없음
+      );
 
       // 해당 도시가 경유 공항이거나 시작/종료 지점이 아니라면 일반 도시 마커를 추가
       final bool isTransitAirport = transitAirportsFromSummary.contains(city.name.toUpperCase()) ||
@@ -944,32 +1124,29 @@ class _TripMapScreenState extends State<TripMapScreen>
 
       if (!isTransitAirport && !isStartOrEndPoint && !addedLocationDetails.contains(locationKey)) {
         addedLocationDetails.add(locationKey);
-        final String durationToDisplay = _formatDurationDays(duration);
+        final bool again = _activeMatchedCities.where((d) => d['city'] == city).length > 1;
+        final saved = findSavedMarker(city.name, null);
+        final String durationToDisplay = saved?['duration'] is String && (saved!['duration'] as String).isNotEmpty && saved['duration'] != '0'
+            ? saved['duration'] as String
+            : (again ? '0' : _formatDurationDays(duration));
+        final Color markerColor = saved?['color'] is int ? Color(saved!['color'] as int) : tripAccent;
         locationMarkers.add(
           Marker(
             point: LatLng(city.latitude, city.longitude),
             width: 120,
             height: 120,
-            // _MarkerData를 마커의 `key`로 저장하여 나중에 데이터를 쉽게 재구성할 수 있도록 합니다.
-            key: ValueKey<_MarkerData>( _MarkerData(
+            key: ValueKey<_MarkerData>(_MarkerData(
               point: LatLng(city.latitude, city.longitude),
               markerChar: null,
               duration: durationToDisplay,
               cityDisplayName: city.name,
-              markerColor: Colors.red[600]!, // 기본 색상 설정
-              countryIsoA2: city.countryIsoA2, // 국가 코드 추가
+              markerColor: markerColor,
+              countryIsoA2: city.countryIsoA2,
+              entryId: (cityDetailMap['entryId'] as String?) ??
+                  (saved?['entryId'] as String?) ??
+                  _findOwningEntryIdForCity(city.name),
             )),
-            child: _buildStayCityMarker(
-                null,
-                LatLng(city.latitude, city.longitude),
-                durationToDisplay,
-                city.name,
-                _showCitiesAirportsIcons,
-                _showCitiesAirportsNames,
-                false,
-                Colors.red[600]!, // 마커 색상 전달
-                city.countryIsoA2 // 국기 표시를 위한 국가 코드
-            ),
+            child: const SizedBox.shrink(),
           ),
         );
       } else if (isTransitAirport) {
@@ -982,102 +1159,81 @@ class _TripMapScreenState extends State<TripMapScreen>
     // D, A, H 마커를 별도로 추가
     if (startPoint != null && endPoint != null &&
         startPoint.latitude == endPoint.latitude && startPoint.longitude == endPoint.longitude) {
-      final Map<String, dynamic> homeKey = {'point': startPoint, 'char': 'H'};
+      final homeKey = (startPoint, 'H');
       if (!addedLocationDetails.contains(homeKey)) {
         addedLocationDetails.add(homeKey);
+        final display = startDisplayName ?? overallStartLocationName!;
+        final saved = findSavedMarker(display, 'H');
         locationMarkers.add(
           Marker(
             point: startPoint,
             width: 120,
             height: 120,
-            key: ValueKey<_MarkerData>( _MarkerData(
+            key: ValueKey<_MarkerData>(_MarkerData(
               point: startPoint,
               markerChar: 'H',
               duration: '0',
-              cityDisplayName: startDisplayName ?? overallStartLocationName!,
-              markerColor: Colors.deepOrange[600]!, // H 마커 색상
+              cityDisplayName: display,
+              markerColor: saved?['color'] is int ? Color(saved!['color'] as int) : Colors.deepOrange[600]!,
               countryIsoA2: null,
+              entryId: (saved?['entryId'] as String?) ?? _primaryEntryId,
             )),
-            child: _buildStayCityMarker(
-                'H',
-                startPoint,
-                '0',
-                startDisplayName ?? overallStartLocationName!,
-                _showCitiesAirportsIcons,
-                _showCitiesAirportsNames,
-                false,
-                Colors.deepOrange[600]!, // 마커 색상 전달
-                null // H 마커는 국기 대신 문자 표시
-            ),
+            child: const SizedBox.shrink(),
           ),
         );
-        developer.log('Added HOME (H) marker for ${startDisplayName ?? overallStartLocationName!}.', name: 'TripMapScreen._loadLocationMarkers');
+        developer.log('Added HOME (H) marker for $display.', name: 'TripMapScreen._loadLocationMarkers');
       }
     } else {
       if (startPoint != null) {
-        final Map<String, dynamic> startKey = {'point': startPoint, 'char': 'D'};
+        final startKey = (startPoint, 'D');
         if (!addedLocationDetails.contains(startKey)) {
           addedLocationDetails.add(startKey);
+          final display = startDisplayName ?? overallStartLocationName!;
+          final saved = findSavedMarker(display, 'D');
           locationMarkers.add(
             Marker(
               point: startPoint,
               width: 120,
               height: 120,
-              key: ValueKey<_MarkerData>( _MarkerData(
+              key: ValueKey<_MarkerData>(_MarkerData(
                 point: startPoint,
                 markerChar: 'D',
                 duration: '0',
-                cityDisplayName: startDisplayName ?? overallStartLocationName!,
-                markerColor: Colors.blue[600]!, // D 마커 색상
+                cityDisplayName: display,
+                markerColor: saved?['color'] is int ? Color(saved!['color'] as int) : Colors.blue[600]!,
                 countryIsoA2: null,
+                entryId: (saved?['entryId'] as String?) ?? _primaryEntryId,
               )),
-              child: _buildStayCityMarker(
-                  'D',
-                  startPoint,
-                  '0',
-                  startDisplayName ?? overallStartLocationName!,
-                  _showCitiesAirportsIcons,
-                  _showCitiesAirportsNames,
-                  false,
-                  Colors.blue[600]!, // 마커 색상 전달
-                  null // D 마커는 국기 대신 문자 표시
-              ),
+              child: const SizedBox.shrink(),
             ),
           );
-          developer.log('Added DEPARTURE (D) marker for ${startDisplayName ?? overallStartLocationName!}.', name: 'TripMapScreen._loadLocationMarkers');
+          developer.log('Added DEPARTURE (D) marker for $display.', name: 'TripMapScreen._loadLocationMarkers');
         }
       }
       if (endPoint != null) {
-        final Map<String, dynamic> endKey = {'point': endPoint, 'char': 'A'};
+        final endKey = (endPoint, 'A');
         if (!addedLocationDetails.contains(endKey)) {
           addedLocationDetails.add(endKey);
+          final display = endDisplayName ?? overallEndLocationName!;
+          final saved = findSavedMarker(display, 'A');
           locationMarkers.add(
             Marker(
               point: endPoint,
               width: 120,
               height: 120,
-              key: ValueKey<_MarkerData>( _MarkerData(
+              key: ValueKey<_MarkerData>(_MarkerData(
                 point: endPoint,
                 markerChar: 'A',
                 duration: '0',
-                cityDisplayName: endDisplayName ?? overallEndLocationName!,
-                markerColor: Colors.purple[600]!, // A 마커 색상
+                cityDisplayName: display,
+                markerColor: saved?['color'] is int ? Color(saved!['color'] as int) : Colors.purple[600]!,
                 countryIsoA2: null,
+                entryId: (saved?['entryId'] as String?) ?? _primaryEntryId,
               )),
-              child: _buildStayCityMarker(
-                  'A',
-                  endPoint,
-                  '0',
-                  endDisplayName ?? overallEndLocationName!,
-                  _showCitiesAirportsIcons,
-                  _showCitiesAirportsNames,
-                  false,
-                  Colors.purple[600]!, // 마커 색상 전달
-                  null // A 마커는 국기 대신 문자 표시
-              ),
+              child: const SizedBox.shrink(),
             ),
           );
-          developer.log('Added ARRIVAL (A) marker for ${endDisplayName ?? overallEndLocationName!}.', name: 'TripMapScreen._loadLocationMarkers');
+          developer.log('Added ARRIVAL (A) marker for $display.', name: 'TripMapScreen._loadLocationMarkers');
         }
       }
     }
@@ -1088,34 +1244,25 @@ class _TripMapScreenState extends State<TripMapScreen>
               (a) => a.iataCode.toUpperCase() == transitAirportIata.toUpperCase()
       );
       if (airport != null) {
-        final Map<String, dynamic> transitKey = {'point': LatLng(airport.latitude, airport.longitude), 'char': 'T'};
-        // D, A, H 마커와 겹치지 않도록 추가
+        final transitKey = (LatLng(airport.latitude, airport.longitude), 'T');
         if (!addedLocationDetails.contains(transitKey)) {
           addedLocationDetails.add(transitKey);
+          final saved = findSavedMarker(airport.iataCode, 'T');
           locationMarkers.add(
             Marker(
               point: LatLng(airport.latitude, airport.longitude),
               width: 120,
               height: 120,
-              key: ValueKey<_MarkerData>( _MarkerData(
+              key: ValueKey<_MarkerData>(_MarkerData(
                 point: LatLng(airport.latitude, airport.longitude),
                 markerChar: 'T',
                 duration: '0',
                 cityDisplayName: airport.iataCode,
-                markerColor: Colors.grey[600]!, // T 마커 색상
+                markerColor: saved?['color'] is int ? Color(saved!['color'] as int) : Colors.grey[600]!,
                 countryIsoA2: null,
+                entryId: (saved?['entryId'] as String?) ?? _primaryEntryId,
               )),
-              child: _buildStayCityMarker(
-                  'T',
-                  LatLng(airport.latitude, airport.longitude),
-                  '0',
-                  airport.iataCode,
-                  _showCitiesAirportsIcons,
-                  _showCitiesAirportsNames,
-                  false,
-                  Colors.grey[600]!, // 마커 색상 전달
-                  null // T 마커는 국기 대신 문자 표시
-              ),
+              child: const SizedBox.shrink(),
             ),
           );
           developer.log('Added TRANSIT (T) marker for ${airport.iataCode}.', name: 'TripMapScreen._loadLocationMarkers');
@@ -1123,6 +1270,44 @@ class _TripMapScreenState extends State<TripMapScreen>
           developer.log('Skipping TRANSIT (T) marker for ${airport.iataCode} as another special marker already exists at this location.', name: 'TripMapScreen._loadLocationMarkers');
         }
       }
+    }
+
+    // 수동 추가된 커스텀 위치 마커 복원 (DB 도시/공항에 매칭되지 않은 좌표 마커 포함)
+    for (final m in savedMarkers) {
+      final name = m['name'] as String?;
+      final lat = m['lat'] as num?;
+      final lng = m['lng'] as num?;
+      if (name == null || lat == null || lng == null) continue;
+      final char = m['markerChar'] as String?;
+      final pt = LatLng(lat.toDouble(), lng.toDouble());
+      final alreadyExists = locationMarkers.any((existing) {
+        if (existing.key case ValueKey<_MarkerData>(value: final d)) {
+          return d.markerChar == char &&
+              (d.cityDisplayName.toLowerCase() == name.toLowerCase() ||
+                  ((d.point.latitude - pt.latitude).abs() < 1e-4 &&
+                      (d.point.longitude - pt.longitude).abs() < 1e-4));
+        }
+        return false;
+      });
+      if (alreadyExists) continue;
+      addedLocationDetails.add((pt, char));
+      locationMarkers.add(
+        Marker(
+          point: pt,
+          width: 120,
+          height: 120,
+          key: ValueKey<_MarkerData>(_MarkerData(
+            point: pt,
+            markerChar: char,
+            duration: (m['duration'] as String?) ?? '0',
+            cityDisplayName: name,
+            markerColor: m['color'] is int ? Color(m['color'] as int) : tripAccent,
+            countryIsoA2: m['countryIsoA2'] as String?,
+            entryId: (m['entryId'] as String?) ?? _primaryEntryId,
+          )),
+          child: const SizedBox.shrink(),
+        ),
+      );
     }
 
     return locationMarkers;
@@ -1169,6 +1354,7 @@ class _TripMapScreenState extends State<TripMapScreen>
         );
       }
     }
+    if (TripPlaces.named(locationString) case final p?) return p;
     developer.log('Could not resolve "$locationString" to any known City or Airport.', name: 'TripMapScreen._resolveLocationToCity');
     return null;
   }
@@ -1181,46 +1367,19 @@ class _TripMapScreenState extends State<TripMapScreen>
     final lowerDuration = duration.toLowerCase();
     return !['unknown', 'n/a', 'null'].contains(lowerDuration);
   }
-  bool _isTransportItemAnimating(Map<String, dynamic> item) {
-    for (final leg in _currentTripLegs) {
-      if (leg.transportType != item['transportType']) continue;
-
-      final itemTitle = item['title'] as String;
-      final legTitle = '${leg.originCityName ?? ''} → ${leg.destinationCityName ?? ''}';
-
-      if (itemTitle == legTitle) {
-        final controller = _legAnimationControllers[leg.key];
-        return controller != null && controller.isAnimating;
-      }
-    }
-    return false;
-  }
+  bool _isTransportItemAnimating(Map<String, dynamic> item) =>
+      _legAnimationControllers[item['uniqueId']]?.isAnimating ?? false;
 
   // 교통수단의 애니메이션 진행률 가져오는 함수
-  double? _getTransportItemProgress(Map<String, dynamic> item) {
-    // _currentTripLegs에서 매칭되는 경로 찾기
-    for (final leg in _currentTripLegs) {
-      // 교통수단 타입이 같은지 확인
-      if (leg.transportType != item['transportType']) continue;
-
-      // 출발지와 도착지 이름으로 매칭
-      final itemTitle = item['title'] as String;
-      final legTitle = '${leg.originCityName ?? ''} → ${leg.destinationCityName ?? ''}';
-
-      if (itemTitle == legTitle) {
-        final animation = _legAnimations[leg.key];
-        return animation?.value;
-      }
-    }
-    return null;
-  }
+  double? _getTransportItemProgress(Map<String, dynamic> item) =>
+      _legAnimations[item['uniqueId']]?.value;
 
 
   // 도시 체류 정보 로드
   void _loadCityStays() {
     _cityStays.clear();
 
-    for (final cityDetailMap in widget.matchedCitiesWithDetails) {
+    for (final cityDetailMap in _activeMatchedCities) {
       final City city = cityDetailMap['city'] as City;
       final String? arrivalDate = cityDetailMap['arrivalDate'] as String?;
       final String? departureDate = cityDetailMap['departureDate'] as String?;
@@ -1253,6 +1412,7 @@ class _TripMapScreenState extends State<TripMapScreen>
 
   @override
   void dispose() {
+    TripPlayback.changes.removeListener(_updateAnimationSpeed);
     // 애니메이션 컨트롤러들 정리
     for (var controller in _legAnimationControllers.values) {
       controller.dispose();
@@ -1272,26 +1432,18 @@ class _TripMapScreenState extends State<TripMapScreen>
         if (locationMarkersSnapshot.connectionState == ConnectionState.waiting) {
           // 마커 로딩 중이면 로딩 인디케이터 표시
           return Scaffold(
-            appBar: AppBar(
-              title:  Text(tr('Loading trip map...'), maxLines: 1, overflow: TextOverflow.ellipsis),
-              backgroundColor: Colors.blueGrey,
-              foregroundColor: Colors.white,
-            ),
-            body: const Center(
-              child: CircularProgressIndicator(),
-            ),
+            backgroundColor: tripNavy,
+            appBar: AppBar(backgroundColor: tripNavy, foregroundColor: Colors.white),
+            body: const Center(child: CircularProgressIndicator(color: Colors.white)),
           );
         } else if (locationMarkersSnapshot.hasError) {
           // 에러 발생 시 에러 메시지 표시
           developer.log("Error loading location markers: ${locationMarkersSnapshot.error}", name: 'TripMapScreen.build');
           return Scaffold(
-            appBar: AppBar(
-              title:  Text(tr('Trip Map'), maxLines: 1, overflow: TextOverflow.ellipsis),
-              backgroundColor: Colors.blueGrey,
-              foregroundColor: Colors.white,
-            ),
+            backgroundColor: Colors.white,
+            appBar: AppBar(backgroundColor: Colors.white, foregroundColor: tripInk),
             body: Center(
-              child: Text(tr('위치 마커 로딩 중 오류 발생: ${locationMarkersSnapshot.error}')),
+              child: Text(tr('The map could not be loaded. Please try again.'), textAlign: TextAlign.center, style: TripText.body),
             ),
           );
         } else if (locationMarkersSnapshot.hasData) {
@@ -1299,332 +1451,28 @@ class _TripMapScreenState extends State<TripMapScreen>
           // final List<Marker> locationMarkers = locationMarkersSnapshot.data!; // 이미 _currentLocationMarkers에 저장됨
 
           return Scaffold(
-            // lib/screens/trip_map_screen.dart
-
-// ... (생략) ...
-
-            appBar: AppBar(
-              backgroundColor: Colors.blueGrey[900],
-              foregroundColor: Colors.white,
-              elevation: 0,
-              automaticallyImplyLeading: false, // 뒤로가기 버튼 제거
-              title: Row( // 나머지 버튼들을 이 Row 안에 넣습니다.
-                mainAxisAlignment: MainAxisAlignment.spaceAround, // 버튼 간격을 균등하게!
-                children: [
-                  // Locations 버튼
-                  IconButton(
-                    onPressed: () {
-                      setState(() {
-                        _showLocationPanel = !_showLocationPanel;
-                        _showTransportPanel = false; // 다른 패널은 닫기
-                      });
-                    },
-                    icon: Icon(
-                      Icons.location_city,
-                      color: _showLocationPanel ? Colors.yellow : Colors.white,
-                    ),
-                    tooltip: tr('Locations'),
-                  ),
-                  // Transportation 버튼
-                  IconButton(
-                    onPressed: () {
-                      setState(() {
-                        _showTransportPanel = !_showTransportPanel;
-                        _showLocationPanel = false; // 다른 패널은 닫기
-                      });
-                    },
-                    icon: Icon(
-                      Icons.directions,
-                      color: _showTransportPanel ? Colors.yellow : Colors.white,
-                    ),
-                    tooltip: tr('Transportation'),
-                  ),
-                  // Edit Mode 버튼
-                  IconButton(
-                    icon: Icon(
-                      _isEditMode ? Icons.edit_off : Icons.edit,
-                      color: _isEditMode ? Colors.redAccent : Colors.white,
-                    ),
-                    onPressed: () {
-                      setState(() {
-                        _isEditMode = !_isEditMode;
-                        if (!_isEditMode) {
-                          _selectedMarkerKeys.clear();
-                          _selectedLegKeys.clear();
-                          _newMarkerLatLng = null;
-                          _isAddingNewLeg = false;
-                          _newLegOriginLatLng = null;
-                          _newLegDestinationLatLng = null;
-                        }
-                      });
-                    },
-                    tooltip: tr('Edit Mode'),
-                  ),
-                  // 재생/일시정지 버튼
-                  IconButton(
-                    icon: Icon(
-                      _isAnimationPlaying ? Icons.pause : Icons.play_arrow,
-                      color: _isAnimationPlaying ? Colors.green : Colors.white,
-                    ),
-                    onPressed: () {
-                      setState(() {
-                        if (_isAnimationPlaying) {
-                          for (var controller in _legAnimationControllers.values) {
-                            controller.stop();
-                          }
-                          _isAnimationPlaying = false;
-                        } else {
-                          _startAnimation();
-                        }
-                      });
-                    },
-                    tooltip: tr('Play/Pause Animation'),
-                  ),
-                  // 정지 버튼
-                  IconButton(
-                    icon: const Icon(Icons.stop, color: Colors.red),
-                    onPressed: () {
-                      setState(() {
-                        for (var controller in _legAnimationControllers.values) {
-                          controller.stop();
-                          controller.reset();
-                        }
-                        _isAnimationPlaying = false;
-                      });
-                    },
-                    tooltip: tr('Stop Animation'),
-                  ),
-                  // 설정 버튼 (PopupMenuButton)
-                  PopupMenuButton<int>(
-                    onSelected: (item) {}, // No specific action needed for selection
-                    itemBuilder: (context) => [
-                      // Edit Mode Switch (설정 메뉴 안에도 있지만, 이미 밖으로 빼냈으니 제거해도 됩니다.)
-                      PopupMenuItem(
-                        child: StatefulBuilder(
-                          builder: (BuildContext context, StateSetter menuSetState) {
-                            return SwitchListTile(
-                              title:  Text(
-                                tr('Edit Mode'),
-                                style: TextStyle(fontSize: 14, fontWeight: FontWeight.normal),
-                              ),
-                              value: _isEditMode,
-                              onChanged: (bool value) {
-                                menuSetState(() {
-                                  setState(() {
-                                    _isEditMode = value;
-                                    if (!_isEditMode) {
-                                      _selectedMarkerKeys.clear();
-                                      _selectedLegKeys.clear();
-                                      _newMarkerLatLng = null;
-                                      _isAddingNewLeg = false;
-                                      _newLegOriginLatLng = null;
-                                      _newLegDestinationLatLng = null;
-                                    }
-                                  });
-                                });
-                              },
-                              activeColor: Colors.redAccent,
-                            );
-                          },
-                        ),
-                      ),
-                      // Cities/Airports Icons
-                      PopupMenuItem(
-                        child: StatefulBuilder(
-                          builder: (BuildContext context, StateSetter menuSetState) {
-                            return Column(
-                              children: [
-                                SwitchListTile(
-                                  title:  Text(
-                                    tr('Cities/Airports Icons'),
-                                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.normal),
-                                  ),
-                                  value: _showCitiesAirportsIcons,
-                                  onChanged: (bool value) {
-                                    menuSetState(() {
-                                      setState(() {
-                                        _showCitiesAirportsIcons = value;
-                                      });
-                                    });
-                                  },
-                                  activeColor: Colors.blueAccent,
-                                ),
-                                if (_showCitiesAirportsIcons)
-                                  Padding(
-                                    padding: const EdgeInsets.symmetric(horizontal: 16.0),
-                                    child: Row(
-                                      children: [
-                                         Text(tr('Size:'), style: TextStyle(fontSize: 12)),
-                                        Expanded(
-                                          child: Slider(
-                                            value: _markerIconSize,
-                                            min: 0.5,
-                                            max: 2.0,
-                                            divisions: 15,
-                                            onChanged: (value) {
-                                              menuSetState(() {
-                                                setState(() {
-                                                  _markerIconSize = value;
-                                                });
-                                              });
-                                            },
-                                          ),
-                                        ),
-                                        Text(tr('${(_markerIconSize * 100).round()}%'),
-                                            style: const TextStyle(fontSize: 10)),
-                                      ],
-                                    ),
-                                  ),
-                              ],
-                            );
-                          },
-                        ),
-                      ),
-                      // Cities/Airports Names
-                      PopupMenuItem(
-                        child: StatefulBuilder(
-                          builder: (BuildContext context, StateSetter menuSetState) {
-                            return Column(
-                              children: [
-                                SwitchListTile(
-                                  title:  Text(
-                                    tr('Cities/Airports Names'),
-                                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.normal),
-                                  ),
-                                  value: _showCitiesAirportsNames,
-                                  onChanged: (bool value) {
-                                    menuSetState(() {
-                                      setState(() {
-                                        _showCitiesAirportsNames = value;
-                                      });
-                                    });
-                                  },
-                                  activeColor: Colors.blueAccent,
-                                ),
-                                if (_showCitiesAirportsNames)
-                                  Padding(
-                                    padding: const EdgeInsets.symmetric(horizontal: 16.0),
-                                    child: Row(
-                                      children: [
-                                         Text(tr('Size:'), style: TextStyle(fontSize: 12)),
-                                        Expanded(
-                                          child: Slider(
-                                            value: _markerNameSize,
-                                            min: 0.5,
-                                            max: 2.0,
-                                            divisions: 15,
-                                            onChanged: (value) {
-                                              menuSetState(() {
-                                                setState(() {
-                                                  _markerNameSize = value;
-                                                });
-                                              });
-                                            },
-                                          ),
-                                        ),
-                                        Text(tr('${(_markerNameSize * 100).round()}%'),
-                                            style: const TextStyle(fontSize: 10)),
-                                      ],
-                                    ),
-                                  ),
-                              ],
-                            );
-                          },
-                        ),
-                      ),
-                      // Transportation
-                      PopupMenuItem(
-                        child: StatefulBuilder(
-                          builder: (BuildContext context, StateSetter menuSetState) {
-                            return Column(
-                              children: [
-                                SwitchListTile(
-                                  title:  Text(
-                                    tr('Transportation'),
-                                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.normal),
-                                  ),
-                                  value: _showTransportation,
-                                  onChanged: (bool value) {
-                                    menuSetState(() {
-                                      setState(() {
-                                        _showTransportation = value;
-                                      });
-                                    });
-                                  },
-                                  activeColor: Colors.blueAccent,
-                                ),
-                                if (_showTransportation)
-                                  Padding(
-                                    padding: const EdgeInsets.symmetric(horizontal: 16.0),
-                                    child: Row(
-                                      children: [
-                                         Text(tr('Width:'), style: TextStyle(fontSize: 12)),
-                                        Expanded(
-                                          child: Slider(
-                                            value: _transportationWidth,
-                                            min: 0.5,
-                                            max: 3.0,
-                                            divisions: 25,
-                                            onChanged: (value) {
-                                              menuSetState(() {
-                                                setState(() {
-                                                  _transportationWidth = value;
-                                                });
-                                              });
-                                            },
-                                          ),
-                                        ),
-                                        Text(tr('${(_transportationWidth * 100).round()}%'),
-                                            style: const TextStyle(fontSize: 10)),
-                                      ],
-                                    ),
-                                  ),
-                              ],
-                            );
-                          },
-                        ),
-                      ),
-                    ],
-                    icon: const Icon(Icons.settings),
-                    tooltip: tr('Settings'),
-                  ),
-                  // 제자리 버튼 (Fit Bounds)
-                  IconButton(
-                    icon: const Icon(Icons.my_location),
-                    onPressed: () => _fitBounds(_currentLocationMarkers),
-                    tooltip: tr('Fit Bounds'),
-                  ),
-                ],
-              ),
-            ),
+            backgroundColor: tripNavy,
             body: Stack(
               children: [
-                Container(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [
-                        Colors.blueGrey[900]!,
-                        Colors.blueGrey[700]!,
-                        Colors.blueGrey[600]!,
-                      ],
-                    ),
-                  ),
-                  child: ClipRRect(
-                    borderRadius: const BorderRadius.only(
-                      topLeft: Radius.circular(20),
-                      topRight: Radius.circular(20),
-                    ),
-                    child: FlutterMap(
+                Positioned.fill(
+                    child: ValueListenableBuilder(
+                      valueListenable: TripMapStyle.chosen,
+                      // Places are picked on a flat map.
+                      builder: (context, style, _) => style.globe && !_isEditMode ? _buildGlobe(style) : FlutterMap(
                       mapController: _mapController,
                       options: MapOptions(
+                        // Opens on the trip instead of on the world.
+                        onMapReady: () => _fitBounds(_currentLocationMarkers),
+                        backgroundColor: tripNavy,
                         initialCenter: _currentLocationMarkers.isNotEmpty ?
                         _currentLocationMarkers.first.point : const LatLng(30, 0),
                         initialZoom: 2.5,
-                        cameraConstraint: CameraConstraint.contain(
+                        // 넓게 봐야 하는 장거리 여행도 담기도록 중심만 제한한다.
+                        minZoom: 1,
+                        cameraConstraint: CameraConstraint.containCenter(
                           bounds: LatLngBounds(const LatLng(-85, -180), const LatLng(85, 180)),
                         ),
+                        onLongPress: _isEditMode ? (tap, _) => _pickLeg(tap.relative) : null,
                         // 편집 모드에서만 지도 탭을 통해 위치 선택 가능
                         onTap: _isEditMode ? (tapPosition, latLng) {
                           setState(() {
@@ -1657,56 +1505,15 @@ class _TripMapScreenState extends State<TripMapScreen>
                         } : null,
                       ),
                       children: [
-                        const MyTileLayer(),
-                        _buildGridLines(),
+                        TripTiles(visited: {for (final c in _activeSummary.cities) ?context.tripPlaces.iso(c.countryName)}),
+                        FutureBuilder<List<TripLeg>>(
+                          future: _tripLegsFuture,
+                          builder: (context, legs) => _buildPins(
+                            legs.connectionState == ConnectionState.done && !legs.hasError,
+                          ),
+                        ),
                         MarkerLayer(
                           markers: [
-                            ..._currentLocationMarkers.map((marker) {
-                              // marker.key를 _MarkerData 타입으로 캐스팅하여 원본 데이터 접근
-                              final _MarkerData? markerData = marker.key is ValueKey<_MarkerData>
-                                  ? (marker.key as ValueKey<_MarkerData>).value
-                                  : null;
-
-                              // _MarkerData가 있다면 그 값을 사용하고, 없다면 기본값 사용 (fallback)
-                              final String? char = markerData?.markerChar;
-                              final String dur = markerData?.duration ?? '0';
-                              final String name = markerData?.cityDisplayName ?? '';
-                              final Color color = markerData?.markerColor ?? Colors.red[600]!;
-                              final String? countryCode = markerData?.countryIsoA2;
-
-
-                              final bool isSelected = _selectedMarkerKeys.contains(marker.key);
-
-                              return Marker(
-                                point: marker.point,
-                                width: marker.width,
-                                height: marker.height,
-                                child: GestureDetector(
-                                  onLongPress: _isEditMode ? () {
-                                    setState(() {
-                                      if (marker.key != null) { // key가 null이 아닌 경우에만 처리
-                                        if (_selectedMarkerKeys.contains(marker.key)) {
-                                          _selectedMarkerKeys.remove(marker.key);
-                                        } else {
-                                          _selectedMarkerKeys.add(marker.key!);
-                                        }
-                                      }
-                                    });
-                                  } : null,
-                                  child: _buildStayCityMarker(
-                                    char,
-                                    marker.point,
-                                    dur,
-                                    name,
-                                    _showCitiesAirportsIcons,
-                                    _showCitiesAirportsNames,
-                                    isSelected, // 선택 상태 전달
-                                    color, // 마커 색상 전달
-                                    countryCode, // 국가 코드 전달
-                                  ),
-                                ),
-                              );
-                            }).toList(),
                             // 새 마커 추가 시 임시로 표시될 마커 (사용자가 클릭한 위치)
                             // 이 마커는 사용자가 지도를 탭했을 때 즉시 나타남
                             if (_newMarkerLatLng != null && _isEditMode && !_isAddingNewLeg) // 새 마커 추가 모드일 때는 안 보여줌
@@ -1745,33 +1552,27 @@ class _TripMapScreenState extends State<TripMapScreen>
                                   ),
                                 ),
                             ],
-                            ..._buildAnimationMarkers(),
                           ],
                         ),
-                        if (_showTransportation) // Conditionally render transportation
-                          FutureBuilder<List<TripLeg>>(
-                            future: _tripLegsFuture,
-                            builder: (context, tripLegsSnapshot) {
-                              if (tripLegsSnapshot.connectionState == ConnectionState.waiting) {
-                                return const SizedBox.shrink(); // 로딩 중에는 아무것도 표시하지 않음
-                              } else if (tripLegsSnapshot.hasError) {
-                                developer.log("Error loading trip legs for drawing: ${tripLegsSnapshot.error}", name: 'TripMapScreen.build.Trips');
-                                return const SizedBox.shrink();
-                              } else {
-                                // 기존 TripLegs 대신 _currentTripLegs 사용
-                                return _buildAnimatedRouteLayers(_currentTripLegs);
-                              }
-                            },
+                        const SafeArea(
+                          child: Align(
+                            alignment: Alignment.bottomLeft,
+                            child: Padding(padding: EdgeInsets.fromLTRB(18, 8, 18, 102), child: TripMapCredit()),
                           ),
+                        ),
                       ],
                     ),
-                  ),
+                    ),
                 ),
+                _buildTopButtons(),
+                if (!_isEditMode && !_showLocationPanel && !_showTransportPanel)
+                  // One size for every label, also with large text.
+                  MediaQuery.withClampedTextScaling(maxScaleFactor: 1.1, child: _buildBottomBar()),
                 // 편집 모드에 따라 하단 패널 표시
                 if (_isEditMode)
                   _buildTransportStylePanel(),
                 if (_isEditMode)
-                  _showBottomEditPanel(),
+                  MediaQuery.withClampedTextScaling(maxScaleFactor: 1.1, child: _showBottomEditPanel()),
                 // 새로 추가되는 패널들
                 if (_showLocationPanel)
                   _buildLocationPanel(),
@@ -1786,11 +1587,8 @@ class _TripMapScreenState extends State<TripMapScreen>
         } else {
           // 데이터가 없지만 오류도 아닌 경우 (빈 리스트일 때 등)
           return Scaffold(
-            appBar: AppBar(
-              title:  Text(tr('Trip Map'), maxLines: 1, overflow: TextOverflow.ellipsis),
-              backgroundColor: Colors.blueGrey,
-              foregroundColor: Colors.white,
-            ),
+            backgroundColor: Colors.white,
+            appBar: AppBar(backgroundColor: Colors.white, foregroundColor: tripInk),
             body:  Center(
               child: Text(tr('No city information to display.')),
             ),
@@ -1800,16 +1598,375 @@ class _TripMapScreenState extends State<TripMapScreen>
     );
   }
 
+  int _globeFits = 0;
+
+  Widget _buildGlobe(TripMapStyle style) => TripGlobeMap(
+    style: style,
+    points: gatherPoints([for (final marker in _currentLocationMarkers) marker.point]),
+    visited: {for (final c in _activeSummary.cities) ?context.tripPlaces.iso(c.countryName)},
+    padding: const EdgeInsets.fromLTRB(44, 150, 44, 180),
+    interactive: true,
+    fits: _globeFits,
+    child: Stack(
+      fit: StackFit.expand,
+      children: [
+        FutureBuilder<List<TripLeg>>(
+          future: _tripLegsFuture,
+          builder: (context, legs) => _buildPins(legs.connectionState == ConnectionState.done && !legs.hasError),
+        ),
+        const SafeArea(
+          child: Align(
+            alignment: Alignment.bottomLeft,
+            child: Padding(padding: EdgeInsets.fromLTRB(18, 8, 18, 102), child: TripMapCredit()),
+          ),
+        ),
+      ],
+    ),
+  );
+
+  Widget _buildTopButtons() => PositionedDirectional(
+    top: MediaQuery.paddingOf(context).top + 8,
+    start: 16,
+    end: 16,
+    child: Row(
+      children: [
+        IconButton(
+          onPressed: () => Navigator.of(context).maybePop(),
+          style: tripMapButton,
+          tooltip: tr('Back'),
+          icon: const Icon(Icons.arrow_back_rounded, size: 22),
+        ),
+        const Spacer(),
+        IconButton(
+          onPressed: () => _fitBounds(_currentLocationMarkers),
+          style: tripMapButton,
+          tooltip: tr('Fit Bounds'),
+          icon: const Icon(Icons.zoom_out_map_rounded, size: 21),
+        ),
+        const SizedBox(width: 8),
+        const TripMapStyleButton(),
+        const SizedBox(width: 8),
+                  PopupMenuButton<int>(
+                    onSelected: (item) {}, // No specific action needed for selection
+                    itemBuilder: (context) => [
+                      // Cities/Airports Icons
+                      PopupMenuItem(
+                        child: StatefulBuilder(
+                          builder: (BuildContext context, StateSetter menuSetState) {
+                            return Column(
+                              children: [
+                                SwitchListTile(
+                                  title:  Text(
+                                    tr('Cities/Airports Icons'),
+                                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500, color: tripInk),
+                                  ),
+                                  value: _showCitiesAirportsIcons,
+                                  onChanged: (bool value) {
+                                    menuSetState(() {
+                                      setState(() {
+                                        _showCitiesAirportsIcons = value;
+                                      });
+                                    });
+                                    _saveTransportStyles();
+                                  },
+                                  activeTrackColor: tripInk,
+                                ),
+                                if (_showCitiesAirportsIcons)
+                                  Padding(
+                                    padding: const EdgeInsets.symmetric(horizontal: 16.0),
+                                    child: Row(
+                                      children: [
+                                         Text(tr('Size:'), style: TripText.label),
+                                        Expanded(
+                                          child: Slider(
+                                            activeColor: tripInk,
+                                            value: _markerIconSize,
+                                            min: 0.5,
+                                            max: 2.0,
+                                            divisions: 15,
+                                            onChanged: (value) {
+                                              menuSetState(() {
+                                                setState(() {
+                                                  _markerIconSize = value;
+                                                });
+                                              });
+                                            },
+                                            onChangeEnd: (_) => _saveTransportStyles(),
+                                          ),
+                                        ),
+                                        Text(tr('${(_markerIconSize * 100).round()}%'),
+                                            style: TripText.label),
+                                      ],
+                                    ),
+                                  ),
+                              ],
+                            );
+                          },
+                        ),
+                      ),
+                      // Cities/Airports Names
+                      PopupMenuItem(
+                        child: StatefulBuilder(
+                          builder: (BuildContext context, StateSetter menuSetState) {
+                            return Column(
+                              children: [
+                                SwitchListTile(
+                                  title:  Text(
+                                    tr('Cities/Airports Names'),
+                                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500, color: tripInk),
+                                  ),
+                                  value: _showCitiesAirportsNames,
+                                  onChanged: (bool value) {
+                                    menuSetState(() {
+                                      setState(() {
+                                        _showCitiesAirportsNames = value;
+                                      });
+                                    });
+                                    _saveTransportStyles();
+                                  },
+                                  activeTrackColor: tripInk,
+                                ),
+                                if (_showCitiesAirportsNames)
+                                  Padding(
+                                    padding: const EdgeInsets.symmetric(horizontal: 16.0),
+                                    child: Row(
+                                      children: [
+                                         Text(tr('Size:'), style: TripText.label),
+                                        Expanded(
+                                          child: Slider(
+                                            activeColor: tripInk,
+                                            value: _markerNameSize,
+                                            min: 0.5,
+                                            max: 2.0,
+                                            divisions: 15,
+                                            onChanged: (value) {
+                                              menuSetState(() {
+                                                setState(() {
+                                                  _markerNameSize = value;
+                                                });
+                                              });
+                                            },
+                                            onChangeEnd: (_) => _saveTransportStyles(),
+                                          ),
+                                        ),
+                                        Text(tr('${(_markerNameSize * 100).round()}%'),
+                                            style: TripText.label),
+                                      ],
+                                    ),
+                                  ),
+                              ],
+                            );
+                          },
+                        ),
+                      ),
+                      // Transportation
+                      PopupMenuItem(
+                        child: StatefulBuilder(
+                          builder: (BuildContext context, StateSetter menuSetState) {
+                            return Column(
+                              children: [
+                                SwitchListTile(
+                                  title:  Text(
+                                    tr('Transportation'),
+                                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500, color: tripInk),
+                                  ),
+                                  value: _showTransportation,
+                                  onChanged: (bool value) {
+                                    menuSetState(() {
+                                      setState(() {
+                                        _showTransportation = value;
+                                      });
+                                    });
+                                    _saveTransportStyles();
+                                  },
+                                  activeTrackColor: tripInk,
+                                ),
+                                if (_showTransportation)
+                                  Padding(
+                                    padding: const EdgeInsets.symmetric(horizontal: 16.0),
+                                    child: Row(
+                                      children: [
+                                         Text(tr('Width:'), style: TripText.label),
+                                        Expanded(
+                                          child: Slider(
+                                            activeColor: tripInk,
+                                            value: _transportationWidth,
+                                            min: 0.5,
+                                            max: 3.0,
+                                            divisions: 25,
+                                            onChanged: (value) {
+                                              menuSetState(() {
+                                                setState(() {
+                                                  _transportationWidth = value;
+                                                });
+                                              });
+                                            },
+                                            onChangeEnd: (_) => _saveTransportStyles(),
+                                          ),
+                                        ),
+                                        Text(tr('${(_transportationWidth * 100).round()}%'),
+                                            style: TripText.label),
+                                      ],
+                                    ),
+                                  ),
+                              ],
+                            );
+                          },
+                        ),
+                      ),
+                    ],
+                    icon: const Icon(Icons.tune_rounded, size: 22),
+                    style: tripMapButton,
+                    color: Colors.white,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                    tooltip: tr('Settings'),
+                  ),
+      ],
+    ),
+  );
+
+  void _playOrPause() {
+    if (!_isAnimationPlaying && _currentTripLegs.isEmpty) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            duration: const Duration(seconds: 2),
+            content: Text(tr('No routes to play yet.')),
+          ),
+        );
+      return;
+    }
+    setState(() {
+      if (_isAnimationPlaying) {
+        _pausedController = _legAnimationControllers.values.firstWhereOrNull((c) => c.isAnimating);
+        for (final controller in _legAnimationControllers.values) {
+          controller.stop();
+        }
+        _isAnimationPlaying = false;
+      } else {
+        _startAnimation();
+      }
+    });
+  }
+
+  void _stop() => setState(() {
+    for (final controller in _legAnimationControllers.values) {
+      controller.stop();
+      controller.reset();
+    }
+    _pausedController = null;
+    _isAnimationPlaying = false;
+  });
+
+  /// Play in the middle of what else there is to do.
+  Widget _buildBottomBar() {
+    Widget button(IconData icon, String label, VoidCallback onTap, {bool dimmed = false}) => Expanded(
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(20),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 4),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, color: dimmed ? tripMuted : tripInk, size: 23),
+              const SizedBox(height: 3),
+              Opacity(
+                opacity: dimmed ? 0.55 : 1,
+                child: TripLabel(label, size: 12.5),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    return Positioned(
+      left: 16,
+      right: 16,
+      bottom: MediaQuery.paddingOf(context).bottom + 16,
+      child: Material(
+        color: Colors.white,
+        elevation: 8,
+        shadowColor: Colors.black54,
+        borderRadius: BorderRadius.circular(28),
+        child: Padding(
+          padding: const EdgeInsets.all(8),
+          child: Row(
+            children: [
+              button(
+                _isAnimationPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                _isAnimationPlaying ? tr('Pause') : trPlay(),
+                _playOrPause,
+                dimmed: !_isAnimationPlaying && _currentTripLegs.isEmpty,
+              ),
+              if (_isAnimationPlaying || _pausedController != null) button(Icons.stop_rounded, tr('Stop'), _stop),
+              button(Icons.location_city_rounded, tr('Locations'), () => setState(() => _showLocationPanel = true)),
+              button(Icons.route_rounded, tr('Transport'), () => setState(() => _showTransportPanel = true)),
+              button(Icons.edit_outlined, tr('Edit'), () => setState(() => _isEditMode = true)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// A white sheet at the bottom of the map.
+  Widget _sheet({required String title, required VoidCallback onClose, required double height, required Widget child}) => Positioned(
+    left: 0,
+    right: 0,
+    bottom: 0,
+    height: height + MediaQuery.paddingOf(context).bottom,
+    child: Material(
+      color: Colors.white,
+      elevation: 12,
+      shadowColor: Colors.black,
+      borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+      clipBehavior: Clip.antiAlias,
+      child: Padding(
+        padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom),
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsetsDirectional.fromSTEB(20, 12, 8, 4),
+              child: Row(
+                children: [
+                  Expanded(child: Text(tr(title), style: TripText.section)),
+                  IconButton(onPressed: onClose, tooltip: tr('Close'), icon: const Icon(Icons.close_rounded, color: tripInk)),
+                ],
+              ),
+            ),
+            Expanded(child: child),
+          ],
+        ),
+      ),
+    ),
+  );
+
+  void _leaveEditMode() => setState(() {
+    _isEditMode = false;
+    _selectedMarkerKeys.clear();
+    _selectedLegKeys.clear();
+    _newMarkerLatLng = null;
+    _isAddingNewLeg = false;
+    _newLegOriginLatLng = null;
+    _newLegDestinationLatLng = null;
+  });
+
+  static bool _isLength(Object? text) => RegExp(r'\d').hasMatch('${text ?? ''}');
+
+  static String _dayName(String key) => DateTime.tryParse(key) == null ? tr('Dates not set') : tripDay(DateTime.parse(key));
+
   // 선택된 마커 개수에 따라 다른 하단 패널을 보여주는 위젯
   Widget _showBottomEditPanel() {
     return Align(
       alignment: Alignment.bottomCenter,
       child: Container(
-        margin: const EdgeInsets.only(bottom: 20),
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        margin: EdgeInsets.fromLTRB(16, 0, 16, MediaQuery.paddingOf(context).bottom + 16),
+        padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
-          color: Colors.blueGrey[800]!.withOpacity(0.9),
-          borderRadius: BorderRadius.circular(30),
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(28),
           boxShadow: [
             BoxShadow(
               color: Colors.black.withOpacity(0.3),
@@ -1823,7 +1980,7 @@ class _TripMapScreenState extends State<TripMapScreen>
           mainAxisSize: MainAxisSize.min,
           children: [
             // Cancel 버튼 추가
-            Flexible(child: ElevatedButton.icon(
+            Flexible(child: FilledButton.icon(
               onPressed: () {
                 setState(() {
                   _selectedMarkerKeys.clear();
@@ -1831,19 +1988,12 @@ class _TripMapScreenState extends State<TripMapScreen>
                 });
               },
               icon: const Icon(Icons.cancel),
-              label:  Text(tr('Cancel'), maxLines: 1, overflow: TextOverflow.ellipsis),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.grey,
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 10),
-              ),
+              label: TripLabel(tr('Cancel'), size: 14.5),
+              style: tripSecondary(height: 46),
             )),
             const SizedBox(width: 10),
             // 삭제 버튼 (텍스트 수정)
-            Flexible(child: ElevatedButton.icon(
+            Flexible(child: FilledButton.icon(
               onPressed: () {
                 if (_selectedMarkerKeys.isNotEmpty) {
                   _deleteSelectedMarkers();
@@ -1859,19 +2009,12 @@ class _TripMapScreenState extends State<TripMapScreen>
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
               ),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.redAccent,
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 10),
-              ),
+              style: tripPrimary(height: 46),
             )),
             const SizedBox(width: 10),
             // 수정 버튼 (단일 선택 시 활성화)
             if (_selectedMarkerKeys.length == 1 || _selectedLegKeys.length == 1)
-              Flexible(child: ElevatedButton.icon(
+              Flexible(child: FilledButton.icon(
                 onPressed: () {
                   if (_selectedMarkerKeys.length == 1) {
                     final Marker? selectedMarker = _currentLocationMarkers.firstWhereOrNull(
@@ -1888,23 +2031,21 @@ class _TripMapScreenState extends State<TripMapScreen>
                   }
                 },
                 icon: const Icon(Icons.edit),
-                label:  Text(tr('Edit'), maxLines: 1, overflow: TextOverflow.ellipsis),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.blueAccent,
-                  foregroundColor: Colors.white,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 10),
-                ),
+                label: TripLabel(tr('Edit'), size: 14.5),
+                style: tripPrimary(height: 46),
               )),
           ],
         )
             : Row(
           mainAxisSize: MainAxisSize.min,
           children: [
+            IconButton(
+              onPressed: _leaveEditMode,
+              tooltip: tr('Close'),
+              icon: const Icon(Icons.close_rounded, color: tripInk),
+            ),
             // 새 마커 추가 버튼
-            Flexible(child: ElevatedButton.icon(
+            Flexible(child: FilledButton.icon(
               onPressed: () {
                 // 'Add New Location' 버튼을 누르면 먼저 지도에서 위치 선택을 유도
                 _newMarkerLatLng = null; // 새 추가 시작 시 기존 임시 위치 초기화
@@ -1914,32 +2055,18 @@ class _TripMapScreenState extends State<TripMapScreen>
                 // 지도를 탭하여 위치를 선택하면 자동으로 _showAddMarkerInfoDialog가 열릴 것임
               },
               icon: const Icon(Icons.add_location_alt),
-              label:  Text(tr('Add New Location'), maxLines: 1, overflow: TextOverflow.ellipsis),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.green,
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 10),
-              ),
+              label: TripLabel(tr('Add place'), size: 14.5),
+              style: tripPrimary(height: 46),
             )),
             const SizedBox(width: 10),
             // 새 경로 추가 버튼
-            Flexible(child: ElevatedButton.icon(
+            Flexible(child: FilledButton.icon(
               onPressed: () {
                 _startAddLegProcess();
               },
               icon: const Icon(Icons.alt_route),
-              label:  Text(tr('Add New Route'), maxLines: 1, overflow: TextOverflow.ellipsis),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.teal,
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 10),
-              ),
+              label: TripLabel(tr('Add route'), size: 14.5),
+              style: tripSecondary(height: 46),
             )),
           ],
         ),
@@ -1953,8 +2080,8 @@ class _TripMapScreenState extends State<TripMapScreen>
       _currentLocationMarkers.removeWhere((marker) => _selectedMarkerKeys.contains(marker.key));
       _selectedMarkerKeys.clear(); // 선택 해제
       _isTransportDataProcessed = false;
-
     });
+    unawaited(_persistMapEdits());
     developer.log('Deleted selected markers. Remaining: ${_currentLocationMarkers.length}', name: 'TripMapScreen._deleteSelectedMarkers');
   }
 
@@ -1962,14 +2089,15 @@ class _TripMapScreenState extends State<TripMapScreen>
   void _deleteSelectedLegs() {
     setState(() {
       _currentTripLegs.removeWhere((leg) => _selectedLegKeys.contains(leg.key));
+      _createAnimationControllers();
       _selectedLegKeys.clear(); // 선택 해제
       _isTransportDataProcessed = false;
     });
+    unawaited(_persistMapEdits());
     developer.log('Deleted selected legs. Remaining: ${_currentTripLegs.length}', name: 'TripMapScreen._deleteSelectedLegs');
   }
 
-
-  // 마커 수정 다이얼로그
+  // 마커 수정 다이얼로그 (StatefulWidget이 TextEditingController 수명주기를 관리)
   void _showEditMarkerDialog(Marker markerToEdit) {
     final _MarkerData? originalData = markerToEdit.key is ValueKey<_MarkerData>
         ? (markerToEdit.key as ValueKey<_MarkerData>).value
@@ -1980,352 +2108,112 @@ class _TripMapScreenState extends State<TripMapScreen>
       return;
     }
 
-    final TextEditingController nameController = TextEditingController(text: originalData.cityDisplayName);
-    final TextEditingController durationController = TextEditingController(text: originalData.duration);
-    String? currentMarkerChar = originalData.markerChar;
-    Color selectedColor = originalData.markerColor; // 현재 마커의 색상
-
-    // 선택 가능한 색상 목록
-    final Map<String, Color> availableColors = {
-      'Red': Colors.red[600]!,
-      'Orange': Colors.orange[600]!,
-      'Yellow': Colors.yellow[600]!,
-      'Green': Colors.green[600]!,
-      'Blue': Colors.blue[600]!,
-      'Purple': Colors.purple[600]!,
-      'Pink': Colors.pink[600]!,
-      'Brown': Colors.brown[600]!,
-      'Grey': Colors.grey[600]!,
-      'Black': Colors.black,
-    };
-
-    // 현재 마커 색상에 해당하는 이름 찾기
-    String? initialColorName = availableColors.entries.firstWhereOrNull(
-            (entry) => entry.value.value == selectedColor.value)?.key;
-
-    showDialog(
+    showDialog<void>(
       context: context,
-      builder: (BuildContext dialogContext) {
-        return StatefulBuilder(
-          builder: (context, setStateInDialog) {
-            return AlertDialog(
-              title:  Text(tr('Edit Location')),
-              content: SingleChildScrollView(
-                child: ListBody(
-                  children: <Widget>[
-                    TextFormField(
-                      controller: nameController,
-                      decoration:  InputDecoration(labelText: tr('Location Name')),
-                    ),
-                    if (currentMarkerChar == null) // 일반 도시 마커일 때만 기간 편집 가능
-                      TextFormField(
-                        controller: durationController,
-                        decoration:  InputDecoration(labelText: tr('Duration (days)')),
-                        keyboardType: TextInputType.number,
-                      ),
-                    const SizedBox(height: 10),
-                    DropdownButtonFormField<String>(
-                      isExpanded: true,
-                      value: initialColorName, // 초기 선택 값
-                      decoration:  InputDecoration(labelText: tr('Marker Color')),
-                      items: availableColors.keys.map((String colorName) {
-                        return DropdownMenuItem<String>(
-                          value: colorName,
-                          child: Row(
-                            children: [
-                              Container(
-                                width: 20,
-                                height: 20,
-                                decoration: BoxDecoration(
-                                  color: availableColors[colorName],
-                                  shape: BoxShape.circle,
-                                ),
-                              ),
-                              const SizedBox(width: 10),
-                              Flexible(child: Text(tr(colorName), maxLines: 1, overflow: TextOverflow.ellipsis)),
-                            ],
-                          ),
-                        );
-                      }).toList(),
-                      onChanged: (String? newValue) {
-                        if (newValue != null) {
-                          setStateInDialog(() {
-                            selectedColor = availableColors[newValue]!;
-                            initialColorName = newValue; // UI 갱신
-                          });
-                        }
-                      },
-                    ),
-                    // TODO: 아이콘 변경 기능은 나중에 추가
-                  ],
-                ),
-              ),
-              actions: <Widget>[
-                TextButton(
-                  child:  Text(tr('Cancel')),
-                  onPressed: () {
-                    Navigator.of(dialogContext).pop();
-                    setState(() {
-                      _selectedMarkerKeys.clear(); // 취소 시 선택 해제
-                    });
-                  },
-                ),
-                TextButton(
-                  child:  Text(tr('Save')),
-                  onPressed: () {
-                    setState(() {
-                      final int index = _currentLocationMarkers.indexOf(markerToEdit);
-                      if (index != -1) {
-                        final String newName = nameController.text;
-                        final String newDuration = currentMarkerChar == null ? durationController.text : '0';
-
-                        final _MarkerData updatedData = _MarkerData(
-                          point: originalData.point,
-                          markerChar: originalData.markerChar,
-                          duration: newDuration,
-                          cityDisplayName: newName,
-                          markerColor: selectedColor, // 업데이트된 색상 적용
-                          countryIsoA2: originalData.countryIsoA2, // 기존 국가 코드 유지
-                        );
-
-                        _currentLocationMarkers[index] = Marker(
-                          point: markerToEdit.point,
-                          width: markerToEdit.width,
-                          height: markerToEdit.height,
-                          key: ValueKey<_MarkerData>(updatedData), // 업데이트된 데이터로 Key 재생성
-                          child: GestureDetector(
-                            onLongPress: _isEditMode ? () {
-                              setState(() {
-                                if (markerToEdit.key != null) {
-                                  if (_selectedMarkerKeys.contains(markerToEdit.key)) {
-                                    _selectedMarkerKeys.remove(markerToEdit.key);
-                                  } else {
-                                    _selectedMarkerKeys.add(markerToEdit.key!);
-                                  }
-                                }
-                              });
-                            } : null,
-                            child: _buildStayCityMarker(
-                              updatedData.markerChar,
-                              updatedData.point,
-                              updatedData.duration,
-                              updatedData.cityDisplayName,
-                              _showCitiesAirportsIcons,
-                              _showCitiesAirportsNames,
-                              false, // 수정 완료 후에는 선택 해제
-                              updatedData.markerColor, // 업데이트된 색상 전달
-                              updatedData.countryIsoA2, // 국가 코드 전달
-                            ),
-                          ),
-                        );
-                        _selectedMarkerKeys.clear(); // 수정 후 선택 해제
-                        _isTransportDataProcessed = false;
-                      }
-                    });
-                    Navigator.of(dialogContext).pop();
-                  },
-                ),
-              ],
-            );
-          },
-        );
-      },
+      builder: (_) => _EditMarkerDialog(
+        originalData: originalData,
+        onCancel: () {
+          if (mounted) {
+            setState(() => _selectedMarkerKeys.clear());
+          }
+        },
+        onSave: (newName, newDuration, selectedColor) async {
+          final resolved = newName != originalData.cityDisplayName
+              ? await _resolveLocationToCity(newName)
+              : null;
+          if (!mounted) return;
+          final renamed = originalData.markerChar == null && newName != originalData.cityDisplayName
+              ? (originalData.cityDisplayName, resolved?.name ?? newName)
+              : null;
+          setState(() {
+            final int index = _currentLocationMarkers.indexOf(markerToEdit);
+            if (index != -1) {
+              final updatedPoint = resolved != null
+                  ? LatLng(resolved.latitude, resolved.longitude)
+                  : originalData.point;
+              final updatedIso = resolved?.countryIsoA2 ??
+                  originalData.countryIsoA2 ??
+                  _countryIsoAt(updatedPoint);
+              final _MarkerData updatedData = _MarkerData(
+                point: updatedPoint,
+                markerChar: originalData.markerChar,
+                duration: newDuration,
+                cityDisplayName: resolved?.name ?? newName,
+                markerColor: selectedColor,
+                countryIsoA2: originalData.markerChar == null ? updatedIso : null,
+                entryId: originalData.entryId ?? _primaryEntryId,
+              );
+              _currentLocationMarkers[index] = Marker(
+                point: updatedPoint,
+                width: markerToEdit.width,
+                height: markerToEdit.height,
+                key: ValueKey<_MarkerData>(updatedData),
+                child: const SizedBox.shrink(),
+              );
+              _selectedMarkerKeys.clear();
+              _isTransportDataProcessed = false;
+            }
+          });
+          await _persistMapEdits(renamed: renamed);
+        },
+      ),
     );
   }
 
   // 새 마커 추가 다이얼로그 (이 함수가 지도 탭 이벤트를 처리하고 정보 입력 다이얼로그를 띄움)
   void _showAddMarkerDialog() {
-    // 이 함수는 더 이상 초기 다이얼로그를 직접 띄우지 않고,
-    // 지도 탭 이벤트를 통해 _newMarkerLatLng가 설정되면 _showAddMarkerInfoDialog를 호출하도록 변경되었습니다.
-    // 따라서, 단순히 사용자에게 지도를 탭하도록 안내하는 역할만 수행합니다.
-    _newMarkerLatLng = null; // 새 추가 시작 시 기존 임시 위치 초기화
+    _newMarkerLatLng = null;
     ScaffoldMessenger.of(context).showSnackBar(
-       SnackBar(content: Text(tr('Tap on the map to select a location for a new marker!'))),
+      SnackBar(content: Text(tr('Tap on the map to select a location for a new marker!'))),
     );
   }
 
   // 새 마커 정보 입력 다이얼로그 (위치가 선택된 후 호출됨)
   void _showAddMarkerInfoDialog({required LatLng initialLatLng}) {
-    String? selectedMarkerType;
-    final TextEditingController newNameController = TextEditingController();
-    final TextEditingController newDurationController = TextEditingController();
-    LatLng locationToAdd = initialLatLng;
-
-    // 현재 선택된 위치를 문자열로 표시
-    String locationText = 'Selected: ${initialLatLng.latitude.toStringAsFixed(3)}, ${initialLatLng.longitude.toStringAsFixed(3)}';
-
-    // 기본 색상 설정
-    Color selectedColor = Colors.red[600]!;
-    final Map<String, Color> availableColors = {
-      'Red': Colors.red[600]!,
-      'Orange': Colors.orange[600]!,
-      'Yellow': Colors.yellow[600]!,
-      'Green': Colors.green[600]!,
-      'Blue': Colors.blue[600]!,
-      'Purple': Colors.purple[600]!,
-      'Pink': Colors.pink[600]!,
-      'Brown': Colors.brown[600]!,
-      'Grey': Colors.grey[600]!,
-      'Black': Colors.black,
-    };
-    String? initialColorName = 'Red'; // 기본값
-
-    showDialog(
+    showDialog<void>(
       context: context,
-      builder: (BuildContext dialogContext) {
-        return StatefulBuilder(
-          builder: (context, setStateInDialog) {
-            return AlertDialog(
-              title:  Text(tr('Add New Location Details')),
-              content: SingleChildScrollView(
-                child: ListBody(
-                  children: <Widget>[
-                    Text(tr(locationText)), // 지도에서 선택된 위치 표시
-                    const SizedBox(height: 10),
-                    DropdownButtonFormField<String>(
-                      isExpanded: true,
-                      value: selectedMarkerType,
-                      hint:  Text(tr('Select Marker Type'), maxLines: 1, overflow: TextOverflow.ellipsis),
-                      items:  <DropdownMenuItem<String>>[
-                        DropdownMenuItem<String>(
-                          value: 'city',
-                          child: Text(tr('City (Normal)'), maxLines: 1, overflow: TextOverflow.ellipsis),
-                        ),
-                        DropdownMenuItem<String>(
-                          value: 'D',
-                          child: Text(tr('Departure (D)'), maxLines: 1, overflow: TextOverflow.ellipsis),
-                        ),
-                        DropdownMenuItem<String>(
-                          value: 'A',
-                          child: Text(tr('Arrival (A)'), maxLines: 1, overflow: TextOverflow.ellipsis),
-                        ),
-                        DropdownMenuItem<String>(
-                          value: 'H',
-                          child: Text(tr('Home/Round Trip (H)'), maxLines: 1, overflow: TextOverflow.ellipsis),
-                        ),
-                        DropdownMenuItem<String>(
-                          value: 'T',
-                          child: Text(tr('Transit (T)'), maxLines: 1, overflow: TextOverflow.ellipsis),
-                        ),
-                      ],
-                      onChanged: (String? newValue) {
-                        setStateInDialog(() {
-                          selectedMarkerType = newValue;
-                          // 마커 타입 변경 시 기간 입력 필드 가시성 변경
-                          if (selectedMarkerType != 'city') {
-                            newDurationController.text = '0'; // 특수 마커는 기간 0으로 초기화
-                          }
-                        });
-                      },
-                    ),
-                    const SizedBox(height: 10),
-                    TextFormField(
-                      controller: newNameController,
-                      decoration:  InputDecoration(labelText: tr('Location Name')),
-                    ),
-                    if (selectedMarkerType == 'city' || selectedMarkerType == null) // 일반 도시 마커일 때만 기간 입력 필드 표시
-                      TextFormField(
-                        controller: newDurationController,
-                        decoration:  InputDecoration(labelText: tr('Duration (days)')),
-                        keyboardType: TextInputType.number,
-                      ),
-                    const SizedBox(height: 10),
-                    DropdownButtonFormField<String>(
-                      isExpanded: true,
-                      value: initialColorName, // 초기 선택 값
-                      decoration:  InputDecoration(labelText: tr('Marker Color')),
-                      items: availableColors.keys.map((String colorName) {
-                        return DropdownMenuItem<String>(
-                          value: colorName,
-                          child: Row(
-                            children: [
-                              Container(
-                                width: 20,
-                                height: 20,
-                                decoration: BoxDecoration(
-                                  color: availableColors[colorName],
-                                  shape: BoxShape.circle,
-                                ),
-                              ),
-                              const SizedBox(width: 10),
-                              Flexible(child: Text(tr(colorName), maxLines: 1, overflow: TextOverflow.ellipsis)),
-                            ],
-                          ),
-                        );
-                      }).toList(),
-                      onChanged: (String? newValue) {
-                        if (newValue != null) {
-                          setStateInDialog(() {
-                            selectedColor = availableColors[newValue]!;
-                            initialColorName = newValue; // UI 갱신
-                          });
-                        }
-                      },
-                    ),
-                  ],
-                ),
-              ),
-              actions: <Widget>[
-                TextButton(
-                  child:  Text(tr('Cancel')),
-                  onPressed: () {
-                    Navigator.of(dialogContext).pop();
-                    setState(() {
-                      _newMarkerLatLng = null; // 취소 시 임시 위치도 초기화
-                    });
-                  },
-                ),
-                TextButton(
-                  child:  Text(tr('Add')),
-                  onPressed: () {
-                    final String finalSelectedMarkerType = selectedMarkerType ?? 'city';
-                    final String? finalMarkerChar = (finalSelectedMarkerType == 'city') ? null : finalSelectedMarkerType;
-                    final String finalDuration = (finalSelectedMarkerType == 'city') ? newDurationController.text : '0';
-                    final String finalName = newNameController.text.isNotEmpty ? newNameController.text : 'New Location';
-
-                    setState(() {
-                      final newMarkerData = _MarkerData(
-                        point: locationToAdd,
-                        markerChar: finalMarkerChar,
-                        duration: finalDuration,
-                        cityDisplayName: finalName,
-                        markerColor: selectedColor, // 선택된 색상 적용
-                        countryIsoA2: null, // 수동 추가 마커는 국가 코드 없음
-                      );
-
-                      _currentLocationMarkers.add(Marker(
-                        point: newMarkerData.point,
-                        width: 120,
-                        height: 120,
-                        key: ValueKey<_MarkerData>(newMarkerData),
-                        child: _buildStayCityMarker(
-                          newMarkerData.markerChar,
-                          newMarkerData.point,
-                          newMarkerData.duration,
-                          newMarkerData.cityDisplayName,
-                          _showCitiesAirportsIcons,
-                          _showCitiesAirportsNames,
-                          false,
-                          newMarkerData.markerColor,
-                          newMarkerData.countryIsoA2, // 국가 코드 전달
-                        ),
-                      ));
-                      _newMarkerLatLng = null; // 마커 추가 후 임시 위치 초기화
-                      _isTransportDataProcessed = false;
-
-                    });
-
-                    Navigator.of(dialogContext).pop();
-                    ScaffoldMessenger.of(context).showSnackBar(
-                       SnackBar(content: Text(tr('New marker added!'))),
-                    );
-                  },
-                ),
-              ],
+      builder: (_) => _AddMarkerDialog(
+        initialLatLng: initialLatLng,
+        entries: widget.entries,
+        defaultEntryId: _primaryEntryId,
+        onCancel: () {
+          if (mounted) {
+            setState(() => _newMarkerLatLng = null);
+          }
+        },
+        onAdd: (markerChar, finalName, finalDuration, selectedColor, chosenEntryId) async {
+          final resolved = await _resolveLocationToCity(finalName);
+          if (!mounted) return;
+          final iso = markerChar == null
+              ? (resolved?.countryIsoA2 ?? _countryIsoAt(initialLatLng))
+              : null;
+          setState(() {
+            final newMarkerData = _MarkerData(
+              point: initialLatLng,
+              markerChar: markerChar,
+              duration: finalDuration,
+              cityDisplayName: resolved?.name ?? finalName,
+              markerColor: selectedColor,
+              countryIsoA2: iso,
+              entryId: chosenEntryId ?? _primaryEntryId,
             );
-          },
-        );
-      },
+            _currentLocationMarkers.add(Marker(
+              point: newMarkerData.point,
+              width: 120,
+              height: 120,
+              key: ValueKey<_MarkerData>(newMarkerData),
+              child: const SizedBox.shrink(),
+            ));
+            _newMarkerLatLng = null;
+            _isTransportDataProcessed = false;
+          });
+          await _persistMapEdits();
+          if (!mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(tr('New marker added!'))),
+          );
+        },
+      ),
     );
   }
 
@@ -2335,11 +2223,23 @@ class _TripMapScreenState extends State<TripMapScreen>
       _isAddingNewLeg = true;
       _newLegOriginLatLng = null;
       _newLegDestinationLatLng = null;
-      _selectedMarkerKeys.clear(); // 마커 선택 초기화
-      _selectedLegKeys.clear(); // 경로 선택 초기화
+      _selectedMarkerKeys.clear();
+      _selectedLegKeys.clear();
     });
     ScaffoldMessenger.of(context).showSnackBar(
-       SnackBar(content: Text(tr('Tap on the map to select the origin for the new route!'))),
+      SnackBar(content: Text(tr('Tap on the map to select the origin for the new route!'))),
+    );
+  }
+
+  Future<DateTime?> _pickLegDate(BuildContext context, DateTime? current) {
+    final day = current ?? DateTime.now();
+    final first = DateTime(math.min(1920, day.year));
+    final last = DateTime(math.max(DateTime.now().year + 10, day.year + 5), 12, 31);
+    return showAppDatePicker(
+      context: context,
+      initialDate: day.isBefore(first) ? first : day.isAfter(last) ? last : day,
+      firstDate: first,
+      lastDate: last,
     );
   }
 
@@ -2348,728 +2248,175 @@ class _TripMapScreenState extends State<TripMapScreen>
     required LatLng originLatLng,
     required LatLng destinationLatLng,
   }) {
-    String? selectedTransportType;
-    Color selectedColor = Colors.blue[600]!; // 경로의 기본 색상
-    String? selectedLineStyle; // "solid", "dotted", "spring", "wavy"
-    String? errorMessage; // ← 이 줄 추가
-    // 새로 추가할 변수들
-    final TextEditingController originController = TextEditingController();
-    final TextEditingController destinationController = TextEditingController();
-    final TextEditingController dateController = TextEditingController(); // 날짜용 추가
-    final TextEditingController identifierController = TextEditingController(); // 편명용
-    final TextEditingController hoursController = TextEditingController();
-    final TextEditingController minutesController = TextEditingController();
-    DateTime? selectedDate; // 선택된 날짜
-
-    // 다음 순서 번호 계산하는 함수
     int calculateNextSequenceNumber(String? selectedDate) {
       if (selectedDate == null) return 1;
-
       int maxSequence = 0;
-
       for (final leg in _currentTripLegs) {
         if (leg.date == selectedDate) {
-          maxSequence = math.max(maxSequence, leg.sequence ?? 0);
+          maxSequence = math.max(maxSequence, leg.sequence);
         }
       }
-
       return maxSequence + 1;
     }
 
-    final Map<String, Color> availableColors = {
-      'Cyan': Colors.cyan,
-      'Orange': Colors.orange,
-      'Purple': Colors.purple,
-      'Green': Colors.green,
-      'Pink': Colors.pink,
-      'Amber': Colors.amber,
-      'Indigo': Colors.indigo,
-      'Teal': Colors.teal,
-    };
-    String? initialColorName = 'Cyan';
-
-    final Map<String, String> availableLineStyles = {
-      'Solid': 'solid',
-      'Dotted': 'dotted',
-      'Spring': 'spring',
-      'Wavy': 'wavy',
-      'Shadow': 'shadow',
-    };
-    String? initialLineStyleName = 'Solid';
-
-
-
-
-
-
-
-    showDialog(
+    showDialog<void>(
       context: context,
-      builder: (BuildContext dialogContext) {
-        return StatefulBuilder(
-          builder: (context, setStateInDialog) {
-            return AlertDialog(
-              title:  Text(tr('Add New Route Details')),
-              content: SingleChildScrollView(
-                child: ListBody(
-                  children: <Widget>[
-                    if (errorMessage != null)
-                      Container(
-                        padding: const EdgeInsets.all(12),
-                        margin: const EdgeInsets.only(bottom: 16),
-                        decoration: BoxDecoration(
-                          color: Colors.red.withOpacity(0.1),
-                          border: Border.all(color: Colors.red),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Text(
-                          tr(errorMessage!),
-                          style: const TextStyle(color: Colors.red, fontWeight: FontWeight.bold),
-                        ),
-                      ),
-                    TextFormField(
-                      controller: originController,
-                      decoration:  InputDecoration(
-                        labelText: tr('Origin (출발지)'),
-                        hintText: tr('e.g., ICN, Seoul, Paris'),
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    TextFormField(
-                      controller: destinationController,
-                      decoration:  InputDecoration(
-                        labelText: tr('Destination (도착지)'),
-                        hintText: tr('e.g., CDG, Tokyo, London'),
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    TextFormField(
-                      controller: identifierController,
-                      decoration:  InputDecoration(
-                        labelText: tr('Flight Number / Train Name (선택사항)'),
-                        hintText: tr('e.g., KE901, TGV, optional'),
-                      ),
-                    ),
-
-                    const SizedBox(height: 10),
-// 날짜 선택 필드
-                    GestureDetector(
-                      onTap: () async {
-                        final DateTime? picked = await showAppDatePicker(
-                          context: dialogContext,
-                          initialDate: selectedDate ?? DateTime.now(),
-                          firstDate: DateTime(2020),
-                          lastDate: DateTime(2030),
-                        );
-                        if (picked != null) {
-                          setStateInDialog(() {
-                            selectedDate = picked;
-                          });
-                        }
-                      },
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(vertical: 15, horizontal: 12),
-                        decoration: BoxDecoration(
-                          border: Border.all(color: Colors.grey),
-                          borderRadius: BorderRadius.circular(4),
-                        ),
-                        child: Row(
-                          children: [
-                            const Icon(Icons.calendar_today),
-                            const SizedBox(width: 10),
-                            Flexible(
-                              child: Text(
-                              tr(selectedDate != null
-                                  ? '${selectedDate!.year}-${selectedDate!.month.toString().padLeft(2, '0')}-${selectedDate!.day.toString().padLeft(2, '0')}'
-                                  : 'Select Date (날짜 선택)'),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: selectedDate != null ? Colors.black : Colors.grey,
-                              ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-// 소요시간 입력 필드
-                    // 소요시간 입력 필드 (시간과 분 분리)
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextFormField(
-                            controller: hoursController,
-                            decoration:  InputDecoration(
-                              labelText: tr('Hours'),
-                              hintText: tr('0'),
-                            ),
-                            keyboardType: TextInputType.number,
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                         Text(tr('h')),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: TextFormField(
-                            controller: minutesController,
-                            decoration:  InputDecoration(
-                              labelText: tr('Minutes (분)'),
-                              hintText: tr('0'),
-                            ),
-                            keyboardType: TextInputType.number,
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                         Text(tr('m')),
-                      ],
-                    ),
-
-                    const SizedBox(height: 10),
-                    DropdownButtonFormField<String>(
-                      isExpanded: true,
-                      value: selectedTransportType,
-                      hint:  Text(tr('Select Transport Type'), maxLines: 1, overflow: TextOverflow.ellipsis),
-                      items:  <DropdownMenuItem<String>>[
-                        DropdownMenuItem<String>(value: 'flight', child: Text(tr('Flight'), maxLines: 1, overflow: TextOverflow.ellipsis)),
-                        DropdownMenuItem<String>(value: 'train', child: Text(tr('Train'), maxLines: 1, overflow: TextOverflow.ellipsis)),
-                        DropdownMenuItem<String>(value: 'bus', child: Text(tr('Bus'), maxLines: 1, overflow: TextOverflow.ellipsis)),
-                        DropdownMenuItem<String>(value: 'ferry', child: Text(tr('Ferry'), maxLines: 1, overflow: TextOverflow.ellipsis)),
-                        DropdownMenuItem<String>(value: 'car', child: Text(tr('Car'), maxLines: 1, overflow: TextOverflow.ellipsis)),
-                      ],
-                      onChanged: (String? newValue) {
-                        setStateInDialog(() {
-                          selectedTransportType = newValue;
-                          // 교통수단 타입에 따라 자동으로 Line Style 설정
-                          if (newValue != null) {
-                            selectedLineStyle = _transportLineStyles[newValue] ?? 'solid';
-                            initialLineStyleName = availableLineStyles.entries
-                                .firstWhereOrNull((entry) => entry.value == selectedLineStyle)?.key ?? 'Solid';
-                          }
-                        });
-                      },
-                    ),
-                    const SizedBox(height: 10),
-                    DropdownButtonFormField<String>(
-                      isExpanded: true,
-                      value: initialColorName,
-                      decoration:  InputDecoration(labelText: tr('Route Color')),
-                      items: availableColors.keys.map((String colorName) {
-                        return DropdownMenuItem<String>(
-                          value: colorName,
-                          child: Row(
-                            children: [
-                              Container(
-                                width: 20,
-                                height: 20,
-                                decoration: BoxDecoration(
-                                  color: availableColors[colorName],
-                                  shape: BoxShape.circle,
-                                ),
-                              ),
-                              const SizedBox(width: 10),
-                              Flexible(child: Text(tr(colorName), maxLines: 1, overflow: TextOverflow.ellipsis)),
-                            ],
-                          ),
-                        );
-                      }).toList(),
-                      onChanged: (String? newValue) {
-                        if (newValue != null) {
-                          setStateInDialog(() {
-                            selectedColor = availableColors[newValue]!;
-                            initialColorName = newValue;
-                          });
-                        }
-                      },
-                    ),
-                    const SizedBox(height: 10),
-                    DropdownButtonFormField<String>(
-                      isExpanded: true,
-                      value: initialLineStyleName,
-                      decoration:  InputDecoration(labelText: tr('Line Style')),
-                      items: availableLineStyles.keys.map((String styleName) {
-                        return DropdownMenuItem<String>(
-                          value: styleName,
-                          child: Text(tr(styleName), maxLines: 1, overflow: TextOverflow.ellipsis),
-                        );
-                      }).toList(),
-                      onChanged: (String? newValue) {
-                        if (newValue != null) {
-                          setStateInDialog(() {
-                            selectedLineStyle = availableLineStyles[newValue];
-                            initialLineStyleName = newValue;
-                          });
-                        }
-                      },
-                    ),
-                  ],
-                ),
-              ),
-              actions: <Widget>[
-                TextButton(
-                  child:  Text(tr('Cancel')),
-                  onPressed: () {
-                    Navigator.of(dialogContext).pop();
-                    setState(() {
-                      _isAddingNewLeg = false; // 경로 추가 취소
-                      _newLegOriginLatLng = null;
-                      _newLegDestinationLatLng = null;
-                    });
-                  },
-                ),
-                TextButton(
-                  child:  Text(tr('Add Route')),
-                  onPressed: () {
-                    if (selectedTransportType == null) {
-                      setStateInDialog(() {
-                        errorMessage = 'Please select a transport type.';
-                      });
-                      return;
-                    }
-                    if (originController.text.trim().isEmpty) {
-                      setStateInDialog(() {
-                        errorMessage = 'Please enter origin.';
-                      });
-                      return;
-                    }
-                    if (destinationController.text.trim().isEmpty) {
-                      setStateInDialog(() {
-                        errorMessage = 'Please enter destination.';
-                      });
-                      return;
-                    }
-                    if (selectedDate == null) {
-                      setStateInDialog(() {
-                        errorMessage = 'Please select a date.';
-                      });
-                      return;
-                    }
-                    final hours = int.tryParse(hoursController.text) ?? 0;
-                    final minutes = int.tryParse(minutesController.text) ?? 0;
-                    if (hours == 0 && minutes == 0) {
-                      setStateInDialog(() {
-                        errorMessage = 'Please enter duration (hours or minutes).';
-                      });
-                      return;
-                    }
-
-                    setState(() {
-                      // 소요시간 계산
-                      String calculatedDuration = '';
-                      final hours = int.tryParse(hoursController.text) ?? 0;
-                      final minutes = int.tryParse(minutesController.text) ?? 0;
-                      if (hours > 0) calculatedDuration += '${hours}h';
-                      if (minutes > 0) calculatedDuration += '${minutes}m';
-                      if (calculatedDuration.isEmpty) calculatedDuration = 'Unknown';
-
-                      // 자동으로 순서 번호 계산
-                      final selectedDateStr = selectedDate != null
-                          ? '${selectedDate!.year}-${selectedDate!.month.toString().padLeft(2, '0')}-${selectedDate!.day.toString().padLeft(2, '0')}'
-                          : null;
-                      final autoSequence = calculateNextSequenceNumber(selectedDateStr);
-
-                      final newLeg = EditableTripLeg(
-                        key: UniqueKey(),
-                        originPoint: originLatLng,
-                        destinationPoint: destinationLatLng,
-                        transportType: selectedTransportType!,
-                        sequence: autoSequence,
-                        transportIdentifier: identifierController.text.isNotEmpty ? identifierController.text : null,
-                        originCityName: originController.text.isNotEmpty ? originController.text : null,
-                        destinationCityName: destinationController.text.isNotEmpty ? destinationController.text : null,
-                        date: selectedDate != null ? '${selectedDate!.year}-${selectedDate!.month.toString().padLeft(2, '0')}-${selectedDate!.day.toString().padLeft(2, '0')}' : null,
-                        duration: calculatedDuration,
-                        customColor: selectedColor,
-                        lineStyle: selectedLineStyle!,
-                      );
-                      _currentTripLegs.add(newLeg);
-
-                      _isAddingNewLeg = false; // 경로 추가 완료
-                      _newLegOriginLatLng = null;
-                      _newLegDestinationLatLng = null;
-                      _isTransportDataProcessed = false;
-                    });
-                    Navigator.of(dialogContext).pop();
-                    ScaffoldMessenger.of(context).showSnackBar(
-                       SnackBar(content: Text(tr('New route added!'))),
-                    );
-                  },
-                ),
-              ],
+      builder: (_) => _AddLegDialog(
+        transportLineStyles: _transportLineStyles,
+        transportColors: _transportColors,
+        pickDate: _pickLegDate,
+        entries: widget.entries,
+        defaultEntryId: _primaryEntryId,
+        onCancel: () {
+          if (mounted) {
+            setState(() {
+              _isAddingNewLeg = false;
+              _newLegOriginLatLng = null;
+              _newLegDestinationLatLng = null;
+            });
+          }
+        },
+        onAdd: ({
+          required String transportType,
+          required String originName,
+          required String destinationName,
+          String? identifier,
+          required String dateStr,
+          required String durationStr,
+          required Color selectedColor,
+          required String selectedLineStyle,
+          String? chosenEntryId,
+        }) async {
+          setState(() {
+            final autoSequence = calculateNextSequenceNumber(dateStr);
+            final newLeg = EditableTripLeg(
+              key: UniqueKey(),
+              originPoint: originLatLng,
+              destinationPoint: destinationLatLng,
+              transportType: transportType,
+              sequence: autoSequence,
+              transportIdentifier: identifier,
+              originCityName: originName,
+              destinationCityName: destinationName,
+              date: dateStr,
+              duration: durationStr,
+              customColor: selectedColor,
+              colorPicked: true,
+              lineStyle: selectedLineStyle,
+              stylePicked: selectedLineStyle != _getInitialLineStyle(transportType),
+              entryId: chosenEntryId ?? _primaryEntryId,
             );
-          },
-        );
-      },
+            _currentTripLegs.add(newLeg);
+            _createAnimationControllers();
+            _isAddingNewLeg = false;
+            _newLegOriginLatLng = null;
+            _newLegDestinationLatLng = null;
+            _isTransportDataProcessed = false;
+          });
+          await _persistMapEdits();
+          if (!mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(tr('New route added!'))),
+          );
+        },
+      ),
     );
   }
 
   // 경로 수정 다이얼로그
   void _showEditLegDialog(EditableTripLeg legToEdit) {
-    String selectedTransportType = legToEdit.transportType;
-    Color selectedColor = legToEdit.customColor;
-    String selectedLineStyle = legToEdit.lineStyle;
-
-    // 새로 추가할 컨트롤러들
-    final TextEditingController originController = TextEditingController(text: legToEdit.originCityName ?? '');
-    final TextEditingController destinationController = TextEditingController(text: legToEdit.destinationCityName ?? '');
-    final TextEditingController identifierController = TextEditingController(text: legToEdit.transportIdentifier ?? '');
-    final TextEditingController hoursController = TextEditingController();
-    final TextEditingController minutesController = TextEditingController();
-
-    // 기존 날짜 파싱
-    DateTime? selectedDate;
-    if (legToEdit.date != null) {
-      try {
-        selectedDate = DateTime.parse(legToEdit.date!);
-      } catch (e) {
-        selectedDate = null;
-      }
-    }
-
-    // 기존 소요시간 파싱
-    if (legToEdit.duration != null) {
-      final duration = legToEdit.duration!;
-      final hoursMatch = RegExp(r'(\d+)h').firstMatch(duration);
-      final minutesMatch = RegExp(r'(\d+)m').firstMatch(duration);
-      if (hoursMatch != null) hoursController.text = hoursMatch.group(1)!;
-      if (minutesMatch != null) minutesController.text = minutesMatch.group(1)!;
-    }
-    final Map<String, Color> availableColors = {
-      'Cyan': Colors.cyan, 'Orange': Colors.orange, 'Purple': Colors.purple,
-      'Green': Colors.green, 'Pink': Colors.pink, 'Amber': Colors.amber,
-      'Indigo': Colors.indigo, 'Teal': Colors.teal,
-    };
-    String? initialColorName = availableColors.entries.firstWhereOrNull(
-            (entry) => entry.value.value == selectedColor.value)?.key;
-
-    final Map<String, String> availableLineStyles = {
-      'Solid': 'solid', 'Dotted': 'dotted', 'Spring': 'spring', 'Wavy': 'wavy', 'Shadow': 'shadow',
-    };
-    String? initialLineStyleName = availableLineStyles.entries.firstWhereOrNull(
-            (entry) => entry.value == selectedLineStyle)?.key;
-
-
-    showDialog(
+    showDialog<void>(
       context: context,
-      builder: (BuildContext dialogContext) {
-        return StatefulBuilder(
-          builder: (context, setStateInDialog) {
-            return AlertDialog(
-              title:  Text(tr('Edit Route')),
-              content: SingleChildScrollView(
-                child: ListBody(
-                  children: <Widget>[
-                    TextFormField(
-                      controller: originController,
-                      decoration:  InputDecoration(
-                        labelText: tr('Origin (출발지)'),
-                        hintText: tr('e.g., ICN, Seoul, Paris'),
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    TextFormField(
-                      controller: destinationController,
-                      decoration:  InputDecoration(
-                        labelText: tr('Destination (도착지)'),
-                        hintText: tr('e.g., CDG, Tokyo, London'),
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    TextFormField(
-                      controller: identifierController,
-                      decoration:  InputDecoration(
-                        labelText: tr('Flight Number / Train Name (선택사항)'),
-                        hintText: tr('e.g., KE901, TGV, optional'),
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    // 날짜 선택 필드
-                    GestureDetector(
-                      onTap: () async {
-                        final DateTime? picked = await showAppDatePicker(
-                          context: dialogContext,
-                          initialDate: selectedDate ?? DateTime.now(),
-                          firstDate: DateTime(2020),
-                          lastDate: DateTime(2030),
-                        );
-                        if (picked != null) {
-                          setStateInDialog(() {
-                            selectedDate = picked;
-                          });
-                        }
-                      },
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(vertical: 15, horizontal: 12),
-                        decoration: BoxDecoration(
-                          border: Border.all(color: Colors.grey),
-                          borderRadius: BorderRadius.circular(4),
-                        ),
-                        child: Row(
-                          children: [
-                            const Icon(Icons.calendar_today),
-                            const SizedBox(width: 10),
-                            Flexible(
-                              child: Text(
-                              tr(selectedDate != null
-                                  ? '${selectedDate!.year}-${selectedDate!.month.toString().padLeft(2, '0')}-${selectedDate!.day.toString().padLeft(2, '0')}'
-                                  : 'Select Date (날짜 선택)'),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: selectedDate != null ? Colors.black : Colors.grey,
-                              ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    // 소요시간 입력 필드 (시간과 분 분리)
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextFormField(
-                            controller: hoursController,
-                            decoration:  InputDecoration(
-                              labelText: tr('Hours'),
-                              hintText: tr('0'),
-                            ),
-                            keyboardType: TextInputType.number,
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                         Text(tr('h')),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: TextFormField(
-                            controller: minutesController,
-                            decoration:  InputDecoration(
-                              labelText: tr('Minutes (분)'),
-                              hintText: tr('0'),
-                            ),
-                            keyboardType: TextInputType.number,
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                         Text(tr('m')),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    DropdownButtonFormField<String>(
-                      isExpanded: true,
-                      value: selectedTransportType,
-                      decoration:  InputDecoration(labelText: tr('Transport Type')),
-                      items:  <DropdownMenuItem<String>>[
-                        DropdownMenuItem<String>(value: 'flight', child: Text(tr('Flight'), maxLines: 1, overflow: TextOverflow.ellipsis)),
-                        DropdownMenuItem<String>(value: 'train', child: Text(tr('Train'), maxLines: 1, overflow: TextOverflow.ellipsis)),
-                        DropdownMenuItem<String>(value: 'bus', child: Text(tr('Bus'), maxLines: 1, overflow: TextOverflow.ellipsis)),
-                        DropdownMenuItem<String>(value: 'ferry', child: Text(tr('Ferry'), maxLines: 1, overflow: TextOverflow.ellipsis)),
-                        DropdownMenuItem<String>(value: 'car', child: Text(tr('Car'), maxLines: 1, overflow: TextOverflow.ellipsis)),
-                      ],
-                      onChanged: (String? newValue) {
-                        setStateInDialog(() {
-                          selectedTransportType = newValue!;
-                        });
-                      },
-                    ),
-                    const SizedBox(height: 10),
-                    DropdownButtonFormField<String>(
-                      isExpanded: true,
-                      value: initialColorName,
-                      decoration:  InputDecoration(labelText: tr('Route Color')),
-                      items: availableColors.keys.map((String colorName) {
-                        return DropdownMenuItem<String>(
-                          value: colorName,
-                          child: Row(
-                            children: [
-                              Container(
-                                width: 20,
-                                height: 20,
-                                decoration: BoxDecoration(
-                                  color: availableColors[colorName],
-                                  shape: BoxShape.circle,
-                                ),
-                              ),
-                              const SizedBox(width: 10),
-                              Flexible(child: Text(tr(colorName), maxLines: 1, overflow: TextOverflow.ellipsis)),
-                            ],
-                          ),
-                        );
-                      }).toList(),
-                      onChanged: (String? newValue) {
-                        if (newValue != null) {
-                          setStateInDialog(() {
-                            selectedColor = availableColors[newValue]!;
-                            initialColorName = newValue;
-                          });
-                        }
-                      },
-                    ),
-                    const SizedBox(height: 10),
-                    DropdownButtonFormField<String>(
-                      isExpanded: true,
-                      value: initialLineStyleName,
-                      decoration:  InputDecoration(labelText: tr('Line Style')),
-                      items: availableLineStyles.keys.map((String styleName) {
-                        return DropdownMenuItem<String>(
-                          value: styleName,
-                          child: Text(tr(styleName), maxLines: 1, overflow: TextOverflow.ellipsis),
-                        );
-                      }).toList(),
-                      onChanged: (String? newValue) {
-                        if (newValue != null) {
-                          setStateInDialog(() {
-                            selectedLineStyle = availableLineStyles[newValue]!;
-                            initialLineStyleName = newValue;
-                          });
-                        }
-                      },
-                    ),
-                  ],
-                ),
-              ),
-              actions: <Widget>[
-                TextButton(
-                  child:  Text(tr('Cancel')),
-                  onPressed: () {
-                    Navigator.of(dialogContext).pop();
-                    setState(() {
-                      _selectedLegKeys.clear();
-                    });
-                  },
-                ),
-                TextButton(
-                  child:  Text(tr('Save')),
-                  onPressed: () {
-                    setState(() {
-                      final int index = _currentTripLegs.indexOf(legToEdit);
-                      if (index != -1) {
-                        // 소요시간 계산
-                        String calculatedDuration = '';
-                        final hours = int.tryParse(hoursController.text) ?? 0;
-                        final minutes = int.tryParse(minutesController.text) ?? 0;
-                        if (hours > 0) calculatedDuration += '${hours}h';
-                        if (minutes > 0) calculatedDuration += '${minutes}m';
-                        if (calculatedDuration.isEmpty) calculatedDuration = 'Unknown';
-
-                        _currentTripLegs[index] = legToEdit.copyWith(
-                          transportType: selectedTransportType,
-                          transportIdentifier: identifierController.text.isNotEmpty ? identifierController.text : null,
-                          originCityName: originController.text.isNotEmpty ? originController.text : null,
-                          destinationCityName: destinationController.text.isNotEmpty ? destinationController.text : null,
-                          date: selectedDate != null ? '${selectedDate!.year}-${selectedDate!.month.toString().padLeft(2, '0')}-${selectedDate!.day.toString().padLeft(2, '0')}' : null,
-                          duration: calculatedDuration,
-                          customColor: selectedColor,
-                          lineStyle: selectedLineStyle,
-                        );
-                        _selectedLegKeys.clear();
-                        _isTransportDataProcessed = false;
-                      }
-                    });
-                    Navigator.of(dialogContext).pop();
-                  },
-                ),
-              ],
-            );
-          },
-        );
-      },
+      builder: (_) => _EditLegDialog(
+        legToEdit: legToEdit,
+        pickDate: _pickLegDate,
+        onCancel: () {
+          if (mounted) {
+            setState(() => _selectedLegKeys.clear());
+          }
+        },
+        onSave: ({
+          required String transportType,
+          required String? originCityName,
+          required String? destinationCityName,
+          required bool originUnchanged,
+          required bool destinationUnchanged,
+          required String? identifier,
+          required String? dateStr,
+          required String durationStr,
+          required Color selectedColor,
+          required String selectedLineStyle,
+        }) async {
+          var nextOriginPoint = legToEdit.originPoint;
+          var nextDestPoint = legToEdit.destinationPoint;
+          Airport? nextOriginAirport = originUnchanged ? legToEdit.originAirport : null;
+          Airport? nextDestAirport = destinationUnchanged ? legToEdit.destinationAirport : null;
+          final airportProvider = Provider.of<AirportProvider>(context, listen: false);
+          if (!originUnchanged && originCityName != null) {
+            if (_isAirportCode(originCityName)) {
+              nextOriginAirport = airportProvider.allAirports.firstWhereOrNull(
+                (a) => a.iataCode.toUpperCase() == originCityName.toUpperCase(),
+              );
+            }
+            if (nextOriginAirport != null) {
+              nextOriginPoint = LatLng(nextOriginAirport.latitude, nextOriginAirport.longitude);
+            } else if (await _resolveLocationToCity(originCityName) case final c?) {
+              nextOriginPoint = LatLng(c.latitude, c.longitude);
+            }
+          }
+          if (!destinationUnchanged && destinationCityName != null) {
+            if (_isAirportCode(destinationCityName)) {
+              nextDestAirport = airportProvider.allAirports.firstWhereOrNull(
+                (a) => a.iataCode.toUpperCase() == destinationCityName.toUpperCase(),
+              );
+            }
+            if (nextDestAirport != null) {
+              nextDestPoint = LatLng(nextDestAirport.latitude, nextDestAirport.longitude);
+            } else if (await _resolveLocationToCity(destinationCityName) case final c?) {
+              nextDestPoint = LatLng(c.latitude, c.longitude);
+            }
+          }
+          if (!mounted) return;
+          setState(() {
+            final int index = _currentTripLegs.indexOf(legToEdit);
+            if (index != -1) {
+              _currentTripLegs[index] = EditableTripLeg(
+                key: legToEdit.key,
+                originPoint: nextOriginPoint,
+                destinationPoint: nextDestPoint,
+                companyName: legToEdit.companyName,
+                originAirport: nextOriginAirport,
+                destinationAirport: nextDestAirport,
+                sequence: legToEdit.sequence,
+                departureTime: legToEdit.departureTime,
+                arrivalTime: legToEdit.arrivalTime,
+                colorPicked: legToEdit.colorPicked || selectedColor != legToEdit.customColor,
+                transportType: transportType,
+                transportIdentifier: identifier,
+                originCityName: originCityName,
+                destinationCityName: destinationCityName,
+                date: dateStr,
+                duration: durationStr,
+                customColor: selectedColor,
+                lineStyle: selectedLineStyle,
+                stylePicked: legToEdit.stylePicked || selectedLineStyle != legToEdit.lineStyle,
+                entryId: legToEdit.entryId ?? _primaryEntryId,
+              );
+              _createAnimationControllers();
+              _selectedLegKeys.clear();
+              _isTransportDataProcessed = false;
+            }
+          });
+          await _persistMapEdits();
+        },
+      ),
     );
   }
 
-
-  Widget _buildGridLines() {
-    return PolylineLayer(
-      polylines: [
-        for (int i = -180; i <= 180; i += 30)
-          Polyline(
-            points: [LatLng(-85, i.toDouble()), LatLng(85, i.toDouble())],
-            color: Colors.white.withOpacity(0.1),
-            strokeWidth: 0.5,
-          ),
-        for (int i = -60; i <= 60; i += 30)
-          Polyline(
-            points: [LatLng(i.toDouble(), -180), LatLng(i.toDouble(), 180)],
-            color: Colors.white.withOpacity(0.1),
-            strokeWidth: 0.5,
-          ),
-      ],
-    );
-  }
 
   // Helper for generating wavy/curvy paths
-  List<LatLng> _generateWavyPath(LatLng p1, LatLng p2, double amplitude, double frequency, int numSegments) {
-    final List<LatLng> points = [];
-    // Calculate the direct vector from p1 to p2
-    final double dx = p2.longitude - p1.longitude;
-    final double dy = p2.latitude - p1.latitude;
-    final double length = sqrt(dx * dx + dy * dy);
-
-    // If points are too close, just return a straight line
-    if (length < 0.000001) { // A very small threshold for floating point comparison
-      return [p1, p2];
-    }
-
-    // Calculate the perpendicular vector (normalized)
-    // Rotate (dx, dy) by 90 degrees counter-clockwise: (-dy, dx)
-    // Normalize by dividing by length
-    final double perpDx = -dy / length;
-    final double perpDy = dx / length;
-
-    for (int i = 0; i <= numSegments; i++) {
-      double t = i / numSegments; // t from 0.0 to 1.0
-
-      // Linear interpolation for the base point
-      final double lat = p1.latitude + t * (p2.latitude - p1.latitude);
-      final double lng = p1.longitude + t * (p2.longitude - p1.longitude);
-
-      // Calculate the sinusoidal offset
-      // The given formulas imply amplitude in degrees, not meters, because LatLng operations are direct
-      final double offsetAmount = amplitude * sin(t * pi * frequency);
-
-      // Apply the offset perpendicular to the line
-      final double wavyLat = lat + offsetAmount * perpDy;
-      final double wavyLng = lng + offsetAmount * perpDx;
-
-      points.add(LatLng(wavyLat, wavyLng));
-    }
-    return points;
-  }
 
   // Helper for generating spring-like paths
-  List<LatLng> _generateSpringPath(LatLng p1, LatLng p2, double amplitude, double frequency, int numSegments) {
-    final List<LatLng> points = [];
-    final double dx = p2.longitude - p1.longitude;
-    final double dy = p2.latitude - p1.latitude;
-    final double length = sqrt(dx * dx + dy * dy);
-
-    if (length < 0.000001) {
-      return [p1, p2];
-    }
-
-    final double perpDx = -dy / length;
-    final double perpDy = dx / length;
-
-    for (int i = 0; i <= numSegments; i++) {
-      double t = i / numSegments;
-      double lat = p1.latitude + t * (p2.latitude - p1.latitude);
-      double lng = p1.longitude + t * (p2.longitude - p1.longitude);
-
-      // compression is sin(t * pi) * 0.5 + 0.5; // 0~1 사이값
-      // The formula provided was return sin(t * pi * 20) * 0.05 * compression;
-      // Re-integrating the compression logic into offsetAmount calculation
-      double compressionFactor = sin(t * pi) * 0.5 + 0.5; // 0 (at t=0,1) to 1 (at t=0.5)
-      double offsetAmount = sin(t * pi * frequency) * amplitude * compressionFactor;
-
-      final double springLat = lat + offsetAmount * perpDy;
-      final double springLng = lng + offsetAmount * perpDx;
-
-      points.add(LatLng(springLat, springLng));
-    }
-    return points;
-  }
 
   // Helper for generating zigzag paths (unused for car now, but kept for reference)
   List<LatLng> _generateZigzagPath(LatLng p1, LatLng p2, double amplitude, double frequency, int numSegments) {
@@ -3113,32 +2460,7 @@ class _TripMapScreenState extends State<TripMapScreen>
     return points;
   }
 // Transportation Panel에서 선택된 교통편이 지도의 경로와 매칭되는지 확인
-  bool _isLegSelectedInTransportPanel(EditableTripLeg leg) {
-    if (_selectedTransportId == null) return false;
-
-    // 새로운 uniqueId 형식: flight_0_Geneva_Frankfurt
-    final selectedParts = _selectedTransportId!.split('_');
-    if (selectedParts.length < 4) return false;
-
-    final selectedType = selectedParts[0]; // 'flight'
-    final selectedIndex = selectedParts[1]; // '0' (무시)
-    final selectedOrigin = selectedParts[2]; // 'Geneva'
-    final selectedDestination = selectedParts[3]; // 'Frankfurt'
-    // 교통수단 타입이 같은지 확인
-    if (leg.transportType != selectedType) return false;
-
-    // 출발지와 도착지가 매칭되는지 확인
-    final legOrigin = leg.originCityName ?? '';
-    final legDestination = leg.destinationCityName ?? '';
-
-    if (legOrigin.toLowerCase() == selectedOrigin.toLowerCase() &&
-        legDestination.toLowerCase() == selectedDestination.toLowerCase()) {
-      return true;
-    }
-
-
-    return false;
-  }
+  bool _isLegSelectedInTransportPanel(EditableTripLeg leg) => _selectedTransportId == leg.key;
   // 왕복 경로인지 확인하는 함수
   bool _isRoundTrip(EditableTripLeg leg1, EditableTripLeg leg2) {
     return leg1.originPoint.latitude == leg2.destinationPoint.latitude &&
@@ -3162,78 +2484,196 @@ class _TripMapScreenState extends State<TripMapScreen>
     ];
   }
 
-  Widget _buildAnimatedRouteLayers(List<EditableTripLeg> tripLegs) { // List<TripLeg> -> List<EditableTripLeg>
-    if (tripLegs.isEmpty) {
-      return const SizedBox.shrink();
+  static const _pinIcons = {
+    'D': Icons.flight_takeoff_rounded,
+    'A': Icons.flight_land_rounded,
+    'H': Icons.home_rounded,
+    'T': Icons.connecting_airports_rounded,
+  };
+
+  static IconData _legIcon(String type) => switch (type) {
+    'flight' => Icons.flight_rounded,
+    'train' => Icons.train_rounded,
+    'bus' => Icons.directions_bus_rounded,
+    'ferry' => Icons.directions_boat_rounded,
+    _ => Icons.directions_car_rounded,
+  };
+
+  /// Nights at a place: what was typed on this map, else what the dates say.
+  int _nightsAt(_MarkerData data) {
+    if (int.tryParse(data.duration) case final n? when n > 0) return n;
+    var nights = 0;
+    for (final detail in _activeMatchedCities) {
+      if ((detail['city'] as City).name != data.cityDisplayName) continue;
+      final from = DateTime.tryParse('${detail['arrivalDate']}'), to = DateTime.tryParse('${detail['departureDate']}');
+      if (from != null && to != null && to.isAfter(from)) nights += (to.difference(from).inHours / 24).round();
     }
-    return Stack(
-      children: tripLegs.map((leg) {
-        List<LatLng> points;
-        bool isDottedLine = false; // 기본은 실선
+    return nights;
+  }
 
-        if (leg.lineStyle == 'solid') {
-          // 왕복 경로 offset 로직 제거 - 모든 경로를 직선으로
-          points = [leg.originPoint, leg.destinationPoint];
-        } else if (leg.lineStyle == 'wavy') {
-          points = _generateWavyPath(leg.originPoint, leg.destinationPoint, 0.12, 4.0, 50);
-        } else if (leg.lineStyle == 'spring') {
-          points = _generateSpringPath(leg.originPoint, leg.destinationPoint, 0.05, 20.0, 100);
-        } else if (leg.lineStyle == 'dotted') {
-          points = [leg.originPoint, leg.destinationPoint];
-          isDottedLine = true;
-        } else { // 기본
-          points = [leg.originPoint, leg.destinationPoint];
-        }
+  List<EditableTripLeg> _legsInOrder() {
+    final order = {for (final (i, leg) in _currentTripLegs.indexed) leg: i};
+    return [..._currentTripLegs]..sort((a, b) {
+      final day = (a.date ?? '9999').compareTo(b.date ?? '9999');
+      if (day != 0) return day;
+      return a.sequence != b.sequence ? a.sequence.compareTo(b.sequence) : order[a]!.compareTo(order[b]!);
+    });
+  }
 
-        // 편집 모드에서의 선택 확인
-        final bool isEditSelected = _selectedLegKeys.contains(leg.key);
-
-        // Transportation Panel에서의 선택 확인
-        final bool isTransportSelected = _isLegSelectedInTransportPanel(leg);
-
-        // 둘 중 하나라도 선택되면 하이라이트
-        final bool isSelected = isEditSelected || isTransportSelected;
-
-        return GestureDetector(
-          onLongPress: _isEditMode ? () {
-            setState(() {
-              if (_selectedLegKeys.contains(leg.key)) {
-                _selectedLegKeys.remove(leg.key);
-              } else {
-                _selectedLegKeys.add(leg.key);
-              }
-            });
-          } : null,
-          child: PolylineLayer(
-            polylines: leg.lineStyle == 'shadow'
-                ? [
-              // 자동차는 음영만 표시
-              Polyline(
-                points: points,
-                color: isSelected ? Colors.yellow.withOpacity(0.5) : Colors.black.withOpacity(0.3),
-                strokeWidth: (isSelected ? 10.0 : 8.0) * _transportationWidth,
-                isDotted: isDottedLine,
-              ),
-            ]
-                : [
-              // 다른 교통수단은 기존대로 (그림자 + 실제 선)
-              Polyline(
-                points: points,
-                color: isSelected ? Colors.yellow.withOpacity(0.5) : Colors.black.withOpacity(0.3),
-                strokeWidth: (isSelected ? 10.0 : 8.0) * _transportationWidth,
-                isDotted: isDottedLine,
-              ),
-              Polyline(
-                points: points,
-                color: isSelected ? Colors.yellow : Colors.black, // 선 색상을 검은색으로 변경
-                strokeWidth: (isSelected ? 6.0 : 4.0) * _transportationWidth, // 선 굵기를 두껍게
-                isDotted: isDottedLine,
-              ),
-            ],
-          ),
-        );
-      }).toList(),
+  Widget _buildPins(bool legsReady) {
+    final legs = _showTransportation && legsReady ? _legsInOrder() : const <EditableTripLeg>[];
+    final playing = _isAnimationPlaying || _pausedController != null;
+    // 날짜변경선을 넘는 여행도 한 덩어리로 보이게 한다.
+    final points = gatherPoints([for (final marker in _currentLocationMarkers) marker.point]);
+    final staying = {
+      for (final stay in _cityStays)
+        if (_legAnimationControllers[stay.key]?.isAnimating ?? false) stay.point,
+    };
+    final media = MediaQuery.paddingOf(context);
+    final turns = _turns();
+    return TripPins(
+      playing: playing,
+      scale: _markerIconSize,
+      nameScale: _markerNameSize,
+      pictures: _showCitiesAirportsIcons,
+      names: _showCitiesAirportsNames,
+      safe: EdgeInsets.fromLTRB(0, media.top + 60, 0, media.bottom + 104),
+      routes: [
+        if (_showTransportation && legsReady) ..._links(legs),
+        for (final (i, leg) in legs.indexed)
+          () {
+            final ends = unwrapRoute([leg.originPoint, leg.destinationPoint]);
+            final running = _legAnimationControllers[leg.key];
+            return PinRoute(
+              from: ends[0],
+              to: ends[1],
+              icon: _legIcon(leg.transportType),
+              style: leg.lineStyle,
+              own: leg.stylePicked,
+              width: _transportationWidth,
+              selected: _selectedLegKeys.contains(leg.key) || _isLegSelectedInTransportPanel(leg),
+              // While the trip plays, each leg fills as it is travelled.
+              progress: playing && running != null ? running.value : 1,
+              track: true,
+              color: leg.colorPicked ? leg.customColor : null,
+              fromName: leg.originAirport?.iataCode ?? _shortName(leg.originCityName),
+              toName: leg.destinationAirport?.iataCode ?? _shortName(leg.destinationCityName),
+              start: i / legs.length,
+              end: (i + 1) / legs.length,
+            );
+          }(),
+      ],
+      spots: [
+        for (final (i, marker) in _currentLocationMarkers.indexed)
+          if (marker.key case ValueKey<_MarkerData>(value: final data))
+            () {
+              final nights = _nightsAt(data);
+              return PinSpot(
+                id: data,
+                point: points[i],
+                name: data.cityDisplayName,
+                note: nights > 0 ? tripCount(nights, '1 night', '{0} nights') : null,
+                weight: nights,
+                turn: turns[marker.point],
+                icon: _pinIcons[data.markerChar],
+                images: data.markerChar != null
+                    ? const []
+                    : () {
+                        final stop = TripStop(name: data.cityDisplayName, iso: data.countryIsoA2, point: marker.point);
+                        return [...TripArt.pin(stop, widget.notes[data.cityDisplayName]), ...TripArt.sights(stop)];
+                      }(),
+                flag: data.markerChar == null ? data.countryIsoA2 : null,
+                color: data.markerColor,
+                selected: _selectedMarkerKeys.contains(marker.key) || staying.contains(marker.point),
+                onLongPress: _isEditMode
+                    ? () => setState(() {
+                        if (!_selectedMarkerKeys.remove(marker.key)) _selectedMarkerKeys.add(marker.key!);
+                      })
+                    : null,
+              );
+            }(),
+      ],
     );
+  }
+
+  /// Which cities of the trip a place was, by the dates: "1", or "1·4".
+  Map<LatLng, String> _turns() {
+    final onMap = {
+      for (final marker in _currentLocationMarkers)
+        if (marker.key case ValueKey<_MarkerData>(value: final data) when data.markerChar == null) marker.point,
+    };
+    final stays = [
+      for (final (i, detail) in _activeMatchedCities.indexed)
+        if (detail['city'] case final City city when onMap.contains(LatLng(city.latitude, city.longitude)))
+          (LatLng(city.latitude, city.longitude), DateTime.tryParse('${detail['arrivalDate']}'), i),
+    ];
+    if (stays.every((s) => s.$2 != null)) {
+      stays.sort((a, b) => a.$2!.compareTo(b.$2!) == 0 ? a.$3.compareTo(b.$3) : a.$2!.compareTo(b.$2!));
+    }
+    final turns = <LatLng, String>{};
+    for (final (i, stay) in stays.indexed) {
+      turns.update(stay.$1, (t) => '$t·${i + 1}', ifAbsent: () => '${i + 1}');
+    }
+    // Places put on the map by hand come after.
+    var next = stays.length;
+    for (final p in onMap) {
+      turns.putIfAbsent(p, () => '${++next}');
+    }
+    return turns;
+  }
+
+  static String? _shortName(String? name) => name == null || name.isEmpty ? null : placeName(name);
+
+  /// Faint lines between places that follow each other without a known ride.
+  Iterable<PinRoute> _links(List<EditableTripLeg> legs) sync* {
+    final onMap = {
+      for (final marker in _currentLocationMarkers)
+        if (marker.key case ValueKey<_MarkerData>(value: final data) when data.markerChar == null) marker.point,
+    };
+    final stays = [
+      for (final detail in _activeMatchedCities)
+        if (detail['city'] case final City city when onMap.contains(LatLng(city.latitude, city.longitude)))
+          (LatLng(city.latitude, city.longitude), DateTime.tryParse('${detail['arrivalDate']}')),
+    ];
+    if (stays.every((s) => s.$2 != null)) stays.sort((a, b) => a.$2!.compareTo(b.$2!));
+    // An airport lies outside its city.
+    bool near(LatLng a, LatLng b) => (a.latitude - b.latitude).abs() < .7 && (a.longitude - b.longitude).abs() < .9;
+    for (var i = 0; i + 1 < stays.length; i++) {
+      final ends = unwrapRoute([stays[i].$1, stays[i + 1].$1]);
+      if (ends[0] == ends[1]) continue;
+      if (legs.any((l) => near(l.originPoint, stays[i].$1) && near(l.destinationPoint, stays[i + 1].$1))) continue;
+      yield PinRoute(from: ends[0], to: ends[1], style: 'link', width: _transportationWidth);
+    }
+  }
+
+  /// In edit mode a long press picks the leg under the finger.
+  void _pickLeg(Offset? at) {
+    if (at == null) return;
+    final camera = _mapController.camera;
+    EditableTripLeg? nearest;
+    var best = 26.0;
+    for (final leg in _currentTripLegs) {
+      final ends = unwrapRoute([leg.originPoint, leg.destinationPoint]);
+      for (final copy in worldCopies(ends)) {
+        final [a, b] = [
+          for (final p in ends) onScreen(camera, LatLng(p.latitude, p.longitude + copy)),
+        ];
+        for (final metric in routePath(a, b, own: leg.stylePicked).computeMetrics()) {
+          for (var i = 0; i <= 80; i++) {
+            final away = (metric.getTangentForOffset(metric.length * i / 80)!.position - at).distance;
+            if (away < best) {
+              best = away;
+              nearest = leg;
+            }
+          }
+        }
+      }
+    }
+    if (nearest case final leg?) {
+      setState(() {
+        if (!_selectedLegKeys.remove(leg.key)) _selectedLegKeys.add(leg.key);
+      });
+    }
   }
 
   // _buildTopStatsPanel 및 _buildBottomInfoPanel은 사용자 요청에 따라 제거되었습니다.
@@ -3254,19 +2694,6 @@ class _TripMapScreenState extends State<TripMapScreen>
     return const SizedBox.shrink();
   }
 
-  List<Polyline> _buildShadowLines(List<TripLeg> tripLegs) {
-    return tripLegs.map((leg) {
-      final List<LatLng> points;
-      // 항공편 포함 모든 경로를 직선으로 그립니다.
-      points = [leg.originPoint, leg.destinationPoint];
-
-      return Polyline(
-        points: points,
-        color: leg.legColor.withOpacity(0.3),
-        strokeWidth: 8.0,
-      );
-    }).toList();
-  }
 
 
   // 기존 _buildPathLines 대신 _buildAnimatedRouteLayers가 경로를 그림
@@ -3303,143 +2730,13 @@ class _TripMapScreenState extends State<TripMapScreen>
         return Icons.directions_bus;
       case 'ferry':
         return Icons.directions_boat;
+      case 'car':
+        return Icons.directions_car;
       default:
         return Icons.help;
     }
   }
 
-  Widget _buildStayCityMarker(String? markerChar, LatLng point, String duration, String cityDisplayName, bool showIcon, bool showName, bool isSelected, Color markerColor, String? countryIsoA2) {
-    String nameToDisplay = cityDisplayName; // 도시 이름 그대로 사용
-    Color bgColor = markerColor; // _MarkerData에서 전달받은 색상 사용
-    Color borderColor = Colors.white;
-    String charToDisplay = duration; // 기본값은 기간
-
-    // 마커 문자에 따른 기본 색상 오버라이드 (추가/수정 시 색상 변경 가능)
-    // 이제 markerColor를 사용하므로 아래 초기 색상 설정은 주석 처리 또는 제거
-    if (markerChar == 'D') {
-      charToDisplay = 'D';
-      // bgColor = Colors.blue[600]!;
-      borderColor = Colors.blue.shade200;
-    } else if (markerChar == 'A') {
-      charToDisplay = 'A';
-      // bgColor = Colors.purple[600]!;
-      borderColor = Colors.purple.shade200;
-    } else if (markerChar == 'H') {
-      charToDisplay = 'H';
-      // bgColor = Colors.deepOrange[600]!;
-      borderColor = Colors.deepOrange.shade200;
-    } else if (markerChar == 'T') { // 경유지 마커
-      charToDisplay = 'T';
-      // bgColor = Colors.grey[600]!;
-      borderColor = Colors.grey.shade200;
-    }
-
-    // 선택된 마커인 경우 테두리 색상 변경
-    if (isSelected) {
-      borderColor = Colors.yellowAccent;
-    }
-
-    // 아이콘과 이름이 모두 숨겨지면 아무것도 렌더링하지 않음
-    if (!showIcon && !showName) {
-      return const SizedBox.shrink();
-    }
-
-    return Column(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        if (showIcon) // showCitiesAirportsIcons 스위치에 따라 아이콘 렌더링
-          Container(
-            width: 30 * _markerIconSize,
-            height: 30 * _markerIconSize,
-            decoration: BoxDecoration(
-              color: Colors.white,
-              shape: BoxShape.circle,
-              border: Border.all(color: borderColor, width: isSelected ? 3 : 2),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withOpacity(0.3),
-                  blurRadius: 8,
-                  offset: const Offset(0, 3),
-                ),
-              ],
-            ),
-            child: ClipOval(
-              child: countryIsoA2 != null && countryIsoA2.isNotEmpty && countryIsoA2 != 'N/A'
-                  ? Image.network(
-                'https://flagcdn.com/w80/${countryIsoA2.toLowerCase()}.png',
-                fit: BoxFit.cover,
-                errorBuilder: (context, error, stackTrace) {
-                  // 국기 로딩 실패 시 기본 마커 표시
-                  return Container(
-                    color: bgColor,
-                    child: Center(
-                      child: Text(
-                        tr(charToDisplay),
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontWeight: FontWeight.bold,
-                          fontSize: 12.0 * _markerIconSize,
-                        ),
-                      ),
-                    ),
-                  );
-                },
-              )
-                  : Container(
-                color: bgColor,
-                child: Center(
-                  child: Text(
-                    tr(charToDisplay),
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.bold,
-                      fontSize: 12.0 * _markerIconSize,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        if (showIcon && showName) // 아이콘과 이름 모두 표시될 때만 간격 추가
-          const SizedBox(height: 10),
-        if (showName) // showCitiesAirportsNames 스위치에 따라 이름 렌더링
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                colors: [
-                  Colors.black.withOpacity(0.9),
-                  Colors.black.withOpacity(0.7),
-                ],
-              ),
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: borderColor, width: isSelected ? 3 : 1), // 선택 시 테두리 두껍게
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withOpacity(0.4),
-                  blurRadius: 8,
-                  offset: const Offset(0, 3),
-                ),
-              ],
-            ),
-            child: Column(
-              children: [
-                Text(
-                  nameToDisplay,
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 11.0 * _markerNameSize,
-                    fontWeight: FontWeight.bold,
-                  ),
-                  textAlign: TextAlign.center,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ],
-            ),
-          ),
-      ],
-    );
-  }
 
 
   Widget _buildTransportInfoTextContent(TripLeg leg) {
@@ -3465,25 +2762,21 @@ class _TripMapScreenState extends State<TripMapScreen>
 
   void _fitBounds(List<Marker> markers) {
     if (markers.isEmpty) return;
-
-    double minLat = markers.first.point.latitude;
-    double maxLat = markers.first.point.latitude;
-    double minLng = markers.first.point.longitude;
-    double maxLng = markers.first.point.longitude;
-
-    for (final marker in markers) {
-      minLat = min(minLat, marker.point.latitude);
-      maxLat = max(maxLat, marker.point.latitude);
-      minLng = min(minLng, marker.point.longitude);
-      maxLng = max(maxLng, marker.point.longitude);
+    if (TripMapStyle.chosen.value.globe && !_isEditMode) {
+      setState(() => _globeFits++);
+      return;
     }
 
-    final bounds = LatLngBounds(
-      LatLng(minLat - 3, minLng - 3),
-      LatLng(maxLat + 3, maxLng + 3),
-    );
-
-    _mapController.fitCamera(CameraFit.bounds(bounds: bounds));
+    final to = CameraFit.coordinates(
+      coordinates: centredPoints([
+        for (final p in gatherPoints([for (final marker in markers) marker.point])) ...[
+          LatLng(max(p.latitude - 1, -85), p.longitude - 1),
+          LatLng(min(p.latitude + 1, 85), p.longitude + 1),
+        ],
+      ]),
+      padding: const EdgeInsets.fromLTRB(44, 150, 44, 180),
+    ).fit(_mapController.camera);
+    _mapController.move(LatLng(to.center.latitude, wrapLongitude(to.center.longitude)), to.zoom);
   }
 
 
@@ -3538,21 +2831,14 @@ class _TripMapScreenState extends State<TripMapScreen>
       return 'Unknown';
     }
 
-    if (duration.contains('h') || duration.contains('m')) {
-      return duration;
-    }
-
-    final int? minutes = int.tryParse(duration);
-    if (minutes != null) {
-      if (minutes < 60) {
-        return '${minutes}분';
-      } else {
-        final hours = minutes ~/ 60;
-        final remainingMinutes = minutes % 60;
-        return '${hours}시간 ${remainingMinutes}분'.trim();
-      }
-    }
-    return duration;
+    final minutes = int.tryParse(duration) ?? readLength(duration);
+    if (minutes == null) return duration;
+    final days = minutes ~/ 1440, hours = minutes % 1440 ~/ 60, rest = minutes % 60;
+    return [
+      if (days > 0) '$days${tr('d')}',
+      if (hours > 0) '$hours${tr('h')}',
+      if (rest > 0) '$rest${tr('min')}',
+    ].join(' ');
   }
 
   String _calculateApproximateDuration(String? departureTime, String? arrivalTime) {
@@ -3593,35 +2879,16 @@ class _TripMapScreenState extends State<TripMapScreen>
 
 // 이동시간을 초 단위로 변환하는 함수 (새로 추가)
   int _parseDurationToSeconds(String? duration) {
-    print('🔍 받은 duration: $duration');
-    if (duration == null || duration.isEmpty || duration == 'Unknown') {
-      return 3600; // 기본값: 1시간
-    }
-
-    int totalSeconds = 0;
-
-    // "2h30m" 형태 파싱
-    final hourMatch = RegExp(r'(\d+)h').firstMatch(duration);
-    final minuteMatch = RegExp(r'(\d+)m').firstMatch(duration);
-
-    if (hourMatch != null) {
-      totalSeconds += int.parse(hourMatch.group(1)!) * 3600; // 시간을 초로 변환
-    }
-
-    if (minuteMatch != null) {
-      totalSeconds += int.parse(minuteMatch.group(1)!) * 60; // 분을 초로 변환
-    }
-
-    // 만약 시간이나 분이 없으면 숫자만 있는지 확인 (분 단위로 가정)
-    if (totalSeconds == 0) {
-      final numberMatch = RegExp(r'(\d+)').firstMatch(duration);
-      if (numberMatch != null) {
-        totalSeconds = int.parse(numberMatch.group(1)!) * 60; // 분으로 가정
-      }
-    }
-
-    return totalSeconds > 0 ? totalSeconds : 3600; // 최소 1시간
+    if (duration == null) return 3600; // 기본값: 1시간
+    // 숫자만 있으면 분 단위
+    final minutes = int.tryParse(duration) ?? readLength(duration) ?? 0;
+    return minutes > 0 ? minutes * 60 : 3600;
   }
+
+  /// 1시간당 2초, 최소 1초. 속도 버튼의 배율을 반영한다.
+  Duration _playTime(TripLeg leg) => Duration(
+      milliseconds: max(1000, ((_parseDurationToSeconds(leg.duration) / 3600) * 2000 / _animationSpeedMultiplier / TripPlayback.speed.value).round())
+  );
 
 // 경로별 애니메이션 컨트롤러 생성 (새로 추가)
   // 경로별 애니메이션 컨트롤러 생성
@@ -3634,21 +2901,11 @@ class _TripMapScreenState extends State<TripMapScreen>
     }
     _legAnimationControllers.clear();
     _legAnimations.clear();
+    _pausedController = null;
+    _isAnimationPlaying = false;
 
     // 날짜순으로 정렬
-    final sortedLegs = List<EditableTripLeg>.from(_currentTripLegs);
-    sortedLegs.sort((a, b) {
-      if (a.date == null && b.date == null) {
-        return a.sequence.compareTo(b.sequence); // 날짜가 둘 다 없으면 sequence로
-      }
-      if (a.date == null) return 1;
-      if (b.date == null) return -1;
-
-      final dateComparison = a.date!.compareTo(b.date!);
-      if (dateComparison != 0) return dateComparison; // 날짜가 다르면 날짜순
-
-      return a.sequence.compareTo(b.sequence); // 같은 날짜면 sequence순
-    });
+    final sortedLegs = _legsInOrder();
 
     // 첫 번째 경로의 날짜로 현재 시간 초기화
     if (sortedLegs.isNotEmpty && sortedLegs.first.date != null) {
@@ -3659,13 +2916,7 @@ class _TripMapScreenState extends State<TripMapScreen>
     for (int i = 0; i < sortedLegs.length; i++) {
       final leg = sortedLegs[i];
 
-      // 이동시간을 초로 변환
-      final durationInSeconds = _parseDurationToSeconds(leg.duration);
-
-      // 1시간당 2초로 애니메이션 시간 계산 (최소 1초)
-      final animationDuration = Duration(
-          milliseconds: max(1000, ((durationInSeconds / 3600) * 2000 / _animationSpeedMultiplier).round())
-      );
+      final animationDuration = _playTime(leg);
       // 애니메이션 컨트롤러 생성
       final controller = AnimationController(
         duration: animationDuration,
@@ -3707,7 +2958,10 @@ class _TripMapScreenState extends State<TripMapScreen>
     // 도시 체류 애니메이션 컨트롤러 생성
     for (final stay in _cityStays) {
       final animationDuration = Duration(
-          milliseconds: (stay.durationDays * 2000 / _animationSpeedMultiplier).round()
+        milliseconds: max(
+          500,
+          (stay.durationDays * 2000 / _animationSpeedMultiplier / TripPlayback.speed.value).round(),
+        ),
       );
 
       final controller = AnimationController(
@@ -3754,14 +3008,17 @@ class _TripMapScreenState extends State<TripMapScreen>
               final controller = _legAnimationControllers[leg.key];
               if (controller == null || !controller.isAnimating) return;
 
-              if (leg.date == null) return;
+              if (DateTime.tryParse(leg.date ?? '') == null) {
+                setState(() {}); // 날짜가 없어도 움직임은 보여 준다
+                return;
+              }
 
               // AI Summary에서 해당 leg의 출발 시간 찾기
               DateTime legStartDateTime;
 
               // Flight 정보에서 시간 찾기
               if (leg.transportType == 'flight') {
-                final flightDetail = widget.summary.flights
+                final flightDetail = _activeSummary.flights
                     .expand((log) => log.flights)
                     .firstWhereOrNull((f) =>
                 f.origin == leg.originCityName &&
@@ -3810,130 +3067,53 @@ class _TripMapScreenState extends State<TripMapScreen>
     }
   }
   // 애니메이션 마커들 생성
-  List<Marker> _buildAnimationMarkers() {
-    List<Marker> animationMarkers = [];
-
-    for (final leg in _currentTripLegs) {
-      final animation = _legAnimations[leg.key];
-      final controller = _legAnimationControllers[leg.key];
-
-      // 애니메이션이 진행 중일 때만 마커 표시 (완료된 것은 제외)
-      if (animation != null && controller != null && controller.isAnimating) {  // ← isCompleted 조건 제거
-
-        final progress = animation.value;
-
-        final lat = leg.originPoint.latitude +
-            (leg.destinationPoint.latitude - leg.originPoint.latitude) * progress;
-        final lng = leg.originPoint.longitude +
-            (leg.destinationPoint.longitude - leg.originPoint.longitude) * progress;
-
-        final deltaLat = leg.destinationPoint.latitude - leg.originPoint.latitude;
-        final deltaLng = leg.destinationPoint.longitude - leg.originPoint.longitude;
-        final angle = atan2(deltaLng, deltaLat);
-
-        double finalAngle = angle;
-        switch (leg.transportType) {
-          case 'flight':
-            finalAngle = angle + (pi / 2) - (pi / 4);
-            break;
-          case 'train':
-          case 'bus':
-          case 'car':
-            finalAngle = angle;
-            break;
-          case 'ferry':
-            finalAngle = angle - (pi / 4);
-            break;
-          default:
-            finalAngle = angle;
-        }
-
-        animationMarkers.add(Marker(
-          point: LatLng(lat, lng),
-          width: 30,
-          height: 30,
-          child: Transform.rotate(
-            angle: finalAngle,
-            child: Container(
-              decoration: BoxDecoration(
-                color: leg.customColor,
-                shape: BoxShape.circle,
-                boxShadow: [
-                  BoxShadow(
-                    color: leg.customColor.withOpacity(0.6),
-                    blurRadius: 15,
-                    spreadRadius: 3,
-                  ),
-                  BoxShadow(
-                    color: Colors.white.withOpacity(0.8),
-                    blurRadius: 5,
-                    spreadRadius: 1,
-                  ),
-                ],
-              ),
-              child: Icon(
-                _getTransportIcon(leg.transportType, leg.transportIdentifier),
-                color: Colors.white,
-                size: 16,
-              ),
-            ),
-          ),
-        ));
-      }
-    }
-
-    // 체류 중인 도시에 사람 아이콘 표시
-    for (final stay in _cityStays) {
-      final controller = _legAnimationControllers[stay.key];
-
-      if (controller != null && controller.isAnimating) {
-        animationMarkers.add(Marker(
-          point: stay.point,
-          width: 40,
-          height: 40,
-          child: Container(
-            decoration: BoxDecoration(
-              color: Colors.green,
-              shape: BoxShape.circle,
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.green.withOpacity(0.6),
-                  blurRadius: 15,
-                  spreadRadius: 3,
-                ),
-                BoxShadow(
-                  color: Colors.white.withOpacity(0.8),
-                  blurRadius: 5,
-                  spreadRadius: 1,
-                ),
-              ],
-            ),
-            child: const Icon(
-              Icons.person,
-              color: Colors.white,
-              size: 24,
-            ),
-          ),
-        ));
-      }
-    }
-
-    return animationMarkers;
-  }
 
   Widget _buildTransportStylePanel() {
+    if (!_isStylePanelExpanded) {
+      return Positioned(
+        left: 16,
+        bottom: MediaQuery.paddingOf(context).bottom + 104,
+        child: Material(
+          color: Colors.white,
+          elevation: 6,
+          shadowColor: Colors.black38,
+          borderRadius: BorderRadius.circular(22),
+          child: InkWell(
+            onTap: () => setState(() => _isStylePanelExpanded = true),
+            borderRadius: BorderRadius.circular(22),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.palette_outlined, color: tripInk, size: 19),
+                  const SizedBox(width: 8),
+                  Text(
+                    tr('Transport Styles'),
+                    style: TripText.button.copyWith(fontSize: 13.5, color: tripInk),
+                  ),
+                  const SizedBox(width: 4),
+                  const Icon(Icons.expand_less_rounded, color: tripInk, size: 18),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
     return Positioned(
-      left: 20,
-      bottom: 120,
+      left: 16,
+      bottom: MediaQuery.paddingOf(context).bottom + 104,
       child: Container(
-        width: 200,
-        padding: const EdgeInsets.all(12),
+        width: 230,
+        padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
-          color: Colors.blueGrey[800]!.withOpacity(0.9),
-          borderRadius: BorderRadius.circular(15),
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(22),
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withOpacity(0.3),
+              color: Colors.black.withValues(alpha: 0.3),
               blurRadius: 10,
               offset: const Offset(0, 5),
             ),
@@ -3943,26 +3123,54 @@ class _TripMapScreenState extends State<TripMapScreen>
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-             Text(
-              tr('Transport Styles'),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: Colors.white,
-                fontSize: 14,
-                fontWeight: FontWeight.bold,
+            InkWell(
+              onTap: () => setState(() => _isStylePanelExpanded = false),
+              borderRadius: BorderRadius.circular(8),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      tr('Transport Styles'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: tripInk,
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                  const Icon(Icons.expand_more_rounded, color: tripInk, size: 20),
+                ],
               ),
             ),
             const SizedBox(height: 10),
             ..._transportLineStyles.entries.map((entry) {
               return _buildTransportStyleItem(entry.key, entry.value);
-            }).toList(),
+            }),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Text(tr('Width:'), style: TripText.label),
+                Expanded(
+                  child: Slider(
+                    activeColor: tripInk,
+                    value: _transportationWidth,
+                    min: 0.5,
+                    max: 3.0,
+                    divisions: 25,
+                    onChanged: (value) {
+                      setState(() => _transportationWidth = value);
+                    },
+                    onChangeEnd: (_) => _saveTransportStyles(),
+                  ),
+                ),
+              ],
+            ),
           ],
         ),
       ),
     );
-
-
   }
   // 위치 패널 (국가/도시)
   // 위치 패널 (국가/도시)
@@ -3972,7 +3180,7 @@ class _TripMapScreenState extends State<TripMapScreen>
 
     // 도시 정보에서 날짜 가져오기
     // 도시 정보에서 날짜 가져오기 (머무는 모든 날짜에 표시)
-    for (final cityDetailMap in widget.matchedCitiesWithDetails) {
+    for (final cityDetailMap in _activeMatchedCities) {
       final City city = cityDetailMap['city'] as City;
       final String? duration = cityDetailMap['duration'] as String?;
       final String? aiProvidedName = cityDetailMap['aiProvidedName'] as String?;
@@ -3987,8 +3195,9 @@ class _TripMapScreenState extends State<TripMapScreen>
           final departure = DateTime.parse(departureDate);
 
           // 도착일부터 출발일까지 모든 날짜에 추가
-          for (int i = 0; i <= departure.difference(arrival).inDays; i++) {
-            final currentDate = arrival.add(Duration(days: i));
+          final int nights = daysBetween(arrival, departure);
+          for (int i = 0; i <= nights; i++) {
+            final currentDate = DateTime(arrival.year, arrival.month, arrival.day + i);
             final dateKey = currentDate.toIso8601String().split('T')[0]; // YYYY-MM-DD
 
             if (!groupedData.containsKey(dateKey)) {
@@ -4002,7 +3211,7 @@ class _TripMapScreenState extends State<TripMapScreen>
               'duration': duration,
               'arrivalDate': arrivalDate,
               'departureDate': departureDate,
-              'stayInfo': i == 0 ? 'Arrival' : (i == departure.difference(arrival).inDays ? 'Departure' : 'Stay'),
+              'stayInfo': i == 0 ? 'Arrival' : (i == nights ? 'Departure' : 'Stay'),
               'point': LatLng(city.latitude, city.longitude),
             });
           }
@@ -4047,61 +3256,20 @@ class _TripMapScreenState extends State<TripMapScreen>
 
 
 
-    return Positioned(
-      top: 100,
-      left: 20,
-      right: 20,
-      bottom: 100,
-      child: Container(
-        decoration: BoxDecoration(
-          color: Colors.black.withOpacity(0.8),
-          borderRadius: BorderRadius.circular(15),
-        ),
-        child: Column(
-          children: [
-            // 헤더
-            Container(
-              padding: const EdgeInsets.all(16),
-              child: Row(
-                children: [
-                  const Icon(Icons.location_city, color: Colors.white),
-                  const SizedBox(width: 10),
-                  Flexible(
-                    child: Text(
-                      tr('Locations'),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold),
-                    ),
-                  ),
-                  const Spacer(),
-                  IconButton(
-                    onPressed: () {
-                      setState(() {
-                        _showLocationPanel = false;
-                      });
-                    },
-                    icon: const Icon(Icons.close, color: Colors.white),
-                  ),
-                ],
-              ),
-            ),
-            // 내용
-            Expanded(
-              child: ListView(
-                padding: const EdgeInsets.all(16),
+    return _sheet(
+      title: 'Locations',
+      height: MediaQuery.sizeOf(context).height * .5,
+      onClose: () => setState(() => _showLocationPanel = false),
+      child: ListView(
+                padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
                 children: sortedEntries.map((entry) {
                   return Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       // 날짜 헤더
                       Text(
-                        tr(entry.key),
-                        style: const TextStyle(
-                          color: Colors.yellow,
-                          fontSize: 16,
-                          fontWeight: FontWeight.bold,
-                        ),
+                        _dayName(entry.key),
+                        style: TripText.meta.copyWith(color: tripAccent, fontWeight: FontWeight.w600),
                       ),
                       const SizedBox(height: 8),
                       // 해당 날짜의 항목들
@@ -4110,29 +3278,29 @@ class _TripMapScreenState extends State<TripMapScreen>
                           margin: const EdgeInsets.only(bottom: 8),
                           padding: const EdgeInsets.all(12),
                           decoration: BoxDecoration(
-                            color: Colors.white.withOpacity(0.1),
-                            borderRadius: BorderRadius.circular(8),
+                            color: tripPaper,
+                            borderRadius: BorderRadius.circular(16),
                           ),
                           child: Row(
                             children: [
-                              const Icon(Icons.location_city, color: Colors.white, size: 20),
+                              const Icon(Icons.location_city_rounded, color: tripInk, size: 21),
                               const SizedBox(width: 12),
                               Expanded(
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Text(
-                                      item['name'],
+                                      placeName(item['name']),
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.bold),
+                                      style: TripText.title.copyWith(fontSize: 16),
                                     ),
                                     if (item['duration'] != null)
                                       Text(
-                                        tr('${item['stayInfo']} ${item['duration'] != null ? "(${item['duration']})" : ""}'),
+                                        [tr(item['stayInfo'] as String), if (_isLength(item['duration'])) _formatDuration(item['duration'])].join(' · '),
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(color: Colors.white70, fontSize: 12),
+                                        style: TripText.label,
                                       ),
                                   ],
                                 ),
@@ -4146,10 +3314,6 @@ class _TripMapScreenState extends State<TripMapScreen>
                   );
                 }).toList(),
               ),
-            ),
-          ],
-        ),
-      ),
     );
   }
 
@@ -4157,36 +3321,6 @@ class _TripMapScreenState extends State<TripMapScreen>
   // 이동수단 패널
   // 이동수단 패널 (O버전 스타일)
   // 이동수단 패널 (O버전과 동일한 스타일)
-  // 교통수단 항목과 지도 경로의 색상을 매칭하는 함수
-  Color _getMatchingLegColor(Map<String, dynamic> transportItem) {
-    // 지도에 그려진 경로들(_currentTripLegs)에서 매칭되는 경로 찾기
-    for (final leg in _currentTripLegs) {
-      bool isMatching = false;
-
-      // 교통수단 타입이 같은지 확인
-      if (leg.transportType == transportItem['transportType']) {
-        // 출발지와 도착지 이름으로 매칭 시도
-        final itemTitle = transportItem['title'] as String;
-        final legTitle = '${leg.originCityName ?? ''} → ${leg.destinationCityName ?? ''}';
-
-        if (itemTitle == legTitle) {
-          isMatching = true;
-        } else if (transportItem['identifier'] != null &&
-            leg.transportIdentifier != null &&
-            transportItem['identifier'] == leg.transportIdentifier) {
-          // 편명/식별자로 매칭 시도
-          isMatching = true;
-        }
-      }
-
-      if (isMatching) {
-        return leg.customColor; // 지도 경로의 색상 반환
-      }
-    }
-
-    // 매칭되는 경로가 없으면 검은색 반환
-    return Colors.black;
-  }
   Widget _buildTransportationPanel() {
     //print('🔄 _buildTransportationPanel 호출됨');
     //print('📊 _isTransportDataProcessed: $_isTransportDataProcessed');
@@ -4207,256 +3341,36 @@ class _TripMapScreenState extends State<TripMapScreen>
     Map<String, List<Map<String, dynamic>>> groupedTransportData = {};
 
 
-    final List<FlightDetail> allFlights = widget.summary.flights.expand((airlineLog) => airlineLog.flights).toList();
-    for (final flightDetail in allFlights) {
-      try {
-        String dateKey = flightDetail.flightDate ?? 'Unknown Date';
+    void addItem(String? date, Map<String, dynamic> item) =>
+        (groupedTransportData[date ?? 'Unknown Date'] ??= []).add(item);
 
-        if (!groupedTransportData.containsKey(dateKey)) {
-          groupedTransportData[dateKey] = [];
-        }
-
-        String? airlineName;
-        try {
-          airlineName = widget.summary.flights.firstWhere((log) => log.flights.contains(flightDetail)).airlineName;
-        } catch (e) {
-          airlineName = 'Unknown Airline';
-        }
-
-        // flight의 실제 duration 찾기
-        String flightDuration = 'Unknown';
-
-        for (final leg in _currentTripLegs) {
-          if (leg.transportType == 'flight' &&
-              leg.originCityName == flightDetail.origin &&
-              leg.destinationCityName == flightDetail.destination) {
-            flightDuration = leg.duration ?? 'Unknown';
-            break;
-          }
-        }
-
-        // duration이 없거나 Unknown이면 AI Summary 직접 사용
-        if (flightDuration == 'Unknown' || flightDuration.isEmpty) {
-
-          if (flightDetail.duration != null &&
-              flightDetail.duration!.isNotEmpty &&
-              flightDetail.duration! != 'Unknown' &&
-              flightDetail.duration! != 'N/A') {
-            flightDuration = flightDetail.duration!;
-          } else {
-            flightDuration = 'Calculating...';
-          }
-        }
-
-
-        final flightIndex = allFlights.indexOf(flightDetail);
-        final flightData = {
-          'title': '${flightDetail.origin} → ${flightDetail.destination}',
-          'company': airlineName,
-          'identifier': flightDetail.flightNumber,
-          'duration': flightDuration,
-          'transportType': 'flight',
-          'sequence': flightDetail.sequence, // 🆕 이 줄을 추가해주세요!
-          'isSelected': false,
-          'legIndex': 0,
-          'date': flightDetail.flightDate,
-        };
-
-        flightData['legColor'] = _getMatchingLegColor(flightData);
-        flightData['uniqueId'] = 'flight_${flightIndex}_${flightDetail.origin}_${flightDetail.destination}';
-
-        if (groupedTransportData[dateKey] != null) {
-          groupedTransportData[dateKey]!.add(flightData);
-        }
-      } catch (e) {
-        print('Error processing flight: $e');
-      }
+    // 지도에 있는 경로: 추가·수정·삭제한 내용이 그대로 보인다
+    for (final leg in _currentTripLegs) {
+      addItem(leg.date, {
+        'title': '${leg.originCityName ?? 'Custom Origin'} → ${leg.destinationCityName ?? 'Custom Destination'}',
+        'company': leg.companyName,
+        'identifier': leg.transportIdentifier ?? leg.companyName,
+        'duration': leg.duration,
+        'transportType': leg.transportType,
+        'sequence': leg.sequence,
+        'uniqueId': leg.key,
+      });
     }
-
-    // 2. 기차 데이터 추가
-    for (final trainLog in widget.summary.trains) {
-      final trainIndex = widget.summary.trains.indexOf(trainLog);
-      String dateKey = trainLog.date ?? 'Unknown Date';
-
-      if (!groupedTransportData.containsKey(dateKey)) {
-        groupedTransportData[dateKey] = [];
-      }
-
-      final trainData = {
-        'title': '${trainLog.origin ?? 'Unknown'} → ${trainLog.destination ?? 'Unknown'}',
-        'company': trainLog.trainCompany,
-        'identifier': trainLog.trainCompany,
-        'duration': trainLog.duration ?? 'Unknown',
-        'transportType': 'train',
-        'sequence': trainLog.sequence, // 🆕 이 줄 추가!
-        'isSelected': false,
-        'legIndex': 0,
-      };
-
-      trainData['legColor'] = _getMatchingLegColor(trainData);
-      trainData['uniqueId'] = 'train_${trainIndex}_${trainLog.origin ?? 'unknown'}_${trainLog.destination ?? 'unknown'}';
-
-      groupedTransportData[dateKey]!.add(trainData);
-    }
-    // 3. 버스 데이터 추가
-    for (final busLog in widget.summary.buses) {
-      final busIndex = widget.summary.buses.indexOf(busLog);
-      String dateKey = busLog.date ?? 'Unknown Date';
-
-      if (!groupedTransportData.containsKey(dateKey)) {
-        groupedTransportData[dateKey] = [];
-      }
-
-      final busData = {
-        'title': '${busLog.origin ?? 'Unknown'} → ${busLog.destination ?? 'Unknown'}',
-        'company': busLog.busCompany,
-        'identifier': busLog.busCompany,
-        'duration': busLog.duration ?? 'Unknown',
-        'transportType': 'bus',
-        'sequence': busLog.sequence, // 🆕 이 줄 추가!
-        'isSelected': false,
-        'legIndex': 0,
-      };
-
-      busData['legColor'] = _getMatchingLegColor(busData);
-      busData['uniqueId'] = 'bus_${busIndex}_${busLog.origin ?? 'unknown'}_${busLog.destination ?? 'unknown'}';
-
-      groupedTransportData[dateKey]!.add(busData);
-    }
-    // 4. 페리 데이터 추가
-    for (final ferryLog in widget.summary.ferries) {
-      final ferryIndex = widget.summary.ferries.indexOf(ferryLog);
-      String dateKey = ferryLog.date ?? 'Unknown Date';
-
-      if (!groupedTransportData.containsKey(dateKey)) {
-        groupedTransportData[dateKey] = [];
-      }
-
-      final ferryData = {
-        'title': '${ferryLog.origin ?? 'Unknown'} → ${ferryLog.destination ?? 'Unknown'}',
-        'company': ferryLog.ferryName,
-        'identifier': ferryLog.ferryName,
-        'duration': ferryLog.duration ?? 'Unknown',
-        'transportType': 'ferry',
-        'sequence': ferryLog.sequence, // 🆕 이 줄 추가!
-        'isSelected': false,
-        'legIndex': 0,
-      };
-
-      ferryData['legColor'] = _getMatchingLegColor(ferryData);
-      ferryData['uniqueId'] = 'ferry_${ferryIndex}_${ferryLog.origin ?? 'unknown'}_${ferryLog.destination ?? 'unknown'}';
-
-      groupedTransportData[dateKey]!.add(ferryData);
-    }
-    // 5. 자동차 데이터 추가
-    for (final carLog in widget.summary.cars) {
-      final carIndex = widget.summary.cars.indexOf(carLog);
-      String dateKey = carLog.date ?? 'Unknown Date';
-
-      if (!groupedTransportData.containsKey(dateKey)) {
-        groupedTransportData[dateKey] = [];
-      }
-
-      final carData = {
-        'title': '${carLog.origin ?? 'Unknown'} → ${carLog.destination ?? 'Unknown'}',
-        'company': carLog.carType,
-        'identifier': carLog.carType,
-        'duration': carLog.duration ?? 'Unknown',
-        'transportType': 'car',
-        'sequence': carLog.sequence, // 🆕 이 줄 추가!
-        'isSelected': false,
-        'legIndex': 0,
-      };
-
-      carData['legColor'] = _getMatchingLegColor(carData);
-      carData['uniqueId'] = 'car_${carIndex}_${carLog.origin ?? 'unknown'}_${carLog.destination ?? 'unknown'}';
-
-      groupedTransportData[dateKey]!.add(carData);
-    }
-    // 6. 사용자가 실제로 추가한 교통수단만 데이터 추가
-    for (final customLeg in _currentTripLegs) {
-      bool isUserAdded = true;
-
-      // 원본 항공편과 비교
-      for (final airlineLog in widget.summary.flights) {
-        for (final flight in airlineLog.flights) {
-
-          if (customLeg.originCityName == flight.origin &&
-              customLeg.destinationCityName == flight.destination &&
-              customLeg.transportType == 'flight') {
-            isUserAdded = false;
-            break;
-          }
-        }
-        if (!isUserAdded) break;
-      }
-
-      // 원본 기차와 비교
-      if (isUserAdded) {
-        for (final train in widget.summary.trains) {
-          if (customLeg.originCityName == train.origin &&
-              customLeg.destinationCityName == train.destination &&
-              customLeg.transportType == 'train') {
-            isUserAdded = false;
-            break;
-          }
-        }
-      }
-
-      // 원본 버스와 비교
-      if (isUserAdded) {
-        for (final bus in widget.summary.buses) {
-          if (customLeg.originCityName == bus.origin &&
-              customLeg.destinationCityName == bus.destination &&
-              customLeg.transportType == 'bus') {
-            isUserAdded = false;
-            break;
-          }
-        }
-      }
-
-      // 원본 페리와 비교
-      if (isUserAdded) {
-        for (final ferry in widget.summary.ferries) {
-          if (customLeg.originCityName == ferry.origin &&
-              customLeg.destinationCityName == ferry.destination &&
-              customLeg.transportType == 'ferry') {
-            isUserAdded = false;
-            break;
-          }
-        }
-      }
-
-      // 원본 자동차와 비교
-      if (isUserAdded) {
-        for (final car in widget.summary.cars) {
-          if (customLeg.originCityName == car.origin &&
-              customLeg.destinationCityName == car.destination &&
-              customLeg.transportType == 'car') {
-            isUserAdded = false;
-            break;
-          }
-        }
-      }
-
-      // 정말 사용자가 추가한 것만 추가
-      if (isUserAdded) {
-        String dateKey = customLeg.date ?? 'Unknown Date';
-
-        if (!groupedTransportData.containsKey(dateKey)) {
-          groupedTransportData[dateKey] = [];
-        }
-
-        groupedTransportData[dateKey]!.add({
-          'title': '${customLeg.originCityName ?? 'Custom Origin'} → ${customLeg.destinationCityName ?? 'Custom Destination'}',
-          'company': customLeg.transportIdentifier,
-          'identifier': customLeg.transportIdentifier,
-          'duration': customLeg.duration ?? 'Custom',
-          'transportType': customLeg.transportType,
-          'legColor': customLeg.customColor,
-          'isSelected': false,
-          'legIndex': customLeg.legIndex,
-          'uniqueId': 'custom_${customLeg.originCityName ?? 'unknown'}_${customLeg.destinationCityName ?? 'unknown'}_${customLeg.transportType}_${DateTime.now().millisecondsSinceEpoch}',
+    // 위치를 찾지 못해 지도에 그리지 못한 이동수단
+    for (final kind in const [TripItemKind.flight, TripItemKind.train, TripItemKind.bus, TripItemKind.ferry, TripItemKind.car]) {
+      for (final (i, item) in tripItems(_activeSummary, kind).indexed) {
+        final date = item.data[kind.dateKey] as String?;
+        final origin = item.data['origin'] as String?, destination = item.data['destination'] as String?;
+        if (_placedLegs.contains((kind.name, origin, destination, date))) continue;
+        final company = item.data[kind.fields.firstWhere((f) => f.type == TripFieldType.airline || f.type == TripFieldType.text).key] as String?;
+        addItem(date, {
+          'title': '${origin ?? 'Unknown'} → ${destination ?? 'Unknown'}',
+          'company': company,
+          'identifier': item.data['flightNumber'] ?? company,
+          'duration': item.data['duration'],
+          'transportType': kind.name,
+          'sequence': item.data['sequence'],
+          'uniqueId': ValueKey('${kind.name}_$i'),
         });
       }
     }
@@ -4482,68 +3396,20 @@ class _TripMapScreenState extends State<TripMapScreen>
     _processedTransportData = groupedTransportData;
     _isTransportDataProcessed = true;
     //print('💾 캐시에 데이터 저장 완료');
-    return Positioned(
-      bottom: 16,
-      left: 16,
-      right: 16,
-      child: Container(
-        height: 200, // X버전과 동일한 높이
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            colors: [
-              Colors.black.withOpacity(0.9),
-              Colors.black.withOpacity(0.7),
-            ],
-          ),
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: Colors.white.withOpacity(0.2)),
-        ),
-        child: Column(
-          children: [
-            // 헤더 부분 (X버전과 동일)
-            Padding(
-              padding: const EdgeInsets.all(12),
-              child: Row(
-                children: [
-                  const Icon(Icons.directions, color: Colors.white, size: 20),
-                  const SizedBox(width: 8),
-                  Flexible(
-                    child: Text(
-                      tr('Transportation'),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.bold,
-                        fontSize: 16,
-                      ),
-                    ),
-                  ),
-                  const Spacer(),
-                  IconButton(
-                    onPressed: () {
-                      setState(() {
-                        _showTransportPanel = false;
-                      });
-                    },
-                    icon: const Icon(Icons.close, color: Colors.white),
-                  ),
-                ],
-              ),
-            ),
-            // 날짜별 섹션들
-            // 날짜 헤더와 교통수단 카드를 함께 가로 배치
-            Expanded(
+    return _sheet(
+      title: 'Transportation',
+      height: 236,
+      onClose: () => setState(() => _showTransportPanel = false),
               child: sortedTransportEntries.isEmpty
                   ?  Center(
                 child: Text(
                   tr('No transportation data available'),
-                  style: TextStyle(color: Colors.white70, fontSize: 16),
+                  style: TripText.meta,
                 ),
               )
                   : ListView.builder(
                 scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 12),
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
                 itemCount: sortedTransportEntries.length,
                 itemBuilder: (context, dateIndex) {
                   final entry = sortedTransportEntries[dateIndex];
@@ -4557,12 +3423,8 @@ class _TripMapScreenState extends State<TripMapScreen>
                         Padding(
                           padding: const EdgeInsets.symmetric(vertical: 8),
                           child: Text(
-                            tr(entry.key),
-                            style: const TextStyle(
-                              color: Colors.yellow,
-                              fontSize: 14,
-                              fontWeight: FontWeight.bold,
-                            ),
+                            _dayName(entry.key),
+                            style: TripText.meta.copyWith(color: tripAccent, fontWeight: FontWeight.w600),
                           ),
                         ),
                         // 해당 날짜의 교통수단 카드들
@@ -4581,16 +3443,12 @@ class _TripMapScreenState extends State<TripMapScreen>
                   );
                 },
               ),
-            ),
-          ],
-        ),
-      ),
     );
   }
 
 // 2단계: 개별 이동수단 카드 위젯 생성 (X버전 스타일)
   Widget _buildTransportCard(Map<String, dynamic> item, int index, bool isAnimating, double? animationProgress) {
-    final String? itemId = item['uniqueId'] as String?;
+    final Key? itemId = item['uniqueId'] as Key?;
     final isSelected = _selectedTransportId == itemId;
 
     return GestureDetector(
@@ -4601,47 +3459,37 @@ class _TripMapScreenState extends State<TripMapScreen>
       },
       child: Container(
         margin: const EdgeInsets.only(right: 12),
-        padding: const EdgeInsets.all(8),
+        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
         decoration: BoxDecoration(
           color: isSelected
-              ? item['legColor'].withOpacity(0.3)
+              ? tripAccent.withValues(alpha: .10)
               : isAnimating
-              ? item['legColor'].withOpacity(0.4)
-              : Colors.white.withOpacity(0.1),
-          borderRadius: BorderRadius.circular(12),
+              ? tripAccent.withValues(alpha: .18)
+              : tripPaper,
+          borderRadius: BorderRadius.circular(20),
           border: Border.all(
             color: isSelected
-                ? item['legColor']
+                ? tripAccent
                 : isAnimating
-                ? item['legColor'].withOpacity(0.8)
+                ? tripAccent
                 : Colors.transparent,
-            width: isAnimating ? 3 : 2,
+            width: 2,
           ),
         ),
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Row(
+              mainAxisSize: MainAxisSize.min,
               children: [
-                Container(
-                  width: 8,
-                  height: 8,
-                  decoration: BoxDecoration(
-                    color: item['legColor'],
-                    shape: BoxShape.circle,
-                  ),
-                ),
-                const SizedBox(width: 4),
+                Icon(_getTransportIcon(item['transportType'], null), size: 20, color: tripAccent),
+                const SizedBox(width: 8),
                 Flexible(
                   child: Text(
-                    tr(item['title']),
+                    (item['title'] as String).split(' → ').map(placeName).join(' → '),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: isAnimating ? Colors.yellow : Colors.white,
-                      fontWeight: isAnimating ? FontWeight.w900 : FontWeight.bold,
-                      fontSize: 12,
-                    ),
+                    style: TripText.title.copyWith(fontSize: 16),
                   ),
                 ),
               ],
@@ -4652,27 +3500,16 @@ class _TripMapScreenState extends State<TripMapScreen>
               tr(item['identifier'] ?? item['company'] ?? item['transportType']),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: isAnimating
-                    ? Colors.white
-                    : Colors.white.withOpacity(0.8),
-                fontSize: 10,
-                fontWeight: isAnimating ? FontWeight.bold : FontWeight.normal,
-              ),
+              style: TripText.meta,
             ),
             // 이동 시간 정보
             // 이동 시간 정보
-            if (item['duration'] != null && item['duration'] != 'Unknown')
+            if (_isLength(item['duration']))
               Text(
                 tr(_formatDuration(item['duration'])),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: isAnimating
-                      ? Colors.white.withOpacity(0.9)
-                      : Colors.white.withOpacity(0.6),
-                  fontSize: 8,
-                ),
+                style: TripText.label,
               ),
           ],
         ),
@@ -4870,18 +3707,19 @@ class _TripMapScreenState extends State<TripMapScreen>
       }
     }
 
+    final customTint = _transportColors[transportType];
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: Row(
         children: [
-          Icon(getIcon(), color: Colors.white, size: 16),
+          Icon(getIcon(), color: customTint != null ? Color(customTint) : tripInk, size: 20),
           const SizedBox(width: 8),
           Expanded(
             child: Text(
-              tr(transportType.toUpperCase()),
+              tr(transportType[0].toUpperCase() + transportType.substring(1)),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: Colors.white, fontSize: 12),
+              style: TripText.meta,
             ),
           ),
           GestureDetector(
@@ -4889,14 +3727,27 @@ class _TripMapScreenState extends State<TripMapScreen>
               _showStyleChangeDialog(transportType, currentStyle);
             },
             child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
               decoration: BoxDecoration(
-                color: Colors.blueAccent.withOpacity(0.7),
-                borderRadius: BorderRadius.circular(8),
+                color: tripPaper,
+                borderRadius: BorderRadius.circular(14),
               ),
-              child: Text(
-                tr(getStyleName(currentStyle)),
-                style: const TextStyle(color: Colors.white, fontSize: 10),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (customTint != null) ...[
+                    Container(
+                      width: 10,
+                      height: 10,
+                      decoration: BoxDecoration(color: Color(customTint), shape: BoxShape.circle),
+                    ),
+                    const SizedBox(width: 6),
+                  ],
+                  Text(
+                    tr(getStyleName(currentStyle)),
+                    style: TripText.label.copyWith(color: tripInk),
+                  ),
+                ],
               ),
             ),
           ),
@@ -4914,44 +3765,141 @@ class _TripMapScreenState extends State<TripMapScreen>
       'Wavy': 'wavy',
       'Shadow': 'shadow',
     };
+    final List<(String, Color?)> colorOptions = [
+      ('Default', null),
+      ('Cyan', Colors.cyan),
+      ('Orange', Colors.orange),
+      ('Purple', Colors.purple),
+      ('Green', Colors.green),
+      ('Pink', Colors.pink),
+      ('Amber', Colors.amber),
+      ('Indigo', Colors.indigo),
+      ('Teal', Colors.teal),
+    ];
+    String chosenStyle = currentStyle;
+    int? chosenColorInt = _transportColors[transportType];
 
-    showDialog(
+    showDialog<void>(
       context: context,
-      builder: (BuildContext context) {
-        return AlertDialog(
-          title: Text(tr('Change ${transportType.toUpperCase()} Line Style')),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: styleOptions.entries.map((entry) {
-              return ListTile(
-                title: Text(tr(entry.key)),
-                leading: Radio<String>(
-                  value: entry.value,
-                  groupValue: currentStyle,
-                  onChanged: (String? value) {
-                    if (value != null) {
-                      setState(() {
-                        _transportLineStyles[transportType] = value;
-                        // 기존 경로들의 스타일도 업데이트
-                        for (int i = 0; i < _currentTripLegs.length; i++) {
-                          if (_currentTripLegs[i].transportType == transportType) {
-                            _currentTripLegs[i] = _currentTripLegs[i].copyWith(lineStyle: value);
-                          }
+      builder: (BuildContext dialogContext) {
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            return AlertDialog(
+              title: Text(tr('Change ${transportType.toUpperCase()} Line Style')),
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    ...styleOptions.entries.map((entry) {
+                      return ListTile(
+                        dense: true,
+                        title: Text(tr(entry.key)),
+                        leading: Radio<String>(
+                          value: entry.value,
+                          groupValue: chosenStyle,
+                          onChanged: (String? value) {
+                            if (value != null) {
+                              setDialogState(() => chosenStyle = value);
+                            }
+                          },
+                        ),
+                        onTap: () => setDialogState(() => chosenStyle = entry.value),
+                      );
+                    }),
+                    const SizedBox(height: 10),
+                    Text(tr('Route Color'), style: TripText.label),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        for (final (name, color) in colorOptions)
+                          InkWell(
+                            onTap: () => setDialogState(() => chosenColorInt = color?.toARGB32()),
+                            borderRadius: BorderRadius.circular(16),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                              decoration: BoxDecoration(
+                                color: (chosenColorInt == color?.toARGB32()) ? tripInk : tripPaper,
+                                borderRadius: BorderRadius.circular(16),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  if (color != null) ...[
+                                    Container(
+                                      width: 12,
+                                      height: 12,
+                                      decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+                                    ),
+                                    const SizedBox(width: 6),
+                                  ],
+                                  Text(
+                                    tr(name),
+                                    style: TripText.label.copyWith(
+                                      color: (chosenColorInt == color?.toARGB32()) ? Colors.white : tripInk,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  child: Text(tr('Cancel')),
+                  onPressed: () => Navigator.of(dialogContext).pop(),
+                ),
+                TextButton(
+                  child: Text(tr('Save')),
+                  onPressed: () {
+                    setState(() {
+                      _transportLineStyles[transportType] = chosenStyle;
+                      if (chosenColorInt == null) {
+                        _transportColors.remove(transportType);
+                      } else {
+                        _transportColors[transportType] = chosenColorInt!;
+                      }
+                      for (int i = 0; i < _currentTripLegs.length; i++) {
+                        final leg = _currentTripLegs[i];
+                        if (leg.transportType == transportType) {
+                          _currentTripLegs[i] = EditableTripLeg(
+                            key: leg.key,
+                            originPoint: leg.originPoint,
+                            destinationPoint: leg.destinationPoint,
+                            transportType: leg.transportType,
+                            transportIdentifier: leg.transportIdentifier,
+                            companyName: leg.companyName,
+                            date: leg.date,
+                            departureTime: leg.departureTime,
+                            arrivalTime: leg.arrivalTime,
+                            duration: leg.duration,
+                            originAirport: leg.originAirport,
+                            destinationAirport: leg.destinationAirport,
+                            originCityName: leg.originCityName,
+                            destinationCityName: leg.destinationCityName,
+                            customColor: chosenColorInt != null ? Color(chosenColorInt!) : leg.customColor,
+                            colorPicked: chosenColorInt != null ? true : leg.colorPicked,
+                            stylePicked: false,
+                            lineStyle: chosenStyle,
+                            sequence: leg.sequence,
+                            entryId: leg.entryId,
+                          );
                         }
-                      });
-                      Navigator.of(context).pop();
-                    }
+                      }
+                    });
+                    unawaited(_saveTransportStyles());
+                    Navigator.of(dialogContext).pop();
                   },
                 ),
-              );
-            }).toList(),
-          ),
-          actions: [
-            TextButton(
-              child:  Text(tr('Cancel')),
-              onPressed: () => Navigator.of(context).pop(),
-            ),
-          ],
+              ],
+            );
+          },
         );
       },
     );
@@ -4959,100 +3907,493 @@ class _TripMapScreenState extends State<TripMapScreen>
 
   // 애니메이션 속도 업데이트 함수
   void _updateAnimationSpeed() {
-    if (!_isAnimationPlaying) return;
+    if (!mounted) return;
+    for (final leg in _currentTripLegs) {
+      final controller = _legAnimationControllers[leg.key];
+      if (controller == null) continue;
+      controller.duration = _playTime(leg);
+      // 움직이는 중이면 지금 위치에서 새 속도로 이어 간다.
+      if (controller.isAnimating) controller.forward();
+    }
+    for (final stay in _cityStays) {
+      final controller = _legAnimationControllers[stay.key];
+      if (controller == null) continue;
+      controller.duration = Duration(
+        milliseconds: max(
+          500,
+          (stay.durationDays * 2000 / _animationSpeedMultiplier / TripPlayback.speed.value).round(),
+        ),
+      );
+      if (controller.isAnimating) controller.forward();
+    }
+  }
 
-    bool hasRunningAnimation = false;
-    EditableTripLeg? currentRunningLeg;
+  String? _findOwningEntryIdForCity(String cityName) {
+    final entries = widget.entries;
+    if (entries == null || entries.isEmpty) return widget.entryId;
+    if (entries.length == 1) return entries.first.id;
+    final lower = cityName.toLowerCase();
+    for (final e in entries) {
+      final s = e.summary;
+      if (s == null) continue;
+      for (final g in s.cities) {
+        for (final c in g.cities) {
+          final parsed = c.name.split('|').first.trim().toLowerCase();
+          if (parsed == lower || c.name.toLowerCase() == lower) return e.id;
+        }
+      }
+      if (s.mapMarkers.any((m) => (m['name'] as String?)?.toLowerCase() == lower)) {
+        return e.id;
+      }
+    }
+    return entries.first.id;
+  }
 
-    for (var controller in _legAnimationControllers.values) {
-      if (controller.isAnimating) {
-        hasRunningAnimation = true;
-        currentRunningLeg = _currentTripLegs.firstWhereOrNull((leg) =>
-        _legAnimationControllers[leg.key] == controller);
-        break;
+  String? _findOwningEntryIdForLeg(String type, String? origin, String? dest, String? date) {
+    final entries = widget.entries;
+    if (entries == null || entries.isEmpty) return widget.entryId;
+    if (entries.length == 1) return entries.first.id;
+    final kind = switch (type) {
+      'flight' => TripItemKind.flight,
+      'train' => TripItemKind.train,
+      'bus' => TripItemKind.bus,
+      'ferry' => TripItemKind.ferry,
+      _ => TripItemKind.car,
+    };
+    for (final e in entries) {
+      final s = e.summary;
+      if (s == null) continue;
+      for (final item in tripItems(s, kind)) {
+        if (item.data['origin'] == origin &&
+            item.data['destination'] == dest &&
+            (date == null || item.data[kind.dateKey] == date)) {
+          return e.id;
+        }
+      }
+    }
+    return entries.first.id;
+  }
+
+  String? _countryIsoAt(LatLng point) {
+    final countries = Provider.of<CountryProvider>(context, listen: false).allCountries;
+    bool inRing(List<LatLng> ring, double lng, double lat) {
+      var inside = false;
+      for (var i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+        final xi = ring[i].longitude, yi = ring[i].latitude;
+        final xj = ring[j].longitude, yj = ring[j].latitude;
+        if ((yi > lat) != (yj > lat) &&
+            lng < (xj - xi) * (lat - yi) / (yj - yi) + xi) {
+          inside = !inside;
+        }
+      }
+      return inside;
+    }
+
+    final wrappedLng = wrapLongitude(point.longitude);
+    for (final country in countries) {
+      for (final poly in country.polygonsData) {
+        if (poly.isEmpty || poly.first.length < 3) continue;
+        if (inRing(poly.first, wrappedLng, point.latitude) &&
+            !poly.skip(1).any((hole) => hole.length >= 3 && inRing(hole, wrappedLng, point.latitude))) {
+          return country.isoA2.toUpperCase();
+        }
+      }
+    }
+    return null;
+  }
+
+  AiSummary _buildUpdatedSummaryForEntry({
+    required AiSummary baseSummary,
+    required List<_MarkerData> markers,
+    required List<EditableTripLeg> legs,
+    (String, String)? renamed,
+  }) {
+    final places = context.tripPlaces;
+    final cityProvider = Provider.of<CityProvider>(context, listen: false);
+    final cityMarkers = [for (final m in markers) if (m.markerChar == null) m];
+    final homeMarker = markers.firstWhereOrNull((m) => m.markerChar == 'H');
+    final depMarker = markers.firstWhereOrNull((m) => m.markerChar == 'D');
+    final arrMarker = markers.firstWhereOrNull((m) => m.markerChar == 'A');
+    final transitMarkers = [for (final m in markers) if (m.markerChar == 'T') m];
+
+    final nextStartLocation = homeMarker?.cityDisplayName ?? depMarker?.cityDisplayName;
+    final nextEndLocation = homeMarker?.cityDisplayName ?? arrMarker?.cityDisplayName;
+    final nextTransitAirports = [for (final t in transitMarkers) t.cityDisplayName];
+
+    final activeCityNames = {
+      for (final m in cityMarkers) m.cityDisplayName.toLowerCase(),
+    };
+    final matchedExistingNames = <String>{};
+    final nextCityGroups = <CitiesInCountry>[];
+
+    for (final g in baseSummary.cities) {
+      for (final c in g.cities) {
+        var (parsedName, parsedIso, _) = places.stay(g.countryName, c.name);
+        var groupName = g.countryName;
+        if (renamed != null &&
+            (parsedName.toLowerCase() == renamed.$1.toLowerCase() ||
+                c.name.toLowerCase() == renamed.$1.toLowerCase())) {
+          parsedName = renamed.$2;
+          final foundCity = cityProvider.allCities.firstWhereOrNull(
+                (city) => city.name.toLowerCase() == parsedName.toLowerCase(),
+              ) ??
+              TripPlaces.named(parsedName);
+          if (foundCity != null) {
+            parsedIso = foundCity.countryIsoA2.toUpperCase();
+            final countryObj = places.country(parsedIso);
+            groupName = '${countryObj?.name ?? foundCity.country}($parsedIso)';
+          }
+        }
+        if (!activeCityNames.contains(parsedName.toLowerCase())) continue;
+        matchedExistingNames.add(parsedName.toLowerCase());
+        final marker = cityMarkers.firstWhereOrNull(
+          (m) => m.cityDisplayName.toLowerCase() == parsedName.toLowerCase(),
+        );
+        var updatedCity = c.copyWith(name: parsedName);
+        final typedDays = int.tryParse(marker?.duration ?? '') ?? 0;
+        if (typedDays > 0) {
+          final arr = DateTime.tryParse(c.arrivalDate);
+          final nextDep = arr != null
+              ? DateTime.utc(arr.year, arr.month, arr.day + typedDays).toIso8601String().split('T')[0]
+              : c.departureDate;
+          updatedCity = updatedCity.copyWith(
+            departureDate: nextDep,
+            duration: '${typedDays * 24} hours',
+          );
+        }
+        if (nextCityGroups.isNotEmpty && nextCityGroups.last.countryName == groupName) {
+          nextCityGroups.last.cities.add(updatedCity);
+        } else {
+          nextCityGroups.add(CitiesInCountry(countryName: groupName, cities: [updatedCity]));
+        }
       }
     }
 
-    if (hasRunningAnimation && currentRunningLeg != null) {
-      final controller = _legAnimationControllers[currentRunningLeg.key]!;
-      final currentValue = controller.value;
-
-      controller.stop();
-
-      final durationInSeconds = _parseDurationToSeconds(currentRunningLeg.duration);
-      final newDuration = Duration(
-          milliseconds: max(1000, ((durationInSeconds / 3600) * 2000 / _animationSpeedMultiplier).round())
+    for (final m in cityMarkers) {
+      if (matchedExistingNames.contains(m.cityDisplayName.toLowerCase())) continue;
+      final foundCity = cityProvider.allCities.firstWhereOrNull(
+            (city) => city.name.toLowerCase() == m.cityDisplayName.toLowerCase(),
+          ) ??
+          TripPlaces.named(m.cityDisplayName);
+      final iso = (foundCity?.countryIsoA2 ?? m.countryIsoA2 ?? _countryIsoAt(m.point))?.toUpperCase();
+      final countryObj = places.country(iso);
+      final groupName = countryObj != null
+          ? '${countryObj.name}(${countryObj.isoA2.toUpperCase()})'
+          : (iso != null && iso.isNotEmpty ? '($iso)' : 'Unknown');
+      final days = int.tryParse(m.duration) ?? 0;
+      final detail = CityVisitDetail(
+        name: foundCity?.name ?? m.cityDisplayName,
+        arrivalDate: 'Unknown',
+        departureDate: 'Unknown',
+        duration: days > 0 ? '${days * 24} hours' : 'Unknown',
       );
+      if (nextCityGroups.isNotEmpty && nextCityGroups.last.countryName == groupName) {
+        nextCityGroups.last.cities.add(detail);
+      } else {
+        nextCityGroups.add(CitiesInCountry(countryName: groupName, cities: [detail]));
+      }
+    }
 
-      final newController = AnimationController(
-        duration: newDuration,
-        vsync: this,
-      );
+    // Preserve unplaced transport items (those without map coordinates initially)
+    final airlinesMap = <String, List<FlightDetail>>{};
+    for (final al in baseSummary.flights) {
+      for (final f in al.flights) {
+        if (!_placedLegs.contains(('flight', f.origin, f.destination, f.flightDate))) {
+          (airlinesMap[al.airlineName.isEmpty ? 'Unknown Airline' : al.airlineName] ??= []).add(f);
+        }
+      }
+    }
+    final nextTrains = <TrainLog>[
+      for (final t in baseSummary.trains)
+        if (!_placedLegs.contains(('train', t.origin, t.destination, t.date))) t,
+    ];
+    final nextBuses = <BusLog>[
+      for (final b in baseSummary.buses)
+        if (!_placedLegs.contains(('bus', b.origin, b.destination, b.date))) b,
+    ];
+    final nextFerries = <FerryLog>[
+      for (final f in baseSummary.ferries)
+        if (!_placedLegs.contains(('ferry', f.origin, f.destination, f.date))) f,
+    ];
+    final nextCars = <CarLog>[
+      for (final c in baseSummary.cars)
+        if (!_placedLegs.contains(('car', c.origin, c.destination, c.date))) c,
+    ];
 
-      newController.addStatusListener((status) {
-        if (status == AnimationStatus.completed) {
-          setState(() {
-            final sortedLegs = List<EditableTripLeg>.from(_currentTripLegs);
-            sortedLegs.sort((a, b) {
-              if (a.date == null && b.date == null) return 0;
-              if (a.date == null) return 1;
-              if (b.date == null) return -1;
-              return a.date!.compareTo(b.date!);
-            });
+    for (final leg in legs) {
+      final origin = leg.originCityName ?? leg.originAirport?.iataCode ?? 'Unknown';
+      final dest = leg.destinationCityName ?? leg.destinationAirport?.iataCode ?? 'Unknown';
+      switch (leg.transportType) {
+        case 'flight':
+          final airline = (leg.companyName != null && leg.companyName!.isNotEmpty)
+              ? leg.companyName!
+              : 'Unknown Airline';
+          (airlinesMap[airline] ??= []).add(FlightDetail(
+            flightNumber: leg.transportIdentifier ?? '',
+            origin: origin,
+            destination: dest,
+            flightDate: leg.date,
+            departureTime: leg.departureTime,
+            arrivalTime: leg.arrivalTime,
+            duration: leg.duration,
+            sequence: leg.sequence,
+          ));
+        case 'train':
+          nextTrains.add(TrainLog(
+            trainCompany: leg.companyName,
+            trainNumber: leg.transportIdentifier,
+            origin: origin,
+            destination: dest,
+            date: leg.date,
+            departureTime: leg.departureTime,
+            arrivalTime: leg.arrivalTime,
+            duration: leg.duration,
+            sequence: leg.sequence,
+          ));
+        case 'bus':
+          nextBuses.add(BusLog(
+            busCompany: leg.companyName ?? leg.transportIdentifier,
+            origin: origin,
+            destination: dest,
+            date: leg.date,
+            departureTime: leg.departureTime,
+            arrivalTime: leg.arrivalTime,
+            duration: leg.duration,
+            sequence: leg.sequence,
+          ));
+        case 'ferry':
+          nextFerries.add(FerryLog(
+            ferryName: leg.companyName ?? leg.transportIdentifier,
+            origin: origin,
+            destination: dest,
+            date: leg.date,
+            departureTime: leg.departureTime,
+            arrivalTime: leg.arrivalTime,
+            duration: leg.duration,
+            sequence: leg.sequence,
+          ));
+        default:
+          nextCars.add(CarLog(
+            carType: leg.companyName ?? leg.transportIdentifier,
+            origin: origin,
+            destination: dest,
+            date: leg.date,
+            departureTime: leg.departureTime,
+            arrivalTime: leg.arrivalTime,
+            duration: leg.duration,
+            sequence: leg.sequence,
+          ));
+      }
+    }
 
-            final currentIndex = sortedLegs.indexOf(currentRunningLeg!);
-            if (currentIndex != -1 && currentIndex + 1 < sortedLegs.length) {
-              final nextLeg = sortedLegs[currentIndex + 1];
-              final nextController = _legAnimationControllers[nextLeg.key];
-              if (nextController != null) {
-                nextController.forward();
-              }
-            } else {
-              _isAnimationPlaying = false;
-            }
+    final nextAirports = [...baseSummary.airports];
+    for (final code in nextTransitAirports) {
+      if (_isAirportCode(code) &&
+          !nextAirports.any((a) => a.iataCode.toUpperCase() == code.toUpperCase())) {
+        nextAirports.add(AirportLog(iataCode: code.toUpperCase(), name: code.toUpperCase(), isTransit: true));
+      }
+    }
+
+    final nextMapMarkers = <Map<String, dynamic>>[
+      for (final m in markers)
+        {
+          'name': m.cityDisplayName,
+          'lat': m.point.latitude,
+          'lng': m.point.longitude,
+          if (m.markerChar != null) 'markerChar': m.markerChar,
+          'duration': m.duration,
+          'color': m.markerColor.toARGB32(),
+          if (m.countryIsoA2 != null) 'countryIsoA2': m.countryIsoA2,
+          if (m.entryId != null) 'entryId': m.entryId,
+        },
+    ];
+    final nextMapRoutes = <Map<String, dynamic>>[
+      for (final leg in legs)
+        {
+          'transportType': leg.transportType,
+          'origin': leg.originCityName,
+          'destination': leg.destinationCityName,
+          'date': leg.date,
+          'sequence': leg.sequence,
+          if (leg.transportIdentifier != null) 'identifier': leg.transportIdentifier,
+          'originLat': leg.originPoint.latitude,
+          'originLng': leg.originPoint.longitude,
+          'destLat': leg.destinationPoint.latitude,
+          'destLng': leg.destinationPoint.longitude,
+          if (leg.colorPicked) 'color': leg.customColor.toARGB32(),
+          'colorPicked': leg.colorPicked,
+          if (leg.stylePicked) 'lineStyle': leg.lineStyle,
+          'stylePicked': leg.stylePicked,
+          if (leg.entryId != null) 'entryId': leg.entryId,
+        },
+    ];
+
+    final rawNext = AiSummary(
+      countries: baseSummary.countries,
+      cities: nextCityGroups,
+      airports: nextAirports,
+      flights: [
+        for (final e in airlinesMap.entries) AirlineLog(airlineName: e.key, flights: e.value),
+      ],
+      trains: nextTrains,
+      buses: nextBuses,
+      ferries: nextFerries,
+      cars: nextCars,
+      landmarks: baseSummary.landmarks,
+      dayTrips: baseSummary.dayTrips,
+      dayNotes: baseSummary.dayNotes,
+      transitAirports: nextTransitAirports,
+      startLocation: nextStartLocation,
+      endLocation: nextEndLocation,
+      mapMarkers: nextMapMarkers,
+      mapRoutes: nextMapRoutes,
+    );
+    return followCities(baseSummary, rawNext, places);
+  }
+
+  List<Map<String, dynamic>> _matchedCitiesFromSummary(AiSummary summary, List<_MarkerData> markers) {
+    final places = context.tripPlaces;
+    final byName = {
+      for (final m in markers)
+        if (m.markerChar == null) m.cityDisplayName.toLowerCase(): m,
+    };
+    final out = <Map<String, dynamic>>[];
+    for (final g in summary.cities) {
+      for (final c in g.cities) {
+        final (name, iso, found) = places.stay(g.countryName, c.name);
+        City? city = found;
+        final m = byName[name.toLowerCase()] ?? byName[c.name.toLowerCase()];
+        if (city == null && m != null) {
+          city = City(
+            name: name,
+            country: g.countryName,
+            countryIsoA2: iso ?? m.countryIsoA2 ?? '',
+            continent: '',
+            population: 0,
+            latitude: m.point.latitude,
+            longitude: m.point.longitude,
+          );
+        }
+        if (city != null) {
+          out.add({
+            'city': city,
+            'duration': c.duration,
+            'aiProvidedName': name,
+            'arrivalDate': c.arrivalDate,
+            'departureDate': c.departureDate,
+            if (m?.entryId != null) 'entryId': m!.entryId,
           });
         }
-      });
+      }
+    }
+    return out;
+  }
 
-      newController.addListener(() {
-        if (mounted) {
-          setState(() {});
+  Future<void> _persistMapEdits({(String, String)? renamed}) async {
+    if (!mounted) return;
+    final allMarkers = [
+      for (final m in _currentLocationMarkers)
+        if (m.key case ValueKey<_MarkerData>(value: final data)) data,
+    ];
+    final allLegs = [..._currentTripLegs];
+    final provider = Provider.of<TripLogProvider?>(context, listen: false);
+    final places = context.tripPlaces;
+
+    if (widget.entries != null && widget.entries!.length > 1) {
+      final fallbackId = widget.entries!.first.id;
+      final mergedCities = <Map<String, dynamic>>[];
+      for (final entry in widget.entries!) {
+        final current = provider?.entryById(entry.id) ?? entry;
+        final base = current.summary ?? AiSummary();
+        final entryMarkers = [
+          for (final m in allMarkers)
+            if ((m.entryId ?? fallbackId) == entry.id) m,
+        ];
+        final entryLegs = [
+          for (final l in allLegs)
+            if ((l.entryId ?? fallbackId) == entry.id) l,
+        ];
+        final nextSummary = _buildUpdatedSummaryForEntry(
+          baseSummary: base,
+          markers: entryMarkers,
+          legs: entryLegs,
+          renamed: renamed,
+        );
+        mergedCities.addAll(_matchedCitiesFromSummary(nextSummary, entryMarkers));
+        if (provider != null) {
+          await provider.updateEntrySummary(
+            entry.id,
+            nextSummary,
+            renamed: renamed,
+            flags: followFlags(current.flags, base, nextSummary, places),
+          );
         }
+      }
+      if (!mounted) return;
+      setState(() {
+        _activeSummary = _buildUpdatedSummaryForEntry(
+          baseSummary: _activeSummary,
+          markers: allMarkers,
+          legs: allLegs,
+          renamed: renamed,
+        );
+        _activeMatchedCities = mergedCities;
+        _placedLegs = {
+          for (final leg in allLegs)
+            (leg.transportType, leg.originCityName, leg.destinationCityName, leg.date),
+        };
+        _loadCityStays();
       });
+      return;
+    }
 
-      newController.value = currentValue;
-      _legAnimationControllers[currentRunningLeg.key] = newController;
-      _legAnimations[currentRunningLeg.key] = Tween<double>(
-        begin: 0.0,
-        end: 1.0,
-      ).animate(CurvedAnimation(
-        parent: newController,
-        curve: Curves.linear,
-      ));
-
-      newController.forward();
+    final targetId = _primaryEntryId;
+    final currentEntry = (provider != null && targetId != null) ? provider.entryById(targetId) : null;
+    final baseSummary = currentEntry?.summary ?? _activeSummary;
+    final nextSummary = _buildUpdatedSummaryForEntry(
+      baseSummary: baseSummary,
+      markers: allMarkers,
+      legs: allLegs,
+      renamed: renamed,
+    );
+    if (mounted) {
+      setState(() {
+        _activeSummary = nextSummary;
+        _activeMatchedCities = _matchedCitiesFromSummary(nextSummary, allMarkers);
+        _placedLegs = {
+          for (final leg in allLegs)
+            (leg.transportType, leg.originCityName, leg.destinationCityName, leg.date),
+        };
+        _loadCityStays();
+      });
+    }
+    if (provider != null && targetId != null) {
+      await provider.updateEntrySummary(
+        targetId,
+        nextSummary,
+        renamed: renamed,
+        flags: currentEntry == null ? null : followFlags(currentEntry.flags, baseSummary, nextSummary, places),
+      );
     }
   }
 
   void _startAnimation() {
+    // 일시정지했으면 멈춘 곳에서 이어 간다.
+    if (_pausedController case final paused?) {
+      _pausedController = null;
+      _isAnimationPlaying = true;
+      paused.forward();
+      return;
+    }
     for (var controller in _legAnimationControllers.values) {
       controller.reset();
     }
 
-    final sortedLegs = List<EditableTripLeg>.from(_currentTripLegs);
-    sortedLegs.sort((a, b) {
-      if (a.date == null && b.date == null) return 0;
-      if (a.date == null) return 1;
-      if (b.date == null) return -1;
-      return a.date!.compareTo(b.date!);
-    });
-
-    if (sortedLegs.isNotEmpty) {
-      final firstController = _legAnimationControllers[sortedLegs.first.key];
-      if (firstController != null) {
-        firstController.forward();
-        _isAnimationPlaying = true;
-      }
+    final firstLeg = _legsInOrder().firstOrNull;
+    final firstController = firstLeg == null ? null : _legAnimationControllers[firstLeg.key];
+    if (firstController != null) {
+      firstController.forward();
+      _isAnimationPlaying = true;
     }
   }
 }
@@ -5060,6 +4401,921 @@ class _TripMapScreenState extends State<TripMapScreen>
 
 
 
+
+// ─── Dialog StatefulWidgets (dispose all TextEditingControllers safely) ────
+
+Map<String, Color> _markerPalette() => {
+  'Red': tripAccent,
+  'Orange': Colors.orange[600]!,
+  'Yellow': Colors.yellow[600]!,
+  'Green': Colors.green[600]!,
+  'Blue': Colors.blue[600]!,
+  'Purple': Colors.purple[600]!,
+  'Pink': Colors.pink[600]!,
+  'Brown': Colors.brown[600]!,
+  'Grey': Colors.grey[600]!,
+  'Black': Colors.black,
+};
+
+const Map<String, Color> _routePalette = {
+  'Cyan': Colors.cyan,
+  'Orange': Colors.orange,
+  'Purple': Colors.purple,
+  'Green': Colors.green,
+  'Pink': Colors.pink,
+  'Amber': Colors.amber,
+  'Indigo': Colors.indigo,
+  'Teal': Colors.teal,
+};
+
+const Map<String, String> _lineStyleOptions = {
+  'Solid': 'solid',
+  'Dotted': 'dotted',
+  'Spring': 'spring',
+  'Wavy': 'wavy',
+  'Shadow': 'shadow',
+};
+
+class _EditMarkerDialog extends StatefulWidget {
+  const _EditMarkerDialog({
+    required this.originalData,
+    required this.onCancel,
+    required this.onSave,
+  });
+
+  final _MarkerData originalData;
+  final VoidCallback onCancel;
+  final Future<void> Function(String name, String duration, Color color) onSave;
+
+  @override
+  State<_EditMarkerDialog> createState() => _EditMarkerDialogState();
+}
+
+class _EditMarkerDialogState extends State<_EditMarkerDialog> {
+  late final String _shownName = placeName(widget.originalData.cityDisplayName);
+  late final TextEditingController _nameController = TextEditingController(text: _shownName);
+  late final TextEditingController _durationController =
+      TextEditingController(text: widget.originalData.duration);
+  late final Map<String, Color> _colors = _markerPalette();
+  late Color _selectedColor = widget.originalData.markerColor;
+  late String? _colorName = _colors.entries
+      .firstWhereOrNull((e) => e.value.toARGB32() == _selectedColor.toARGB32())
+      ?.key;
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    _durationController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isCity = widget.originalData.markerChar == null;
+    return AlertDialog(
+      title: Text(tr('Edit Location')),
+      content: SingleChildScrollView(
+        child: ListBody(
+          children: [
+            TextFormField(
+              controller: _nameController,
+              decoration: InputDecoration(labelText: tr('Location Name')),
+            ),
+            if (isCity)
+              TextFormField(
+                controller: _durationController,
+                decoration: InputDecoration(labelText: tr('Duration (days)')),
+                keyboardType: TextInputType.number,
+              ),
+            const SizedBox(height: 10),
+            DropdownButtonFormField<String>(
+              borderRadius: BorderRadius.circular(16),
+              isExpanded: true,
+              value: _colorName,
+              decoration: InputDecoration(labelText: tr('Marker Color')),
+              items: _colors.keys.map((colorName) {
+                return DropdownMenuItem<String>(
+                  value: colorName,
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 20,
+                        height: 20,
+                        decoration: BoxDecoration(color: _colors[colorName], shape: BoxShape.circle),
+                      ),
+                      const SizedBox(width: 10),
+                      Flexible(child: Text(tr(colorName), maxLines: 1, overflow: TextOverflow.ellipsis)),
+                    ],
+                  ),
+                );
+              }).toList(),
+              onChanged: (newValue) {
+                if (newValue != null) {
+                  setState(() {
+                    _selectedColor = _colors[newValue]!;
+                    _colorName = newValue;
+                  });
+                }
+              },
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () {
+            Navigator.of(context).pop();
+            widget.onCancel();
+          },
+          child: Text(tr('Cancel')),
+        ),
+        TextButton(
+          onPressed: () {
+            final typed = _nameController.text.trim();
+            final newName = typed == _shownName
+                ? widget.originalData.cityDisplayName
+                : (typed.isEmpty ? widget.originalData.cityDisplayName : typed);
+            final newDuration = isCity ? _durationController.text.trim() : '0';
+            Navigator.of(context).pop();
+            unawaited(widget.onSave(newName, newDuration.isEmpty ? '0' : newDuration, _selectedColor));
+          },
+          child: Text(tr('Save')),
+        ),
+      ],
+    );
+  }
+}
+
+class _AddMarkerDialog extends StatefulWidget {
+  const _AddMarkerDialog({
+    required this.initialLatLng,
+    required this.entries,
+    required this.defaultEntryId,
+    required this.onCancel,
+    required this.onAdd,
+  });
+
+  final LatLng initialLatLng;
+  final List<TripLogEntry>? entries;
+  final String? defaultEntryId;
+  final VoidCallback onCancel;
+  final Future<void> Function(
+    String? markerChar,
+    String name,
+    String duration,
+    Color color,
+    String? entryId,
+  ) onAdd;
+
+  @override
+  State<_AddMarkerDialog> createState() => _AddMarkerDialogState();
+}
+
+class _AddMarkerDialogState extends State<_AddMarkerDialog> {
+  final TextEditingController _nameController = TextEditingController();
+  final TextEditingController _durationController = TextEditingController();
+  late final Map<String, Color> _colors = _markerPalette();
+  String? _selectedMarkerType;
+  Color _selectedColor = tripAccent;
+  String? _colorName = 'Red';
+  late String? _selectedEntryId = widget.defaultEntryId;
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    _durationController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final locationText =
+        'Selected: ${widget.initialLatLng.latitude.toStringAsFixed(3)}, ${widget.initialLatLng.longitude.toStringAsFixed(3)}';
+    final multiEntries = widget.entries != null && widget.entries!.length > 1;
+    return AlertDialog(
+      title: Text(tr('Add New Location Details')),
+      content: SingleChildScrollView(
+        child: ListBody(
+          children: [
+            Text(tr(locationText)),
+            if (multiEntries) ...[
+              const SizedBox(height: 10),
+              DropdownButtonFormField<String>(
+                borderRadius: BorderRadius.circular(16),
+                isExpanded: true,
+                value: _selectedEntryId,
+                decoration: InputDecoration(labelText: tr('Trip')),
+                items: [
+                  for (final e in widget.entries!)
+                    DropdownMenuItem<String>(
+                      value: e.id,
+                      child: Text(e.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+                    ),
+                ],
+                onChanged: (v) => setState(() => _selectedEntryId = v),
+              ),
+            ],
+            const SizedBox(height: 10),
+            DropdownButtonFormField<String>(
+              borderRadius: BorderRadius.circular(16),
+              isExpanded: true,
+              value: _selectedMarkerType,
+              hint: Text(tr('Select Marker Type'), maxLines: 1, overflow: TextOverflow.ellipsis),
+              items: [
+                DropdownMenuItem(value: 'city', child: Text(tr('City (Normal)'), maxLines: 1, overflow: TextOverflow.ellipsis)),
+                DropdownMenuItem(value: 'D', child: Text(tr('Departure (D)'), maxLines: 1, overflow: TextOverflow.ellipsis)),
+                DropdownMenuItem(value: 'A', child: Text(tr('Arrival (A)'), maxLines: 1, overflow: TextOverflow.ellipsis)),
+                DropdownMenuItem(value: 'H', child: Text(tr('Home/Round Trip (H)'), maxLines: 1, overflow: TextOverflow.ellipsis)),
+                DropdownMenuItem(value: 'T', child: Text(tr('Transit (T)'), maxLines: 1, overflow: TextOverflow.ellipsis)),
+              ],
+              onChanged: (newValue) {
+                setState(() {
+                  _selectedMarkerType = newValue;
+                  if (_selectedMarkerType != 'city') {
+                    _durationController.text = '0';
+                  }
+                });
+              },
+            ),
+            const SizedBox(height: 10),
+            TextFormField(
+              controller: _nameController,
+              decoration: InputDecoration(labelText: tr('Location Name')),
+            ),
+            if (_selectedMarkerType == 'city' || _selectedMarkerType == null)
+              TextFormField(
+                controller: _durationController,
+                decoration: InputDecoration(labelText: tr('Duration (days)')),
+                keyboardType: TextInputType.number,
+              ),
+            const SizedBox(height: 10),
+            DropdownButtonFormField<String>(
+              borderRadius: BorderRadius.circular(16),
+              isExpanded: true,
+              value: _colorName,
+              decoration: InputDecoration(labelText: tr('Marker Color')),
+              items: _colors.keys.map((colorName) {
+                return DropdownMenuItem<String>(
+                  value: colorName,
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 20,
+                        height: 20,
+                        decoration: BoxDecoration(color: _colors[colorName], shape: BoxShape.circle),
+                      ),
+                      const SizedBox(width: 10),
+                      Flexible(child: Text(tr(colorName), maxLines: 1, overflow: TextOverflow.ellipsis)),
+                    ],
+                  ),
+                );
+              }).toList(),
+              onChanged: (newValue) {
+                if (newValue != null) {
+                  setState(() {
+                    _selectedColor = _colors[newValue]!;
+                    _colorName = newValue;
+                  });
+                }
+              },
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () {
+            Navigator.of(context).pop();
+            widget.onCancel();
+          },
+          child: Text(tr('Cancel')),
+        ),
+        TextButton(
+          onPressed: () {
+            final type = _selectedMarkerType ?? 'city';
+            final char = type == 'city' ? null : type;
+            final duration = type == 'city' ? _durationController.text.trim() : '0';
+            final typedName = _nameController.text.trim();
+            final finalName = typedName.isNotEmpty ? typedName : 'New Location';
+            Navigator.of(context).pop();
+            unawaited(widget.onAdd(char, finalName, duration.isEmpty ? '0' : duration, _selectedColor, _selectedEntryId));
+          },
+          child: Text(tr('Add')),
+        ),
+      ],
+    );
+  }
+}
+
+class _AddLegDialog extends StatefulWidget {
+  const _AddLegDialog({
+    required this.transportLineStyles,
+    required this.transportColors,
+    required this.pickDate,
+    required this.entries,
+    required this.defaultEntryId,
+    required this.onCancel,
+    required this.onAdd,
+  });
+
+  final Map<String, String> transportLineStyles;
+  final Map<String, int> transportColors;
+  final Future<DateTime?> Function(BuildContext, DateTime?) pickDate;
+  final List<TripLogEntry>? entries;
+  final String? defaultEntryId;
+  final VoidCallback onCancel;
+  final Future<void> Function({
+    required String transportType,
+    required String originName,
+    required String destinationName,
+    String? identifier,
+    required String dateStr,
+    required String durationStr,
+    required Color selectedColor,
+    required String selectedLineStyle,
+    String? chosenEntryId,
+  }) onAdd;
+
+  @override
+  State<_AddLegDialog> createState() => _AddLegDialogState();
+}
+
+class _AddLegDialogState extends State<_AddLegDialog> {
+  final TextEditingController _originController = TextEditingController();
+  final TextEditingController _destinationController = TextEditingController();
+  final TextEditingController _identifierController = TextEditingController();
+  final TextEditingController _hoursController = TextEditingController();
+  final TextEditingController _minutesController = TextEditingController();
+
+  String? _selectedTransportType;
+  Color _selectedColor = Colors.cyan;
+  String? _colorName = 'Cyan';
+  String _selectedLineStyle = 'solid';
+  String _lineStyleName = 'Solid';
+  DateTime? _selectedDate;
+  String? _errorMessage;
+  late String? _selectedEntryId = widget.defaultEntryId;
+
+  @override
+  void dispose() {
+    _originController.dispose();
+    _destinationController.dispose();
+    _identifierController.dispose();
+    _hoursController.dispose();
+    _minutesController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final multiEntries = widget.entries != null && widget.entries!.length > 1;
+    return AlertDialog(
+      title: Text(tr('Add New Route Details')),
+      content: SingleChildScrollView(
+        child: ListBody(
+          children: [
+            if (_errorMessage != null)
+              Container(
+                padding: const EdgeInsets.all(12),
+                margin: const EdgeInsets.only(bottom: 16),
+                decoration: BoxDecoration(
+                  color: Colors.red.withValues(alpha: 0.1),
+                  border: Border.all(color: Colors.red),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  tr(_errorMessage!),
+                  style: const TextStyle(color: Colors.red, fontWeight: FontWeight.bold),
+                ),
+              ),
+            if (multiEntries) ...[
+              DropdownButtonFormField<String>(
+                borderRadius: BorderRadius.circular(16),
+                isExpanded: true,
+                value: _selectedEntryId,
+                decoration: InputDecoration(labelText: tr('Trip')),
+                items: [
+                  for (final e in widget.entries!)
+                    DropdownMenuItem<String>(
+                      value: e.id,
+                      child: Text(e.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+                    ),
+                ],
+                onChanged: (v) => setState(() => _selectedEntryId = v),
+              ),
+              const SizedBox(height: 10),
+            ],
+            TextFormField(
+              controller: _originController,
+              decoration: InputDecoration(
+                labelText: tr('Origin'),
+                hintText: tr('e.g., ICN, Seoul, Paris'),
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextFormField(
+              controller: _destinationController,
+              decoration: InputDecoration(
+                labelText: tr('Destination'),
+                hintText: tr('e.g., CDG, Tokyo, London'),
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextFormField(
+              controller: _identifierController,
+              decoration: InputDecoration(
+                labelText: tr('Flight Number / Train Name'),
+                hintText: tr('e.g., KE901, TGV, optional'),
+              ),
+            ),
+            const SizedBox(height: 10),
+            GestureDetector(
+              onTap: () async {
+                final picked = await widget.pickDate(context, _selectedDate);
+                if (picked != null && mounted) {
+                  setState(() => _selectedDate = picked);
+                }
+              },
+              child: Container(
+                padding: const EdgeInsets.symmetric(vertical: 15, horizontal: 12),
+                decoration: BoxDecoration(
+                  border: Border.all(color: Colors.grey),
+                  borderRadius: BorderRadius.circular(4),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.calendar_today),
+                    const SizedBox(width: 10),
+                    Flexible(
+                      child: Text(
+                        tr(_selectedDate != null
+                            ? '${_selectedDate!.year}-${_selectedDate!.month.toString().padLeft(2, '0')}-${_selectedDate!.day.toString().padLeft(2, '0')}'
+                            : 'Select Date'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(color: _selectedDate != null ? Colors.black : Colors.grey),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: TextFormField(
+                    controller: _hoursController,
+                    decoration: InputDecoration(labelText: tr('Hours'), hintText: tr('0')),
+                    keyboardType: TextInputType.number,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Text(tr('h')),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: TextFormField(
+                    controller: _minutesController,
+                    decoration: InputDecoration(labelText: tr('Minutes'), hintText: tr('0')),
+                    keyboardType: TextInputType.number,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Text(tr('m')),
+              ],
+            ),
+            const SizedBox(height: 10),
+            DropdownButtonFormField<String>(
+              borderRadius: BorderRadius.circular(16),
+              isExpanded: true,
+              value: _selectedTransportType,
+              hint: Text(tr('Select Transport Type'), maxLines: 1, overflow: TextOverflow.ellipsis),
+              items: [
+                DropdownMenuItem(value: 'flight', child: Text(tr('Flight'), maxLines: 1, overflow: TextOverflow.ellipsis)),
+                DropdownMenuItem(value: 'train', child: Text(tr('Train'), maxLines: 1, overflow: TextOverflow.ellipsis)),
+                DropdownMenuItem(value: 'bus', child: Text(tr('Bus'), maxLines: 1, overflow: TextOverflow.ellipsis)),
+                DropdownMenuItem(value: 'ferry', child: Text(tr('Ferry'), maxLines: 1, overflow: TextOverflow.ellipsis)),
+                DropdownMenuItem(value: 'car', child: Text(tr('Car'), maxLines: 1, overflow: TextOverflow.ellipsis)),
+              ],
+              onChanged: (newValue) {
+                setState(() {
+                  _selectedTransportType = newValue;
+                  if (newValue != null) {
+                    _selectedLineStyle = widget.transportLineStyles[newValue] ?? 'solid';
+                    _lineStyleName = _lineStyleOptions.entries
+                            .firstWhereOrNull((e) => e.value == _selectedLineStyle)
+                            ?.key ??
+                        'Solid';
+                    if (widget.transportColors[newValue] case final c?) {
+                      _selectedColor = Color(c);
+                      _colorName = _routePalette.entries
+                          .firstWhereOrNull((e) => e.value.toARGB32() == c)
+                          ?.key;
+                    }
+                  }
+                });
+              },
+            ),
+            const SizedBox(height: 10),
+            DropdownButtonFormField<String>(
+              borderRadius: BorderRadius.circular(16),
+              isExpanded: true,
+              value: _colorName,
+              decoration: InputDecoration(labelText: tr('Route Color')),
+              items: _routePalette.keys.map((colorName) {
+                return DropdownMenuItem<String>(
+                  value: colorName,
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 20,
+                        height: 20,
+                        decoration: BoxDecoration(color: _routePalette[colorName], shape: BoxShape.circle),
+                      ),
+                      const SizedBox(width: 10),
+                      Flexible(child: Text(tr(colorName), maxLines: 1, overflow: TextOverflow.ellipsis)),
+                    ],
+                  ),
+                );
+              }).toList(),
+              onChanged: (newValue) {
+                if (newValue != null) {
+                  setState(() {
+                    _selectedColor = _routePalette[newValue]!;
+                    _colorName = newValue;
+                  });
+                }
+              },
+            ),
+            const SizedBox(height: 10),
+            DropdownButtonFormField<String>(
+              borderRadius: BorderRadius.circular(16),
+              isExpanded: true,
+              value: _lineStyleName,
+              decoration: InputDecoration(labelText: tr('Line Style')),
+              items: _lineStyleOptions.keys.map((styleName) {
+                return DropdownMenuItem<String>(
+                  value: styleName,
+                  child: Text(tr(styleName), maxLines: 1, overflow: TextOverflow.ellipsis),
+                );
+              }).toList(),
+              onChanged: (newValue) {
+                if (newValue != null) {
+                  setState(() {
+                    _selectedLineStyle = _lineStyleOptions[newValue]!;
+                    _lineStyleName = newValue;
+                  });
+                }
+              },
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () {
+            Navigator.of(context).pop();
+            widget.onCancel();
+          },
+          child: Text(tr('Cancel')),
+        ),
+        TextButton(
+          onPressed: () {
+            if (_selectedTransportType == null) {
+              setState(() => _errorMessage = 'Please select a transport type.');
+              return;
+            }
+            if (_originController.text.trim().isEmpty) {
+              setState(() => _errorMessage = 'Please enter origin.');
+              return;
+            }
+            if (_destinationController.text.trim().isEmpty) {
+              setState(() => _errorMessage = 'Please enter destination.');
+              return;
+            }
+            if (_selectedDate == null) {
+              setState(() => _errorMessage = 'Please select a date.');
+              return;
+            }
+            final hours = int.tryParse(_hoursController.text) ?? 0;
+            final minutes = int.tryParse(_minutesController.text) ?? 0;
+            if (hours == 0 && minutes == 0) {
+              setState(() => _errorMessage = 'Please enter duration (hours or minutes).');
+              return;
+            }
+            var calculatedDuration = '';
+            if (hours > 0) calculatedDuration += '${hours}h';
+            if (minutes > 0) calculatedDuration += '${minutes}m';
+            if (calculatedDuration.isEmpty) calculatedDuration = 'Unknown';
+            final dateStr =
+                '${_selectedDate!.year}-${_selectedDate!.month.toString().padLeft(2, '0')}-${_selectedDate!.day.toString().padLeft(2, '0')}';
+            final idText = _identifierController.text.trim();
+            final originText = _originController.text.trim();
+            final destText = _destinationController.text.trim();
+            Navigator.of(context).pop();
+            unawaited(widget.onAdd(
+              transportType: _selectedTransportType!,
+              originName: originText,
+              destinationName: destText,
+              identifier: idText.isNotEmpty ? idText : null,
+              dateStr: dateStr,
+              durationStr: calculatedDuration,
+              selectedColor: _selectedColor,
+              selectedLineStyle: _selectedLineStyle,
+              chosenEntryId: _selectedEntryId,
+            ));
+          },
+          child: Text(tr('Add Route')),
+        ),
+      ],
+    );
+  }
+}
+
+class _EditLegDialog extends StatefulWidget {
+  const _EditLegDialog({
+    required this.legToEdit,
+    required this.pickDate,
+    required this.onCancel,
+    required this.onSave,
+  });
+
+  final EditableTripLeg legToEdit;
+  final Future<DateTime?> Function(BuildContext, DateTime?) pickDate;
+  final VoidCallback onCancel;
+  final Future<void> Function({
+    required String transportType,
+    required String? originCityName,
+    required String? destinationCityName,
+    required bool originUnchanged,
+    required bool destinationUnchanged,
+    required String? identifier,
+    required String? dateStr,
+    required String durationStr,
+    required Color selectedColor,
+    required String selectedLineStyle,
+  }) onSave;
+
+  @override
+  State<_EditLegDialog> createState() => _EditLegDialogState();
+}
+
+class _EditLegDialogState extends State<_EditLegDialog> {
+  late final String _shownOrigin = placeName(widget.legToEdit.originCityName ?? '');
+  late final String _shownDestination = placeName(widget.legToEdit.destinationCityName ?? '');
+  late final TextEditingController _originController = TextEditingController(text: _shownOrigin);
+  late final TextEditingController _destinationController = TextEditingController(text: _shownDestination);
+  late final TextEditingController _identifierController =
+      TextEditingController(text: widget.legToEdit.transportIdentifier ?? '');
+  late final TextEditingController _hoursController = TextEditingController();
+  late final TextEditingController _minutesController = TextEditingController();
+
+  late String _selectedTransportType = widget.legToEdit.transportType;
+  late Color _selectedColor = widget.legToEdit.customColor;
+  late String _selectedLineStyle = widget.legToEdit.lineStyle;
+  late String? _colorName = _routePalette.entries
+      .firstWhereOrNull((e) => e.value.toARGB32() == _selectedColor.toARGB32())
+      ?.key;
+  late String? _lineStyleName = _lineStyleOptions.entries
+      .firstWhereOrNull((e) => e.value == _selectedLineStyle)
+      ?.key;
+  DateTime? _selectedDate;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.legToEdit.date != null) {
+      _selectedDate = DateTime.tryParse(widget.legToEdit.date!);
+    }
+    if (widget.legToEdit.duration != null) {
+      final duration = widget.legToEdit.duration!;
+      final length = int.tryParse(duration) ?? readLength(duration) ?? 0;
+      if (length >= 60) _hoursController.text = '${length ~/ 60}';
+      if (length % 60 > 0) _minutesController.text = '${length % 60}';
+    }
+  }
+
+  @override
+  void dispose() {
+    _originController.dispose();
+    _destinationController.dispose();
+    _identifierController.dispose();
+    _hoursController.dispose();
+    _minutesController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(tr('Edit Route')),
+      content: SingleChildScrollView(
+        child: ListBody(
+          children: [
+            TextFormField(
+              controller: _originController,
+              decoration: InputDecoration(
+                labelText: tr('Origin'),
+                hintText: tr('e.g., ICN, Seoul, Paris'),
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextFormField(
+              controller: _destinationController,
+              decoration: InputDecoration(
+                labelText: tr('Destination'),
+                hintText: tr('e.g., CDG, Tokyo, London'),
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextFormField(
+              controller: _identifierController,
+              decoration: InputDecoration(
+                labelText: tr('Flight Number / Train Name'),
+                hintText: tr('e.g., KE901, TGV, optional'),
+              ),
+            ),
+            const SizedBox(height: 10),
+            GestureDetector(
+              onTap: () async {
+                final picked = await widget.pickDate(context, _selectedDate);
+                if (picked != null && mounted) {
+                  setState(() => _selectedDate = picked);
+                }
+              },
+              child: Container(
+                padding: const EdgeInsets.symmetric(vertical: 15, horizontal: 12),
+                decoration: BoxDecoration(
+                  border: Border.all(color: Colors.grey),
+                  borderRadius: BorderRadius.circular(4),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.calendar_today),
+                    const SizedBox(width: 10),
+                    Flexible(
+                      child: Text(
+                        tr(_selectedDate != null
+                            ? '${_selectedDate!.year}-${_selectedDate!.month.toString().padLeft(2, '0')}-${_selectedDate!.day.toString().padLeft(2, '0')}'
+                            : 'Select Date'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(color: _selectedDate != null ? Colors.black : Colors.grey),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: TextFormField(
+                    controller: _hoursController,
+                    decoration: InputDecoration(labelText: tr('Hours'), hintText: tr('0')),
+                    keyboardType: TextInputType.number,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Text(tr('h')),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: TextFormField(
+                    controller: _minutesController,
+                    decoration: InputDecoration(labelText: tr('Minutes'), hintText: tr('0')),
+                    keyboardType: TextInputType.number,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Text(tr('m')),
+              ],
+            ),
+            const SizedBox(height: 10),
+            DropdownButtonFormField<String>(
+              borderRadius: BorderRadius.circular(16),
+              isExpanded: true,
+              value: _selectedTransportType,
+              decoration: InputDecoration(labelText: tr('Transport Type')),
+              items: [
+                DropdownMenuItem(value: 'flight', child: Text(tr('Flight'), maxLines: 1, overflow: TextOverflow.ellipsis)),
+                DropdownMenuItem(value: 'train', child: Text(tr('Train'), maxLines: 1, overflow: TextOverflow.ellipsis)),
+                DropdownMenuItem(value: 'bus', child: Text(tr('Bus'), maxLines: 1, overflow: TextOverflow.ellipsis)),
+                DropdownMenuItem(value: 'ferry', child: Text(tr('Ferry'), maxLines: 1, overflow: TextOverflow.ellipsis)),
+                DropdownMenuItem(value: 'car', child: Text(tr('Car'), maxLines: 1, overflow: TextOverflow.ellipsis)),
+              ],
+              onChanged: (newValue) {
+                if (newValue != null) {
+                  setState(() => _selectedTransportType = newValue);
+                }
+              },
+            ),
+            const SizedBox(height: 10),
+            DropdownButtonFormField<String>(
+              borderRadius: BorderRadius.circular(16),
+              isExpanded: true,
+              value: _colorName,
+              decoration: InputDecoration(labelText: tr('Route Color')),
+              items: _routePalette.keys.map((colorName) {
+                return DropdownMenuItem<String>(
+                  value: colorName,
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 20,
+                        height: 20,
+                        decoration: BoxDecoration(color: _routePalette[colorName], shape: BoxShape.circle),
+                      ),
+                      const SizedBox(width: 10),
+                      Flexible(child: Text(tr(colorName), maxLines: 1, overflow: TextOverflow.ellipsis)),
+                    ],
+                  ),
+                );
+              }).toList(),
+              onChanged: (newValue) {
+                if (newValue != null) {
+                  setState(() {
+                    _selectedColor = _routePalette[newValue]!;
+                    _colorName = newValue;
+                  });
+                }
+              },
+            ),
+            const SizedBox(height: 10),
+            DropdownButtonFormField<String>(
+              borderRadius: BorderRadius.circular(16),
+              isExpanded: true,
+              value: _lineStyleName,
+              decoration: InputDecoration(labelText: tr('Line Style')),
+              items: _lineStyleOptions.keys.map((styleName) {
+                return DropdownMenuItem<String>(
+                  value: styleName,
+                  child: Text(tr(styleName), maxLines: 1, overflow: TextOverflow.ellipsis),
+                );
+              }).toList(),
+              onChanged: (newValue) {
+                if (newValue != null) {
+                  setState(() {
+                    _selectedLineStyle = _lineStyleOptions[newValue]!;
+                    _lineStyleName = newValue;
+                  });
+                }
+              },
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () {
+            Navigator.of(context).pop();
+            widget.onCancel();
+          },
+          child: Text(tr('Cancel')),
+        ),
+        TextButton(
+          onPressed: () {
+            var calculatedDuration = '';
+            final hours = int.tryParse(_hoursController.text) ?? 0;
+            final minutes = int.tryParse(_minutesController.text) ?? 0;
+            if (hours > 0) calculatedDuration += '${hours}h';
+            if (minutes > 0) calculatedDuration += '${minutes}m';
+            if (calculatedDuration.isEmpty) calculatedDuration = 'Unknown';
+
+            final originTyped = _originController.text.trim();
+            final destTyped = _destinationController.text.trim();
+            final originUnchanged = originTyped == _shownOrigin;
+            final destUnchanged = destTyped == _shownDestination;
+            final nextOrigin = originUnchanged
+                ? widget.legToEdit.originCityName
+                : (originTyped.isNotEmpty ? originTyped : null);
+            final nextDest = destUnchanged
+                ? widget.legToEdit.destinationCityName
+                : (destTyped.isNotEmpty ? destTyped : null);
+            final idTyped = _identifierController.text.trim();
+            final dateStr = _selectedDate != null
+                ? '${_selectedDate!.year}-${_selectedDate!.month.toString().padLeft(2, '0')}-${_selectedDate!.day.toString().padLeft(2, '0')}'
+                : null;
+            Navigator.of(context).pop();
+            unawaited(widget.onSave(
+              transportType: _selectedTransportType,
+              originCityName: nextOrigin,
+              destinationCityName: nextDest,
+              originUnchanged: originUnchanged,
+              destinationUnchanged: destUnchanged,
+              identifier: idTyped.isNotEmpty ? idTyped : null,
+              dateStr: dateStr,
+              durationStr: calculatedDuration,
+              selectedColor: _selectedColor,
+              selectedLineStyle: _selectedLineStyle,
+            ));
+          },
+          child: Text(tr('Save')),
+        ),
+      ],
+    );
+  }
+}
 
 // Color Extension (Triplog_entry.dart에 이어서 추가)
 extension ColorExtension on Color {

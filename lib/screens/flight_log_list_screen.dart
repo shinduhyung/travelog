@@ -3,7 +3,19 @@ import 'package:jidoapp/widgets/new_tag.dart';
 import 'package:jidoapp/widgets/flight_log_delete.dart';
 // lib/screens/flight_log_list_screen.dart
 
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
+import 'package:jidoapp/flight_plus/day_kit.dart';
+import 'package:jidoapp/flight_plus/deck_share.dart';
+import 'package:jidoapp/flight_plus/departure_board.dart';
+import 'package:jidoapp/flight_plus/flight_detail.dart';
+import 'package:jidoapp/flight_plus/flight_import.dart' show csvOf;
+import 'package:jidoapp/flight_plus/flight_plus.dart';
+import 'package:jidoapp/flight_plus/flight_row.dart';
+import 'package:jidoapp/flight_plus/flight_tools.dart';
+import 'package:jidoapp/flight_plus/import_screen.dart';
+import 'package:jidoapp/flight_plus/passport_stats.dart' show LoggedFlight, showMiles;
 import 'package:jidoapp/l10n/app_localizations.dart';
 import 'package:jidoapp/models/airline_model.dart';
 import 'package:jidoapp/models/airport_model.dart';
@@ -27,12 +39,16 @@ class FlightLogListScreen extends StatefulWidget {
 
 class _FlightLogListScreenState extends State<FlightLogListScreen> {
   final GlobalKey _targetKey = GlobalKey();
+  final ScrollController _scroll = ScrollController();
   bool _hasScrolled = false;
   bool _deleteMode = false;
   bool _compactView = false;
 
   /// The wallet pass the user pulled out of the stack.
   String? _openPass;
+
+  final _search = TextEditingController();
+  String _query = '';
 
   Map<String, Airport> _airports = const {};
   List<Airport>? _airportSource;
@@ -41,19 +57,39 @@ class _FlightLogListScreenState extends State<FlightLogListScreen> {
   void initState() {
     super.initState();
     FlightDesignPrefs.load();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (widget.highlightLogId != null && _targetKey.currentContext != null) {
-        if (!_hasScrolled) {
-          Scrollable.ensureVisible(
-            _targetKey.currentContext!,
-            duration: const Duration(milliseconds: 600),
-            curve: Curves.easeInOut,
-            alignment: 0.2,
-          );
-          _hasScrolled = true;
-        }
-      }
-    });
+    if (kFlightPlus) FlightExtras.instance.load();
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    _search.dispose();
+    super.dispose();
+  }
+
+  /// Cards below the screen are not built yet, so this walks down the list
+  /// until the highlighted flight exists.
+  void _scrollToTarget() {
+    if (!mounted || !_scroll.hasClients) return;
+    final target = _targetKey.currentContext;
+    if (target != null) {
+      Scrollable.ensureVisible(
+        target,
+        duration: const Duration(milliseconds: 600),
+        curve: Curves.easeInOut,
+        alignment: 0.2,
+      );
+      return;
+    }
+    final position = _scroll.position;
+    if (position.pixels >= position.maxScrollExtent) return;
+    position.jumpTo(
+      (position.pixels + position.viewportDimension).clamp(
+        0.0,
+        position.maxScrollExtent,
+      ),
+    );
+    WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToTarget());
   }
 
   Map<String, Airport> _airportsByCode(BuildContext context) {
@@ -85,6 +121,7 @@ class _FlightLogListScreenState extends State<FlightLogListScreen> {
   }
 
   Widget _buildScreen(BuildContext context, FlightLogStyle style) {
+    _airportsByCode(context);
     final dark = isDarkLog(style) && !_compactView;
     final onBackground = dark ? Colors.white : const Color(0xFF1F2430);
     return Scaffold(
@@ -168,6 +205,7 @@ class _FlightLogListScreenState extends State<FlightLogListScreen> {
                 ],
               ),
             ),
+            if (kFlightPlus) _tools(dark),
             Expanded(
               child: Consumer<AirlineProvider>(
                 builder: (context, provider, child) {
@@ -181,34 +219,52 @@ class _FlightLogListScreenState extends State<FlightLogListScreen> {
 
                   if (provider.allFlightLogs.isEmpty) {
                     return Center(
-                      child: Text(
-                        tr(
-                          'No flight logs yet.\nTap the + button below to add one!',
-                        ),
-                        textAlign: TextAlign.center,
-                        style: TextStyle(fontSize: 18, color: Colors.grey),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            tr('No flight logs yet.'),
+                            textAlign: TextAlign.center,
+                            style: TextStyle(fontSize: 18, color: Colors.grey),
+                          ),
+                          if (kFlightPlus) ...[
+                            const SizedBox(height: 14),
+                            FilledButton.icon(
+                              key: const ValueKey('flight-import-empty'),
+                              style: FilledButton.styleFrom(
+                                backgroundColor: Day.violet,
+                                foregroundColor: Colors.white,
+                              ),
+                              onPressed: () => _push(const FlightImportScreen()),
+                              icon: const Icon(Icons.download_rounded, size: 20),
+                              label: Text(tr('Import flights')),
+                            ),
+                          ],
+                        ],
                       ),
                     );
                   }
 
                   final items = _buildItems(context, provider, style);
+                  if (items.isEmpty) {
+                    return Center(
+                      child: Text(
+                        tr('No flights found'),
+                        style: const TextStyle(fontSize: 18, color: Colors.grey),
+                      ),
+                    );
+                  }
 
                   // 렌더링 후 스크롤 로직 트리거
                   if (widget.highlightLogId != null && !_hasScrolled) {
-                    WidgetsBinding.instance.addPostFrameCallback((_) {
-                      if (_targetKey.currentContext != null) {
-                        Scrollable.ensureVisible(
-                          _targetKey.currentContext!,
-                          duration: const Duration(milliseconds: 600),
-                          curve: Curves.easeInOut,
-                          alignment: 0.2,
-                        );
-                        _hasScrolled = true;
-                      }
-                    });
+                    _hasScrolled = true;
+                    WidgetsBinding.instance.addPostFrameCallback(
+                      (_) => _scrollToTarget(),
+                    );
                   }
 
                   return ListView.builder(
+                    controller: _scroll,
                     padding: const EdgeInsets.only(top: 4, bottom: 24),
                     itemCount: items.length,
                     itemBuilder: (context, index) {
@@ -222,6 +278,138 @@ class _FlightLogListScreenState extends State<FlightLogListScreen> {
         ),
       ),
     );
+  }
+
+  void _push(Widget screen) => Navigator.push(
+    context,
+    MaterialPageRoute<void>(builder: (_) => screen),
+  );
+
+  /// Search, and everything that works on the whole log.
+  Widget _tools(bool dark) {
+    final provider = context.watch<AirlineProvider>();
+    if (provider.isLoading || provider.allFlightLogs.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    final front = dark ? Colors.white : Day.text;
+    final soft = dark ? const Color(0xFFB4B8C4) : Day.muted;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 8, 6),
+      child: Row(
+        children: [
+          Expanded(
+            child: TextField(
+              key: const ValueKey('flight-search'),
+              controller: _search,
+              style: dayText(15, color: front),
+              textInputAction: TextInputAction.search,
+              onChanged: (v) => setState(() => _query = v.trim()),
+              decoration: InputDecoration(
+                isDense: true,
+                contentPadding: const EdgeInsets.symmetric(vertical: 10),
+                prefixIcon: Icon(Icons.search_rounded, size: 21, color: soft),
+                suffixIcon: _query.isEmpty
+                    ? null
+                    : IconButton(
+                        tooltip: tr('Clear'),
+                        icon: Icon(Icons.close_rounded, size: 20, color: soft),
+                        onPressed: () => setState(() {
+                          _search.clear();
+                          _query = '';
+                        }),
+                      ),
+                hintText: tr('City, airline, flight or year'),
+                hintMaxLines: 2,
+                hintStyle: dayText(14.5, color: soft),
+                filled: true,
+                fillColor: dark ? const Color(0xFF262932) : Colors.white,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  borderSide: BorderSide.none,
+                ),
+              ),
+            ),
+          ),
+          ListenableBuilder(
+            listenable: FlightExtras.instance,
+            builder: (context, _) => PopupMenuButton<String>(
+              key: const ValueKey('flight-more'),
+              tooltip: tr('More'),
+              icon: Icon(Icons.more_vert_rounded, color: front),
+              onSelected: _more,
+              itemBuilder: (_) => [
+                for (final (id, label, icon) in [
+                  ('import', 'Import flights', Icons.download_rounded),
+                  ('csv', 'Export all as CSV', Icons.table_rows_outlined),
+                  if (_ahead().isNotEmpty)
+                    (
+                      'calendar',
+                      'Add upcoming to calendar',
+                      Icons.event_available_rounded,
+                    ),
+                  ('board', 'Full-screen departures board', Icons.tv_rounded),
+                  (
+                    'unit',
+                    showMiles ? 'Show kilometres' : 'Show miles',
+                    Icons.straighten_rounded,
+                  ),
+                ])
+                  PopupMenuItem(
+                    key: ValueKey('flight-more-$id'),
+                    value: id,
+                    child: Row(
+                      children: [
+                        Icon(icon, size: 21, color: Day.violet),
+                        const SizedBox(width: 12),
+                        Flexible(child: Text(tr(label))),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Flights still to come that are not cancelled.
+  List<LoggedFlight> _ahead() => [
+    for (final f in splitFlights(
+      context.read<AirlineProvider>().allFlightLogs,
+      _airports,
+      DateTime.now(),
+    ).upcoming)
+      if (!f.log.isCanceled) f,
+  ];
+
+  Future<void> _more(String choice) async {
+    final extras = FlightExtras.instance;
+    await extras.load();
+    if (!mounted) return;
+    switch (choice) {
+      case 'import':
+        _push(const FlightImportScreen());
+      case 'board':
+        _push(const DepartureBoardScreen());
+      case 'unit':
+        await extras.setMiles(!showMiles);
+      case 'csv':
+        final logs = context.read<AirlineProvider>().allFlightLogs;
+        await shareBytes(
+          context,
+          'travelog_flights.csv',
+          utf8.encode('\uFEFF${csvOf(logs, extras.of)}'),
+          mimeType: 'text/csv',
+        );
+      case 'calendar':
+        await shareBytes(
+          context,
+          'travelog_flights.ics',
+          utf8.encode(icsOf(_ahead(), extras.of, now: DateTime.now())),
+          mimeType: 'text/calendar',
+        );
+    }
   }
 
   /// One of the four round buttons at the top right.
@@ -285,6 +473,13 @@ class _FlightLogListScreenState extends State<FlightLogListScreen> {
     }
     for (final log in allLogs) {
       if (!connectedIds.contains(log.id)) trips.add(([view(log)], const []));
+    }
+    if (_query.isNotEmpty) {
+      // A trip stays whole when one of its flights matches.
+      trips.removeWhere(
+        (t) => !t.$1.any((f) => matchesFlight(f.log, airports, _query)),
+      );
+      if (trips.isEmpty) return const [];
     }
     DateTime dateOf((List<FlightView>, List<ConnectionInfo>) trip) =>
         trip.$1.first.day ?? DateTime(0);
@@ -361,13 +556,24 @@ class _FlightLogListScreenState extends State<FlightLogListScreen> {
   void _openLog(BuildContext context, FlightLog log) => Navigator.push(
     context,
     MaterialPageRoute(
-      builder: (_) => AddFlightLogScreen(initialLog: log, isEditing: true),
+      builder: (_) => kFlightPlus
+          ? FlightDetailScreen(log: log)
+          : AddFlightLogScreen(initialLog: log, isEditing: true),
     ),
   );
 
   Future<void> _pickDesign(BuildContext context) async {
     final provider = context.read<AirlineProvider>();
-    final airports = _airports;
+    var airports = _airports;
+    if (airports.isEmpty) {
+      try {
+        final all = context.read<AirportProvider>().allAirports;
+        _airportSource = all;
+        _airports = airports = {for (final a in all) a.iataCode: a};
+      } on ProviderNotFoundException {
+        airports = const {};
+      }
+    }
     final logs = provider.allFlightLogs;
     // Previews use the user's newest flight that has a route.
     final sample = logs.firstWhere(
@@ -439,7 +645,7 @@ class _FlightLogListScreenState extends State<FlightLogListScreen> {
     final log = f.log;
     final details = [
       if (log.date != 'Unknown') log.date,
-      if (f.flightNo != '-') f.flightNo,
+      if (f.flightNo != '--') f.flightNo,
       if (log.airlineName != null) log.airlineName!,
     ];
     return Material(

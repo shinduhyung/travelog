@@ -445,6 +445,13 @@ class _CombinedRankingCardState extends State<_CombinedRankingCard> {
     _prepareList();
   }
 
+  @override
+  void didUpdateWidget(_CombinedRankingCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // 방문을 바꾸면 방문 도시 목록도 다시 만든다
+    if (_displaySegment == 1) _prepareList();
+  }
+
   void _prepareList() {
     List<City> listToRank;
     if (_displaySegment == 0) {
@@ -509,6 +516,7 @@ class _CombinedRankingCardState extends State<_CombinedRankingCard> {
                     ),
                     child: DropdownButtonHideUnderline(
                       child: DropdownButton<String>(
+                        borderRadius: BorderRadius.circular(16),
                         value: _selectedContinent,
                         icon: const Icon(Icons.keyboard_arrow_down_rounded, size: 16, color: Color(0xFF5C5C5C)),
                         style: const TextStyle(fontSize: 12, color: Color(0xFF141414), fontWeight: FontWeight.w600),

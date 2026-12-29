@@ -2,6 +2,7 @@
 
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart' show DateUtils;
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:jidoapp/models/airport_model.dart';
@@ -9,14 +10,14 @@ import 'package:jidoapp/models/airport_visit_entry.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 // Firebase Imports
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:jidoapp/services/user_doc_loader.dart';
+import 'package:jidoapp/services/user_records.dart';
+import 'package:jidoapp/utils/record_loading.dart';
 
 const int _notProvided = -9999;
 
-class AirportProvider with ChangeNotifier {
-  final FirebaseFirestore _firestore = FirebaseFirestore.instance;
+class AirportProvider with ChangeNotifier, RecordLoading {
   final FirebaseAuth _auth = FirebaseAuth.instance;
 
   bool _isLoading = true;
@@ -66,18 +67,21 @@ class AirportProvider with ChangeNotifier {
     return sum / ratedVisits.length;
   }
 
+  late final Future<void> _firstLoad;
+
   AirportProvider() {
-    _initializeData();
+    _firstLoad = _initializeData();
   }
 
   Future<void> _initializeData() async {
+    beginLoading();
     try {
       final String jsonStr = await rootBundle.loadString('assets/airports.json');
       final Map<String, dynamic> jsonMap = json.decode(jsonStr);
 
       _allAirports = jsonMap.values
           .map((json) => Airport.fromJson(json))
-          .where((airport) => airport.iataCode.isNotEmpty)
+          .where((airport) => airport.iataCode.length == 3 && airport.iataCode != 'N/A')
           .toList();
 
       await _loadAirportData();
@@ -95,74 +99,86 @@ class AirportProvider with ChangeNotifier {
 
   // --- Synchronization Logic (Local + Firestore) ---
 
+  // 기기 기록을 먼저 읽고, 서버를 읽는 데 성공하면 서버 값으로 바꾼다. 그동안 바꾼 것은
+  // applyLoaded가 읽은 기록 위에 얹는다.
   Future<void> _loadAirportData() async {
     final prefs = await SharedPreferences.getInstance();
     final user = _auth.currentUser;
-
-    // Load from Server (로컬은 Firestore 이후에만 읽음)
+    applyLoaded(prefs, () => _readRecords(prefs, null), done: user == null);
     if (user != null) {
+      notifyListeners();
+      Map<String, dynamic>? server;
       try {
-        final doc = await UserDocLoader.instance.load(user.uid);
-        if (doc.exists) {
-          final data = doc.data();
-          if (data != null) {
-            bool serverHasData = false;
-
-            if (data.containsKey('airport_visit_history')) {
-              final String historyJson = data['airport_visit_history'];
-              await prefs.setString('airport_visit_history', historyJson);
-              _parseHistory(historyJson);
-              serverHasData = true;
-            }
-
-            if (data.containsKey('airport_ratings')) {
-              final String ratingsJson = data['airport_ratings'];
-              await prefs.setString('airport_ratings', ratingsJson);
-              _parseRatings(ratingsJson);
-              serverHasData = true;
-            }
-
-            if (data.containsKey('airport_hubs')) {
-              final String hubsJson = data['airport_hubs'];
-              await prefs.setString('airport_hubs', hubsJson);
-              _parseHubs(hubsJson);
-              serverHasData = true;
-            }
-
-            if (data.containsKey('airport_favorites')) {
-              final String favoritesJson = data['airport_favorites'];
-              await prefs.setString('airport_favorites', favoritesJson);
-              _parseFavorites(favoritesJson);
-              serverHasData = true;
-            }
-
-            if (data.containsKey('airport_memos')) {
-              final String memosJson = data['airport_memos'];
-              await prefs.setString('airport_memos', memosJson);
-              _airportMemos = Map<String, String>.from(json.decode(memosJson));
-              serverHasData = true;
-            }
-
-            if (data.containsKey('airport_photos')) {
-              final String photosJson = data['airport_photos'];
-              await prefs.setString('airport_photos', photosJson);
-              _parsePhotos(photosJson);
-              serverHasData = true;
-            }
-
-
-          }
-        } else {
-          await _saveAirportData();
-        }
+        server = (await UserDocLoader.instance.load(user.uid)).data();
       } catch (e) {
         if (kDebugMode) print("Failed to load airport data from server: $e");
       }
+      applyLoaded(prefs, () => _readRecords(prefs, server));
     }
-
     // ⭐️ 마이그레이션: 과거에 여러 개 등록된 Hub를 1개로 정리
     _migrateToSingleHub();
   }
+
+  /// await 없이 한 번에 끝나야 한다 (RecordLoading.applyLoaded).
+  void _readRecords(SharedPreferences prefs, Map<String, dynamic>? server) {
+    final fields = encodeRecords().keys.toList();
+    _readFields({for (final field in fields) field: prefs.getString(field)});
+    if (server != null) {
+      for (final field in fields) {
+        if (server[field] case final String text) prefs.setString(field, text);
+      }
+      _readFields(server);
+    }
+  }
+
+  /// 값이 있는 필드만 메모리에 옮긴다. 하나가 깨져도 나머지는 읽는다.
+  void _readFields(Map<String, Object?> values) {
+    void read(String field, void Function(String) parse) {
+      final text = values[field];
+      if (text is! String) return;
+      try {
+        parse(text);
+      } catch (e) {
+        if (kDebugMode) print("Failed to read $field: $e");
+      }
+    }
+
+    read('airport_visit_history', _parseHistory);
+    read('airport_ratings', _parseRatings);
+    read('airport_hubs', _parseHubs);
+    read('airport_favorites', _parseFavorites);
+    read('airport_memos',
+        (text) => _airportMemos = Map<String, String>.from(json.decode(text)));
+    read('airport_photos', _parsePhotos);
+  }
+
+  @override
+  String get recordsName => 'airport';
+
+  @override
+  Map<String, Object?> encodeRecords() => {
+        'airport_visit_history': json.encode(_airportVisitHistory.map(
+            (iata, visits) => MapEntry(iata, visits.map((v) => v.toJson()).toList()))),
+        'airport_ratings': json.encode(_airportRatings),
+        'airport_hubs': json.encode(_airportHubs),
+        'airport_favorites': json.encode(_airportFavorites),
+        'airport_memos': json.encode(_airportMemos),
+        'airport_photos': json.encode(_airportPhotos),
+      };
+
+  @override
+  void decodeRecords(Map<String, Object?> values) {
+    _airportVisitHistory = {};
+    _airportRatings = {};
+    _airportHubs = {};
+    _airportFavorites = {};
+    _airportMemos = {};
+    _airportPhotos = {};
+    _readFields(values);
+  }
+
+  @override
+  void saveRecords(Set<String> changed) => _saveAirportData();
 
   // ─── Hub는 1개만 유지되도록 정리 (기존 다중 Hub 유저 대응) ──────────────
   // 방문 횟수가 많은 공항을 남기고, 동점이면 IATA 코드 알파벳순으로 결정 (항상 같은 결과 보장)
@@ -181,28 +197,6 @@ class AirportProvider with ChangeNotifier {
         print("Migrated multiple hubs down to single hub: $keepIata");
       }
     }
-  }
-
-  void _loadFromLocal(SharedPreferences prefs) {
-    final savedHistoryJson = prefs.getString('airport_visit_history');
-    if (savedHistoryJson != null) _parseHistory(savedHistoryJson);
-
-    final savedRatingsJson = prefs.getString('airport_ratings');
-    if (savedRatingsJson != null) _parseRatings(savedRatingsJson);
-
-    final savedHubsJson = prefs.getString('airport_hubs');
-    if (savedHubsJson != null) _parseHubs(savedHubsJson);
-
-    final savedFavoritesJson = prefs.getString('airport_favorites');
-    if (savedFavoritesJson != null) _parseFavorites(savedFavoritesJson);
-
-    final savedMemosJson = prefs.getString('airport_memos');
-    if (savedMemosJson != null) {
-      _airportMemos = Map<String, String>.from(json.decode(savedMemosJson));
-    }
-
-    final savedPhotosJson = prefs.getString('airport_photos');
-    if (savedPhotosJson != null) _parsePhotos(savedPhotosJson);
   }
 
   void _parseHistory(String jsonStr) {
@@ -239,58 +233,30 @@ class AirportProvider with ChangeNotifier {
   }
 
   Future<void> _saveAirportData() async {
+    if (holdSave()) return;
     final prefs = await SharedPreferences.getInstance();
-
-    final historyJson = json.encode(_airportVisitHistory.map((iata, visits) {
-      return MapEntry(iata, visits.map((v) => v.toJson()).toList());
-    }));
-    await prefs.setString('airport_visit_history', historyJson);
-
-    final ratingsJson = json.encode(_airportRatings);
-    await prefs.setString('airport_ratings', ratingsJson);
-
-    final hubsJson = json.encode(_airportHubs);
-    await prefs.setString('airport_hubs', hubsJson);
-
-    final favoritesJson = json.encode(_airportFavorites);
-    await prefs.setString('airport_favorites', favoritesJson);
-
-    final memosJson = json.encode(_airportMemos);
-    await prefs.setString('airport_memos', memosJson);
-
-    final photosJson = json.encode(_airportPhotos);
-    await prefs.setString('airport_photos', photosJson);
+    final values = encodeRecords();
+    for (final entry in values.entries) {
+      await prefs.setString(entry.key, entry.value as String);
+    }
 
     final user = _auth.currentUser;
-    if (user != null) {
-      try {
-        await _firestore.collection('users').doc(user.uid).set({
-          'airport_visit_history': historyJson,
-          'airport_ratings': ratingsJson,
-          'airport_hubs': hubsJson,
-          'airport_favorites': favoritesJson,
-          'airport_memos': memosJson,
-          'airport_photos': photosJson,
-          'lastUpdated': FieldValue.serverTimestamp(),
-        }, SetOptions(merge: true));
-      } catch (e) {
-        if (kDebugMode) print("Failed to save airport data to server: $e");
-      }
-    }
+    if (user != null) UserRecords.instance.write(user.uid, values);
   }
 
   // --- Public Methods ---
 
-  void addVisitEntry(String iataCode, {int? year, int? month, int? day, bool isTransfer = false, bool isLayover = false, bool isStopover = false}) {
+  /// [undated]면 날짜 없는 방문으로 남긴다. 아니면 빈 날짜는 오늘로 채운다.
+  void addVisitEntry(String iataCode, {bool undated = false, int? year, int? month, int? day, bool isTransfer = false, bool isLayover = false, bool isStopover = false}) {
     final now = DateTime.now();
     if (!_airportVisitHistory.containsKey(iataCode)) {
       _airportVisitHistory[iataCode] = [];
     }
     _airportVisitHistory[iataCode]!.add(
       AirportVisitEntry(
-          year: year ?? now.year,
-          month: month ?? now.month,
-          day: day ?? now.day,
+          year: undated ? null : year ?? now.year,
+          month: undated ? null : month ?? now.month,
+          day: undated ? null : day ?? now.day,
           isTransfer: isTransfer,
           isLayover: isLayover,
           isStopover: isStopover
@@ -304,7 +270,7 @@ class AirportProvider with ChangeNotifier {
     int? year = _notProvided, int? month = _notProvided, int? day = _notProvided,
     bool? isTransfer, bool? isLayover, bool? isStopover,
     bool? isLoungeUsed, double? loungeRating,
-    String? loungeMemo, List<String>? loungePhotos, int? loungeDurationInMinutes
+    String? loungeMemo, List<String>? loungePhotos, int? loungeDurationInMinutes = _notProvided
   }) {
     final entries = _airportVisitHistory[iataCode];
     if (entries != null && index >= 0 && index < entries.length) {
@@ -313,6 +279,13 @@ class AirportProvider with ChangeNotifier {
       if (year != _notProvided) entry.year = year;
       if (month != _notProvided) entry.month = month;
       if (day != _notProvided) entry.day = day;
+      if (entry.day != null && entry.month != null) {
+        final maxDay = DateUtils.getDaysInMonth(
+          entry.year ?? 2024,
+          entry.month!.clamp(1, 12),
+        );
+        if (entry.day! > maxDay) entry.day = maxDay;
+      }
 
       if (isTransfer != null) entry.isTransfer = isTransfer;
       if (isLayover != null) entry.isLayover = isLayover;
@@ -351,10 +324,6 @@ class AirportProvider with ChangeNotifier {
       entries.removeAt(index);
       if (entries.isEmpty) {
         _airportVisitHistory.remove(iataCode);
-        _airportHubs.remove(iataCode);
-        _airportFavorites.remove(iataCode);
-        _airportMemos.remove(iataCode);
-        _airportPhotos.remove(iataCode);
       }
       _saveAirportData();
       notifyListeners();
@@ -413,11 +382,13 @@ class AirportProvider with ChangeNotifier {
     final Map<String, int> periodCounts = {};
     final format = DateFormat(pattern);
 
+    final now = DateTime.now();
+    final endOfToday = DateTime(now.year, now.month, now.day, 23, 59, 59);
     final allEntries = _airportVisitHistory.values.expand((entries) => entries);
 
     for (var entry in allEntries) {
       final date = entry.date;
-      if (date != null) {
+      if (date != null && !date.isAfter(endOfToday)) {
         String period = format.format(date);
         periodCounts[period] = (periodCounts[period] ?? 0) + 1;
       }
@@ -450,73 +421,10 @@ class AirportProvider with ChangeNotifier {
   // ─── 케이스 2: Firestore 데이터로 로컬 덮어씌우기 ──────────────────────
   // 로컬 데이터를 먼저 완전히 비운 후 Firestore에서 새로 로드
   Future<void> reloadFromServer() async {
-    final prefs = await SharedPreferences.getInstance();
-
-    // 1. 메모리 초기화
-    _airportVisitHistory = {};
-    _airportRatings = {};
-    _airportHubs = {};
-    _airportFavorites = {};
-    _airportMemos = {};
-    _airportPhotos = {};
-
-    // 2. 로컬(prefs) 관련 키 초기화
-    await prefs.remove('airport_visit_history');
-    await prefs.remove('airport_ratings');
-    await prefs.remove('airport_hubs');
-    await prefs.remove('airport_favorites');
-    await prefs.remove('airport_memos');
-    await prefs.remove('airport_photos');
-
-    // 3. Firestore에서 새로 로드
-    final user = _auth.currentUser;
-    if (user != null) {
-      try {
-        final doc = await UserDocLoader.instance.load(user.uid);
-        if (doc.exists && doc.data() != null) {
-          final data = doc.data()!;
-          if (data.containsKey('airport_visit_history')) {
-            final String historyJson = data['airport_visit_history'];
-            await prefs.setString('airport_visit_history', historyJson);
-            _parseHistory(historyJson);
-          }
-          if (data.containsKey('airport_ratings')) {
-            final String ratingsJson = data['airport_ratings'];
-            await prefs.setString('airport_ratings', ratingsJson);
-            _parseRatings(ratingsJson);
-          }
-          if (data.containsKey('airport_hubs')) {
-            final String hubsJson = data['airport_hubs'];
-            await prefs.setString('airport_hubs', hubsJson);
-            _parseHubs(hubsJson);
-          }
-          if (data.containsKey('airport_favorites')) {
-            final String favoritesJson = data['airport_favorites'];
-            await prefs.setString('airport_favorites', favoritesJson);
-            _parseFavorites(favoritesJson);
-          }
-          if (data.containsKey('airport_memos')) {
-            final String memosJson = data['airport_memos'];
-            await prefs.setString('airport_memos', memosJson);
-            _airportMemos = Map<String, String>.from(json.decode(memosJson));
-          }
-          if (data.containsKey('airport_photos')) {
-            final String photosJson = data['airport_photos'];
-            await prefs.setString('airport_photos', photosJson);
-            _parsePhotos(photosJson);
-          }
-        }
-      } catch (e) {
-        if (kDebugMode) print("Failed to reload airport data from server: $e");
-      }
-    }
-    _migrateToSingleHub();
+    await restartLoading(_firstLoad);
+    await _loadAirportData();
     notifyListeners();
   }
 
-  // ─── 케이스 1: 로컬 데이터를 Firestore로 업로드 ─────────────────────────
-  Future<void> uploadLocalToFirestore() async {
-    await _saveAirportData();
-  }
 
 }

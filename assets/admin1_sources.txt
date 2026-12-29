@@ -17,3 +17,53 @@ https://pacificdata.org/data/dataset/2011_niu_phc_admin_boundaries
 https://creativecommons.org/licenses/by/4.0/
 
 Changes: schema normalized to this app; Natural Earth boundaries simplified with mapshaper (8% keep-shapes, precision 0.0001), except the original 30 countries which are preserved. Supplementary data uses geoBoundaries simplified geometry. Duplicate codes for new countries have distinct storage keys. Whole-area outlines are explicitly marked and are not counted as subdivisions. This combined file is a collection of datasets; underlying country datasets retain their respective licenses.
+
+First-level boundaries of the 14 StateDex countries (replaced December 2026):
+Common Operational Datasets - Administrative Boundaries (COD-AB), OCHA and partners, via the Humanitarian Data Exchange, CC BY-IGO: Argentina (Instituto Geografico Nacional, UNHCR), Austria (Federal Office of Metrology and Surveying), Brazil (IBGE), China, India (Survey of India), Japan, Malaysia (UNHCR), South Korea (gisdeveloper.co.kr).
+https://data.humdata.org/
+https://creativecommons.org/licenses/by/3.0/igo/
+Via geoBoundaries: Australia (Australian Bureau of Statistics, CC BY 4.0), Canada (Statistics Canada, Open Government Licence - Canada 2.0), Germany (Federal Agency for Cartography and Geodesy, Data licence Germany - Attribution 2.0), Mexico (INEGI, CC BY 3.0 IGO), Switzerland (Federal Office of Topography swisstopo), United States (United States Census Bureau, public domain). The line between Ladakh and Jammu and Kashmir also comes from geoBoundaries (IND ADM1).
+Changes: simplified with mapshaper, small islands removed, names and codes kept from the previous file.
+
+First-level boundaries replaced for the StateDex artwork countries (December 2026):
+Common Operational Datasets via the Humanitarian Data Exchange: Madagascar (BNGRC), Norway (Norwegian Mapping Authority), Vietnam (Vietnam Department of Surveying, Mapping and Geographic Information) and Philippines (NAMRIA, PSA), CC BY-IGO.
+OpenStreetMap contributors (ODbL 1.0): Indonesia, Iceland. OpenStreetMap, Wambacher, via geoBoundaries (ODbL 1.0): Morocco, Cambodia, Laos, Tunisia, Taiwan.
+Via geoBoundaries: Nepal (Survey Department of Nepal, CC BY 3.0 IGO).
+Spain, United Kingdom, Ireland, Hungary, Sri Lanka, Italy, New Zealand and Denmark: Natural Earth units merged into the current first-level regions.
+The adapted OpenStreetMap country datasets remain available under ODbL 1.0; filter properties.iso_a2 = ID, IS, MA, KH, LA, TN or TW to extract them.
+
+Remaining redrawn countries (tool/statedex/new_regions_v3.py), via geoBoundaries, the Humanitarian Data Exchange or OpenStreetMap; simplified and, where needed, merged:
+Kenya: RCMRD GeoPortal, Africa GeoPortal, Public Domain.
+Democratic Republic of the Congo, Yemen: OpenStreetMap, Wambacher, Open Data Commons Open Database License 1.0.
+Ghana: HDX COD-AB (OCHA), Creative Commons Attribution for Intergovernmental Organisations (CC BY-IGO).
+Ivory Coast: Comité National de Télédétection et d'Information Géographique (CNTIG), Creative Commons Attribution for Intergovernmental Organisations (CC BY-IGO).
+Kazakhstan, Algeria, Ethiopia, Iraq, Montenegro, Panama, North Korea, East Timor, Turkmenistan, Equatorial Guinea, Kosovo, Azerbaijan, Slovenia, Bosnia and Herzegovina, Trinidad and Tobago: OpenStreetMap contributors, Open Data Commons Open Database License 1.0 (ODbL).
+Angola: WFP CO, Creative Commons Attribution for Intergovernmental Organisations (CC BY-IGO).
+Central African Republic: ICASEES, Creative Commons Attribution for Intergovernmental Organisations (CC BY-IGO).
+Mali: Mali Institut Géographique  (IGM), Creative Commons Attribution for Intergovernmental Organisations (CC BY-IGO).
+Chad: UNHCR Operational Data Portal, Creative Commons Attribution 4.0 International (CC BY 4.0).
+Lebanon: geoBoundaries, Wikimedia Commons, Public Domain.
+Burundi: Bureau de Centralisation de Géomatique (BCG), Creative Commons Attribution for Intergovernmental Organisations (CC BY-IGO).
+Republic of the Congo: GAUL revised by WFP; WFP CO (OPERATIONAL), Creative Commons Attribution for Intergovernmental Organisations (CC BY-IGO).
+Mauritania: OCHA (FISS), Creative Commons Attribution for Intergovernmental Organisations (CC BY-IGO).
+Gaza Strip: Open Data Watch, Creative Commons Attribution 4.0 (CC BY 4.0).
+Sudan: Information Management Working Group (IMWG), OCHA ROSEA, Creative Commons Attribution 3.0 Intergovernmental Organisations (CC BY 3.0 IGO).
+Bangladesh: geoBoundaries, Wikimedia Commons, CC0 1.0 Universal (CC0 1.0) Public Domain Dedication.
+United Republic of Tanzania: Tanzania National Bureau of Statistics / UN OCHA ROSA, Creative Commons Attribution for Intergovernmental Organisations (CC BY-IGO).
+Papua New Guinea: Papua New Guinea National Statistics Office, OCHA ROAP, Creative Commons Attribution 3.0 Intergovernmental Organisations (CC BY 3.0 IGO).
+Myanmar: Myanmar Information Management Unit (MIMU), Creative Commons Attribution for Intergovernmental Organisations (CC BY-IGO).
+Namibia: NSA, Creative Commons Attribution for Intergovernmental Organisations (CC BY-IGO).
+Qatar: geoBoundaries, Qatar Open Data Portal, Creative Commons Attribution 4.0 International (CC BY 4.0).
+Kyrgyzstan: Ministry of Emergency Situations of the Kyrgyz Republic, Creative Commons Attribution for Intergovernmental Organisations (CC BY-IGO).
+Sierra Leone: OCHA (SSL) revised by WFP, Creative Commons Attribution for Intergovernmental Organisations (CC BY-IGO).
+Botswana: UNFPA, Creative Commons Attribution for Intergovernmental Organisations (CC BY-IGO).
+Libya: UNITAR-UNOSAT, Libyan Bureau of Statistics, WFP, and Global Logistics Cluster, International Organisation for Migration (IOM), Creative Commons Attribution for Intergovernmental Organisations (CC BY-IGO).
+The Bahamas: Haiti GeoPortal, Creative Commons Attribution 4.0 International (CC BY 4.0).
+Guinea: World Food Programme, Creative Commons Attribution for Intergovernmental Organisations (CC BY-IGO).
+Latvia: Valsts zemes dienests, Creative Commons Attribution 4.0 International (CC BY 4.0).
+Moldova: UNHCR, OCHA FISS, Creative Commons Attribution 3.0 Intergovernmental Organisations (CC BY 3.0 IGO).
+United Arab Emirates, Burkina Faso, Bhutan, Cuba, Dominican Republic, France, North Macedonia, Malawi, Mozambique, Pakistan, Russia, Syria, Tajikistan, Uganda, Uzbekistan, Venezuela: Natural Earth units, merged or renamed.
+The adapted OpenStreetMap country datasets remain available under ODbL 1.0; filter properties.iso_a2 to extract them.
+
+Boundary restoration patches (December 2026, tool/statedex/restore_boundaries.py):
+Omitted inhabited islands, coastal peninsulas, river bends, and microstate enclave holes restored from the corresponding country datasets above (HDX COD-AB, geoBoundaries, Natural Earth 10m) and OpenStreetMap contributors (ODbL 1.0, tool/statedex/osm_supplements.geojson). Adapted OpenStreetMap geometries remain available under ODbL 1.0.

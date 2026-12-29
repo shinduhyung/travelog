@@ -2,7 +2,7 @@
 
 import 'package:flutter/material.dart';
 import 'package:jidoapp/l10n/app_localizations.dart';
-import 'package:flutter/services.dart';
+import 'package:jidoapp/widgets/airport_visit_parts.dart';
 import 'package:jidoapp/models/airport_visit_entry.dart';
 import 'package:jidoapp/providers/country_provider.dart';
 import 'package:provider/provider.dart';
@@ -17,7 +17,7 @@ import 'package:jidoapp/models/airport_model.dart';
 import 'package:jidoapp/widgets/flight_design/stats_kit.dart';
 import 'package:flutter_rating_bar/flutter_rating_bar.dart';
 import 'package:image_picker/image_picker.dart';
-import 'dart:io';
+import 'package:jidoapp/utils/visit_photos.dart';
 
 enum StatSource { flights, airports }
 
@@ -67,14 +67,21 @@ class _FlightFrequencyStatsScreenState
   late Map<String, Future<Map<String, dynamic>>> _streakDetailFutures;
 
   @override
-  void initState() {
-    super.initState();
-    _loadData();
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Flights and airport uses also change on the screens opened from here.
+    Provider.of<AirlineProvider>(context);
+    Provider.of<AirportProvider>(context);
+    _loadData(quiet: _loaded);
   }
 
-  Future<void> _loadData() async {
+  bool _loaded = false;
+
+  /// Quiet keeps showing the old numbers until the new ones are ready.
+  Future<void> _loadData({bool quiet = false}) async {
     if (!mounted) return;
-    setState(() => _isLoading = true);
+    if (!quiet) setState(() => _isLoading = true);
+    _loaded = true;
 
     final airlineProvider = Provider.of<AirlineProvider>(
       context,
@@ -529,9 +536,12 @@ class _FlightFrequencyStatsScreenState
                       sideTitles: SideTitles(
                         showTitles: true,
                         reservedSize: 40,
+                        // Whole thousands, about four labels.
+                        interval:
+                            ((maxYValue ?? 10000) / 4000).ceilToDouble().clamp(1, 100) *
+                            1000,
                         getTitlesWidget: (value, meta) {
-                          if (value.toInt() % (meta.max ~/ 4) != 0 ||
-                              value == meta.max ||
+                          if (value == meta.max ||
                               value == meta.min)
                             return const SizedBox();
                           return Text(
@@ -884,10 +894,8 @@ class _MostFrequentRoutesCardState extends State<_MostFrequentRoutesCard> {
   @override
   void didUpdateWidget(covariant _MostFrequentRoutesCard oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.airlineProvider != oldWidget.airlineProvider ||
-        widget.airportProvider != oldWidget.airportProvider) {
-      _prepareRouteRankings();
-    }
+    // The providers are the same objects after an edit, so always recount.
+    _prepareRouteRankings();
   }
 
   void _prepareRouteRankings() {
@@ -909,6 +917,8 @@ class _MostFrequentRoutesCardState extends State<_MostFrequentRoutesCard> {
         if (c.continent != null) c.name: c.continent!,
     };
 
+    final now = DateTime.now();
+    final endOfToday = DateTime(now.year, now.month, now.day, 23, 59, 59);
     final Map<String, int> airportRouteCounts = {};
     final Map<String, int> countryRouteCounts = {};
 
@@ -917,6 +927,8 @@ class _MostFrequentRoutesCardState extends State<_MostFrequentRoutesCard> {
           log.arrivalIata == null ||
           log.isCanceled)
         continue;
+      final logDate = DateTime.tryParse(log.date);
+      if (logDate != null && logDate.isAfter(endOfToday)) continue;
 
       final depIata = log.departureIata!;
       final arrIata = log.arrivalIata!;
@@ -932,9 +944,9 @@ class _MostFrequentRoutesCardState extends State<_MostFrequentRoutesCard> {
           depAirport != null &&
           arrAirport != null) {
         final airportPair = [depIata, arrIata]..sort();
-        final airportRouteKey = airportPair.join('-');
+        final airportRouteKey = airportPair.join('|');
         airportRouteCounts[airportRouteKey] =
-            (airportRouteCounts[airportRouteKey] ?? 0) + 1;
+            (airportRouteCounts[airportRouteKey] ?? 0) + log.times;
       }
 
       if (depAirport != null && arrAirport != null) {
@@ -949,9 +961,9 @@ class _MostFrequentRoutesCardState extends State<_MostFrequentRoutesCard> {
         if (depCountry == arrCountry) continue; // 국내선 제외
 
         final countryPair = [depCountry, arrCountry]..sort();
-        final countryRouteKey = countryPair.join('-');
+        final countryRouteKey = countryPair.join('|');
         countryRouteCounts[countryRouteKey] =
-            (countryRouteCounts[countryRouteKey] ?? 0) + 1;
+            (countryRouteCounts[countryRouteKey] ?? 0) + log.times;
       }
     }
 
@@ -1017,7 +1029,7 @@ class _MostFrequentRoutesCardState extends State<_MostFrequentRoutesCard> {
     int top,
     Map<String, Airport> iataToAirportMap,
   ) {
-    final codes = entry.key.split('-');
+    final codes = entry.key.split('|');
     const swapIcon = Padding(
       padding: EdgeInsets.symmetric(horizontal: 4.0),
       child: Icon(Icons.swap_horiz, color: StatsColors.grey, size: 18),
@@ -1174,18 +1186,8 @@ class _MostFrequentRoutesCardState extends State<_MostFrequentRoutesCard> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          mainAxisAlignment: MainAxisAlignment.end,
                           children: [
-                            TextButton(
-                              onPressed: () => Navigator.pop(sheetContext),
-                              child: Text(
-                                tr('Cancel'),
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                            ),
                             ElevatedButton(
                               onPressed: () => Navigator.pop(sheetContext),
                               child: Text(
@@ -1262,12 +1264,12 @@ class _MostFrequentRoutesCardState extends State<_MostFrequentRoutesCard> {
                   Text(tr('My Hub')),
                   Checkbox(
                     value: isHub,
-                    onChanged: (bool? value) {
-                      provider.updateHubStatus(
-                        airport.iataCode,
-                        value ?? false,
-                      );
-                    },
+                    onChanged: (bool? value) => changeAirportHub(
+                      context,
+                      provider,
+                      airport,
+                      value ?? false,
+                    ),
                   ),
                 ],
               ),
@@ -1297,7 +1299,7 @@ class _MostFrequentRoutesCardState extends State<_MostFrequentRoutesCard> {
                     children: [
                       Flexible(
                         child: Text(
-                          tr('Average Rating: '),
+                          '${tr('Average Rating')}: ',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: Theme.of(context).textTheme.bodySmall,
@@ -1385,7 +1387,7 @@ class _MostFrequentRoutesCardState extends State<_MostFrequentRoutesCard> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      _buildDateSection(context, use, index, provider),
+                      _buildDateSection(context, use, index, provider, airport.iataCode),
                       const SizedBox(height: 8),
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -1636,125 +1638,15 @@ class _MostFrequentRoutesCardState extends State<_MostFrequentRoutesCard> {
                                           ],
                                         ),
                                         const SizedBox(height: 8),
-                                        Builder(
-                                          builder: (context) {
-                                            final totalMinutes =
-                                                use.loungeDurationInMinutes ??
-                                                0;
-                                            final hours = totalMinutes ~/ 60;
-                                            final minutes = totalMinutes % 60;
-                                            final hourController =
-                                                TextEditingController(
-                                                  text: hours == 0
-                                                      ? ''
-                                                      : hours.toString(),
-                                                );
-                                            final minuteController =
-                                                TextEditingController(
-                                                  text: minutes == 0
-                                                      ? ''
-                                                      : minutes.toString(),
-                                                );
-                                            hourController.selection =
-                                                TextSelection.fromPosition(
-                                                  TextPosition(
-                                                    offset: hourController
-                                                        .text
-                                                        .length,
-                                                  ),
-                                                );
-                                            minuteController.selection =
-                                                TextSelection.fromPosition(
-                                                  TextPosition(
-                                                    offset: minuteController
-                                                        .text
-                                                        .length,
-                                                  ),
-                                                );
-                                            void updateDuration() {
-                                              final h =
-                                                  int.tryParse(
-                                                    hourController.text,
-                                                  ) ??
-                                                  0;
-                                              final m =
-                                                  int.tryParse(
-                                                    minuteController.text,
-                                                  ) ??
-                                                  0;
-                                              final newTotalMinutes =
-                                                  (h * 60) + m;
-                                              if (use.loungeDurationInMinutes !=
-                                                  newTotalMinutes) {
-                                                provider.updateVisitEntry(
-                                                  airport.iataCode,
-                                                  index,
-                                                  loungeDurationInMinutes:
-                                                      newTotalMinutes > 0
-                                                      ? newTotalMinutes
-                                                      : null,
-                                                );
-                                              }
-                                            }
-
-                                            return Row(
-                                              children: [
-                                                Expanded(
-                                                  child: TextFormField(
-                                                    controller: hourController,
-                                                    textAlign: TextAlign.center,
-                                                    keyboardType:
-                                                        TextInputType.number,
-                                                    inputFormatters: [
-                                                      FilteringTextInputFormatter
-                                                          .digitsOnly,
-                                                    ],
-                                                    decoration: InputDecoration(
-                                                      labelText: tr('H'),
-                                                      isDense: true,
-                                                      border:
-                                                          OutlineInputBorder(),
-                                                    ),
-                                                    onChanged: (_) =>
-                                                        updateDuration(),
-                                                  ),
-                                                ),
-                                                Padding(
-                                                  padding: EdgeInsets.symmetric(
-                                                    horizontal: 4.0,
-                                                  ),
-                                                  child: Text(
-                                                    tr(':'),
-                                                    style: TextStyle(
-                                                      fontWeight:
-                                                          FontWeight.bold,
-                                                    ),
-                                                  ),
-                                                ),
-                                                Expanded(
-                                                  child: TextFormField(
-                                                    controller:
-                                                        minuteController,
-                                                    textAlign: TextAlign.center,
-                                                    keyboardType:
-                                                        TextInputType.number,
-                                                    inputFormatters: [
-                                                      FilteringTextInputFormatter
-                                                          .digitsOnly,
-                                                    ],
-                                                    decoration: InputDecoration(
-                                                      labelText: tr('M'),
-                                                      isDense: true,
-                                                      border:
-                                                          OutlineInputBorder(),
-                                                    ),
-                                                    onChanged: (_) =>
-                                                        updateDuration(),
-                                                  ),
-                                                ),
-                                              ],
-                                            );
-                                          },
+                                        LoungeDurationFields(
+                                          key: ObjectKey(use),
+                                          minutes: use.loungeDurationInMinutes,
+                                          onChanged: (minutes) =>
+                                              provider.updateVisitEntry(
+                                                airport.iataCode,
+                                                index,
+                                                loungeDurationInMinutes: minutes,
+                                              ),
                                         ),
                                       ],
                                     ),
@@ -1798,8 +1690,9 @@ class _MostFrequentRoutesCardState extends State<_MostFrequentRoutesCard> {
       initialMemo = visitEntry.loungeMemo ?? '';
       initialPhotos = visitEntry.loungePhotos;
     } else if (isPerUseMemo) {
-      initialMemo = 'Memo for use #$useIndex (Placeholder)';
-      initialPhotos = [];
+      final visit = provider.getVisitEntries(iataCode)[useIndex - 1];
+      initialMemo = visit.memo ?? '';
+      initialPhotos = visit.photos;
     } else {
       initialMemo = provider.getMemo(iataCode);
       initialPhotos = provider.getPhotos(iataCode);
@@ -1816,7 +1709,8 @@ class _MostFrequentRoutesCardState extends State<_MostFrequentRoutesCard> {
           builder: (context, setStateDialog) {
             void _pickImage(ImageSource source) async {
               final picker = ImagePicker();
-              final pickedFile = await picker.pickImage(source: source);
+              final pickedFile = await keepPhoto(await picker.pickImage(source: source));
+              if (!dialogContext.mounted) return;
               if (pickedFile != null) {
                 setStateDialog(() {
                   currentPhotos.add(pickedFile.path);
@@ -1962,13 +1856,16 @@ class _MostFrequentRoutesCardState extends State<_MostFrequentRoutesCard> {
                         ),
                       );
                     } else if (isPerUseMemo) {
+                      saveAirportVisitMemo(
+                        provider,
+                        iataCode,
+                        useIndex - 1,
+                        memoController.text,
+                        currentPhotos,
+                      );
                       ScaffoldMessenger.of(dialogContext).showSnackBar(
                         SnackBar(
-                          content: Text(
-                            tr(
-                              'Memo and photos for use saved (Model update required).',
-                            ),
-                          ),
+                          content: Text(tr('Memo and photos saved.')),
                         ),
                       );
                     } else {
@@ -1997,7 +1894,7 @@ class _MostFrequentRoutesCardState extends State<_MostFrequentRoutesCard> {
     int index,
     Function(int) onRemove,
   ) {
-    final file = File(photoPath);
+    final file = photoFile(photoPath);
     bool fileExists = file.existsSync();
     return Stack(
       children: [
@@ -2043,17 +1940,17 @@ class _MostFrequentRoutesCardState extends State<_MostFrequentRoutesCard> {
     BuildContext context,
     AirportVisitEntry use,
     int index,
-    AirportProvider provider,
-  ) {
+    AirportProvider provider, String iataCode) {
     int? year = use.year;
     int? month = use.month;
     int? day = use.day;
-    final years = [null, ...List.generate(80, (i) => DateTime.now().year - i)];
+    final years = airportVisitYears(year);
     final months = [null, ...List.generate(12, (i) => i + 1)];
-    final days = [null, ...List.generate(31, (i) => i + 1)];
-    final iataCode = provider.allAirports
-        .firstWhere((a) => provider.getVisitEntries(a.iataCode).contains(use))
-        .iataCode;
+    final maxDays = month == null
+        ? 31
+        : DateUtils.getDaysInMonth(year ?? 2024, month.clamp(1, 12));
+    final clampedDay = (day != null && day > maxDays) ? maxDays : day;
+    final days = [null, ...List.generate(maxDays, (i) => i + 1)];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -2087,7 +1984,7 @@ class _MostFrequentRoutesCardState extends State<_MostFrequentRoutesCard> {
               child: _buildDropdown<int>(
                 'Year',
                 year,
-                years.cast<int?>(),
+                years,
                 (val) => provider.updateVisitEntry(iataCode, index, year: val),
               ),
             ),
@@ -2104,7 +2001,7 @@ class _MostFrequentRoutesCardState extends State<_MostFrequentRoutesCard> {
             Expanded(
               child: _buildDropdown<int>(
                 'Day',
-                day,
+                clampedDay,
                 days.cast<int?>(),
                 (val) => provider.updateVisitEntry(iataCode, index, day: val),
               ),
@@ -2122,12 +2019,13 @@ class _MostFrequentRoutesCardState extends State<_MostFrequentRoutesCard> {
     ValueChanged<T?> onChanged,
   ) {
     return DropdownButtonFormField<T>(
+      borderRadius: BorderRadius.circular(16),
       isExpanded: true,
       value: value,
       isDense: true,
       decoration: InputDecoration(
         labelText: tr(hint),
-        border: const OutlineInputBorder(),
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
         contentPadding: const EdgeInsets.symmetric(
           horizontal: 10,
           vertical: 12,

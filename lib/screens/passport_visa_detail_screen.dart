@@ -56,17 +56,6 @@ class PassportVisaDetailScreen extends StatefulWidget {
 class _PassportVisaDetailScreenState extends State<PassportVisaDetailScreen> {
   static const double _maxZoom = 8;
 
-  /// Territories whose residents share this passport and can come and go freely.
-  static const Map<String, Set<String>> _homeTerritories = {
-    'USA': {'GUM', 'MNP', 'PRI', 'VIR', 'ASM'},
-    'FRA': {'BLM', 'MAF', 'NCL', 'PYF', 'SPM', 'WLF'},
-    'DNK': {'FRO', 'GRL'},
-    'AUS': {'NFK'},
-    'FIN': {'ALA'},
-    'GBR': {'GGY', 'IMN', 'JEY'},
-    'MAR': {'ESH'},
-  };
-
   final MapController _mapController = MapController();
   final TextEditingController _searchController = TextEditingController();
   final FocusNode _searchFocus = FocusNode();
@@ -113,13 +102,12 @@ class _PassportVisaDetailScreenState extends State<PassportVisaDetailScreen> {
 
   List<VisaDestination> _buildDestinations() {
     final home = widget.selectedPassportIso;
-    final territories = _homeTerritories[home] ?? const <String>{};
     return [
       for (final country in widget.allCountries)
         VisaDestination(
           country,
           widget.visaInfoMap[country.isoA3.toUpperCase()],
-          isHome: country.isoA3 == home || territories.contains(country.isoA3),
+          isHome: PassportProvider.isHomeDestination(home, country.isoA3),
         ),
     ];
   }
@@ -493,9 +481,14 @@ class _PassportVisaDetailScreenState extends State<PassportVisaDetailScreen> {
     final zoom = fillZoom + 0.15;
     final maxLongitude = math.max(0.0,
         180 - constraints.maxWidth / 2 * 360 / (256 * math.pow(2, zoom)));
-    final home = _destinations
-        .where((d) => d.country.isoA3 == widget.selectedPassportIso)
-        .firstOrNull
+    final home = (_destinations
+                .where((d) => d.country.isoA3 == widget.selectedPassportIso)
+                .firstOrNull ??
+            _destinations
+                .where((d) =>
+                    d.country.isoA3 ==
+                    PassportProvider.issuerOf(widget.selectedPassportIso))
+                .firstOrNull)
         ?.mainBounds
         ?.center;
     return MapOptions(
@@ -563,7 +556,7 @@ class _PassportVisaDetailScreenState extends State<PassportVisaDetailScreen> {
   Widget _buildList() {
     final groups = <String, List<VisaDestination>>{};
     for (final destination in _matches) {
-      if (destination.country.isoA3 == widget.selectedPassportIso) continue;
+      if (destination.status == VisaStatus.home) continue;
       if (!_passesFilter(destination)) continue;
       groups
           .putIfAbsent(destination.country.continent ?? 'Others', () => [])

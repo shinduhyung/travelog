@@ -156,7 +156,7 @@ class _LandmarkDetails extends StatelessWidget {
                     Center(child: Text(tr('No visits recorded.'))),
                   for (final (i, visit) in landmark.visitDates.indexed)
                     LandmarkVisitEditorCard(
-                      key: ValueKey('${name}_$i'),
+                      key: ObjectKey(visit),
                       landmarkName: name,
                       visitDate: visit,
                       index: i,

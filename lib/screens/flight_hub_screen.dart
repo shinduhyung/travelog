@@ -7,6 +7,19 @@ import 'package:jidoapp/widgets/new_tag.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart' show NumberFormat;
+import 'package:jidoapp/flight_plus/day_kit.dart';
+import 'package:jidoapp/flight_plus/distance_cards.dart';
+import 'package:jidoapp/flight_plus/flight_calendar.dart';
+import 'package:jidoapp/flight_plus/flight_detail.dart';
+import 'package:jidoapp/flight_plus/flight_plus.dart';
+import 'package:jidoapp/flight_plus/flight_row.dart';
+import 'package:jidoapp/flight_plus/flight_tools.dart';
+import 'package:jidoapp/flight_plus/passport_cards.dart';
+import 'package:jidoapp/flight_plus/passport_covers.dart';
+import 'package:jidoapp/flight_plus/passport_kit.dart';
+import 'package:jidoapp/flight_plus/passport_screen.dart';
+import 'package:jidoapp/flight_plus/passport_stats.dart';
+import 'package:jidoapp/flight_plus/passport_style.dart';
 import 'package:jidoapp/l10n/app_localizations.dart';
 import 'package:provider/provider.dart';
 
@@ -36,8 +49,33 @@ const _blue = Color(0xFF3B7BF6);
 const _orange = Color(0xFFF07B3F);
 const _pink = Color(0xFFE5487F);
 
-class FlightHubScreen extends StatelessWidget {
-  const FlightHubScreen({super.key});
+class FlightHubScreen extends StatefulWidget {
+  const FlightHubScreen({super.key, this.now});
+  final DateTime? now;
+
+  @override
+  State<FlightHubScreen> createState() => _FlightHubScreenState();
+}
+
+class _FlightHubScreenState extends State<FlightHubScreen> {
+  @override
+  void initState() {
+    super.initState();
+    if (kFlightPlus) PassportStyle.load();
+    if (!kFlightPlus) return;
+    FlightExtras.instance.addListener(_changed);
+    FlightExtras.instance.load();
+  }
+
+  void _changed() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    FlightExtras.instance.removeListener(_changed);
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -47,7 +85,12 @@ class FlightHubScreen extends StatelessWidget {
       for (final a in context.watch<AirportProvider>().allAirports)
         a.iataCode: a,
     };
-    final stats = _HubStats.of(airlines, airports);
+    final now = widget.now ?? DateTime.now();
+    final stats = _HubStats.of(airlines, airports, now: now);
+    final flown = kFlightPlus
+        ? PassportStats.of(airlines.allFlightLogs, airports, now: now)
+        : null;
+    final plus = flown != null && !flown.isEmpty;
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.dark,
@@ -59,16 +102,233 @@ class FlightHubScreen extends StatelessWidget {
             children: [
               _header(context),
               const SizedBox(height: 18),
-              _totals(stats),
+              if (plus)
+                _passport(context, flown, stats)
+              else
+                _totals(stats),
               const SizedBox(height: 18),
               _travel(context),
+              if (plus) ...[
+                const SizedBox(height: 14),
+                DistanceCards(
+                  km: flown.km,
+                  homeLongitude: _homeLongitude(context, flown, airports),
+                ),
+              ],
               const SizedBox(height: 6),
               ..._tickets(stats),
+              if (kFlightPlus)
+                ..._days(context, airlines, airports, now),
             ],
           ),
         ),
       ),
     );
+  }
+
+  /// The hub the user set, or the airport used most.
+  double _homeLongitude(
+    BuildContext context,
+    PassportStats flown,
+    Map<String, Airport> airports,
+  ) {
+    final hub = context.read<AirportProvider>().currentHubIata;
+    final home = airports[hub] ?? airports[flown.airports.firstOrNull?.name];
+    return home?.longitude ?? 0;
+  }
+
+  /// The passport on top of the totals: tapping it opens the passport.
+  Widget _passport(BuildContext context, PassportStats flown, _HubStats s) =>
+      NewTagged(id: 'passport', top: -8, right: -4, child: _passportCard(context, flown, s));
+
+  Widget _passportCard(BuildContext context, PassportStats flown, _HubStats s) {
+    final airports = context.read<AirportProvider>();
+    final home = airports.currentHubIata;
+    final data = passportData(
+      context,
+      flown,
+      home: airports.allAirports.where((a) => a.iataCode == home).firstOrNull,
+    );
+    return Material(
+      color: Colors.white,
+      clipBehavior: Clip.antiAlias,
+      borderRadius: BorderRadius.circular(20),
+      child: Column(
+        children: [
+          Semantics(
+            button: true,
+            label: tr('Open passport'),
+            excludeSemantics: true,
+            child: InkWell(
+              key: const ValueKey('fhub-passport'),
+              onTap: () {
+                NewTags.open('passport');
+                _open(context, PassportScreen(now: widget.now));
+              },
+              child: SizedBox(
+                height: 208,
+                child: ClipRect(
+                  child: RepaintBoundary(
+                    child: ValueListenableBuilder(
+                      valueListenable: PassportStyle.current,
+                      builder: (context, style, _) => Stack(
+                        alignment: Alignment.topCenter,
+                        children: [
+                        Positioned.fill(
+                          child: CustomPaint(
+                            painter: PaperPainter(
+                              style.pattern,
+                              style.tint,
+                              data.routes,
+                              DefaultTextStyle.of(context).style,
+                            ),
+                          ),
+                        ),
+                        Positioned(
+                          top: 26,
+                          child: Transform.translate(
+                            offset: const Offset(74, 0),
+                            child: Transform.rotate(
+                              angle: .07,
+                              child: Container(
+                                width: 138,
+                                decoration: const BoxDecoration(
+                                  borderRadius: BorderRadius.all(Radius.circular(7)),
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: Color(0x40140A3C),
+                                      blurRadius: 14,
+                                      offset: Offset(0, 5),
+                                    ),
+                                  ],
+                                ),
+                                child: FittedBox(
+                                  child: PassportCard(
+                                    kind: PassportCardKind.stamps,
+                                    data: data,
+                                    style: style,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                        Positioned(
+                          top: 16,
+                          child: Transform.translate(
+                            offset: const Offset(-66, 0),
+                            child: Transform.rotate(
+                              angle: -.08,
+                              child: PassportCover(
+                                cover: style.cover,
+                                data: data,
+                                width: 148,
+                                shadow: true,
+                              ),
+                            ),
+                          ),
+                        ),
+                        Positioned(
+                          bottom: 10,
+                          child: Container(
+                            constraints: const BoxConstraints(maxWidth: 260),
+                            padding: const EdgeInsets.fromLTRB(16, 8, 10, 8),
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(20),
+                              boxShadow: const [
+                                BoxShadow(
+                                  color: Color(0x33000000),
+                                  blurRadius: 10,
+                                  offset: Offset(0, 2),
+                                ),
+                              ],
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Flexible(
+                                  child: FittedBox(fit: BoxFit.scaleDown, alignment: AlignmentDirectional.centerStart, child: Text(
+                                    tr('Open passport'),
+                                    maxLines: 1,
+                                    style: dayText(
+                                      14,
+                                      weight: FontWeight.w700,
+                                      color: Day.violet,
+                                    ),
+                                  )),
+                                ),
+                                const Icon(
+                                  Icons.chevron_right_rounded,
+                                  size: 20,
+                                  color: Day.violet,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(8, 12, 8, 14),
+            child: _totals(s, icons: false),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// The month of flights, and a flight from around this day years ago.
+  List<Widget> _days(
+    BuildContext context,
+    AirlineProvider airlines,
+    Map<String, Airport> airports,
+    DateTime now,
+  ) {
+    final split = splitFlights(airlines.allFlightLogs, airports, now);
+    final memory = memoryOf(split.past, now);
+    Widget row(LoggedFlight f, {Color? color}) => FlightRow(
+      flight: f,
+      view: FlightView.of(f.log, airlines.airlines, airports),
+      now: now,
+      withYear: true,
+      color: color,
+      onTap: () => _open(context, FlightDetailScreen(log: f.log, now: widget.now)),
+    );
+    return [
+      const SizedBox(height: 9),
+      FlightCalendarCard(
+        flights: [
+          for (final f in [...split.upcoming, ...split.past])
+            if (!f.log.isCanceled) f,
+        ],
+        now: now,
+        row: row,
+      ),
+      if (memory != null) ...[
+        Padding(
+          padding: const EdgeInsets.fromLTRB(4, 18, 4, 8),
+          child: Text(
+            tr(
+              memory.years == 1
+                  ? 'Around this day last year'
+                  : 'Around this day ${memory.years} years ago',
+            ),
+            style: dayText(15.5, weight: FontWeight.w800),
+          ),
+        ),
+        KeyedSubtree(
+          key: const ValueKey('fhub-memory'),
+          child: row(memory.flight, color: Colors.white),
+        ),
+      ],
+    ];
   }
 
   static void _open(BuildContext context, Widget screen) =>
@@ -104,32 +364,33 @@ class FlightHubScreen extends StatelessWidget {
   );
 
   /// The three big numbers, straight on the background.
-  Widget _totals(_HubStats s) {
+  Widget _totals(_HubStats s, {bool icons = true}) {
     final number = NumberFormat('#,###');
     Widget figure(IconData icon, Color color, int value, String label) =>
         Column(
           children: [
-            Icon(icon, color: color, size: 20),
-            const SizedBox(height: 4),
+            if (icons) ...[
+              Icon(icon, color: color, size: 20),
+              const SizedBox(height: 4),
+            ],
             FittedBox(
               fit: BoxFit.scaleDown,
               child: Text(
                 number.format(value),
                 maxLines: 1,
-                style: const TextStyle(
-                  fontSize: 32,
+                style: TextStyle(
+                  fontSize: icons ? 32 : 26,
                   fontWeight: FontWeight.w900,
                   letterSpacing: -1,
                   color: _ink,
                 ),
               ),
             ),
-            Text(
+            FittedBox(fit: BoxFit.scaleDown, alignment: AlignmentDirectional.centerStart, child: Text(
               label,
               maxLines: 1,
-              overflow: TextOverflow.ellipsis,
               style: const TextStyle(fontSize: 12, color: _grey),
-            ),
+            )),
           ],
         );
     return Row(
@@ -146,7 +407,12 @@ class FlightHubScreen extends StatelessWidget {
         ),
         Expanded(
           flex: 3,
-          child: figure(Icons.public, _blue, s.kilometres, tr('Kilometres')),
+          child: figure(
+            Icons.public,
+            _blue,
+            showMiles ? inUnit(s.kilometres).round() : s.kilometres,
+            tr(showMiles ? 'Miles' : 'Kilometres'),
+          ),
         ),
         Expanded(
           flex: 2,
@@ -158,7 +424,7 @@ class FlightHubScreen extends StatelessWidget {
 
   Widget _travel(BuildContext context) {
     Widget newIf(bool isNew, Widget child) =>
-        isNew ? NewTagged(id: 'flight_logs', top: -7, right: -4, child: child) : child;
+        isNew ? NewTagged(id: 'flight_logs_2027', top: -7, right: -4, child: child) : child;
     Widget button(
       String key,
       IconData icon,
@@ -176,7 +442,7 @@ class FlightHubScreen extends StatelessWidget {
             key: ValueKey(key),
             borderRadius: BorderRadius.circular(16),
             onTap: () {
-              if (isNew) NewTags.open('flight_logs');
+              if (isNew) NewTags.open('flight_logs_2027');
               _open(context, screen);
             },
             child: Padding(
@@ -309,27 +575,36 @@ class _HubStats {
   double? averagePrice;
   String? topAircraft, topRoute, longestTransfer;
 
-  static _HubStats of(AirlineProvider data, Map<String, Airport> airports) {
+  static _HubStats of(
+    AirlineProvider data,
+    Map<String, Airport> airports, {
+    required DateTime now,
+  }) {
     final s = _HubStats();
-    final logs = data.allFlightLogs.where((log) => !log.isCanceled).toList();
+    final allLogs = data.allFlightLogs;
+    final logs = [
+      for (final log in allLogs)
+        if (!log.isCanceled && !LoggedFlight(log, airports).timing.isUpcoming(now))
+          log,
+    ];
+    final flownIds = {for (final l in logs) l.id};
+    final knownIds = {for (final l in allLogs) l.id};
     final totals = FlightTotals.of(logs, airports);
     s.flights = totals.flights;
     s.kilometres = totals.kilometres;
     s.hours = totals.hours;
 
     final aircraft = <String, int>{};
-    final routes = <String>{};
-    // Both directions of a pair count together for the busiest route.
+    // Both directions of a pair count together as one route.
     final pairs = <String, int>{};
     for (final log in logs) {
-      routes.add('${log.departureIata}-${log.arrivalIata}');
       final ends = [log.departureIata ?? '', log.arrivalIata ?? '']..sort();
-      if (ends.every((e) => e.isNotEmpty)) {
+      if (ends.every(isAirportCode)) {
         final key = ends.map(flagIata).join(' ↔ ');
         pairs[key] = (pairs[key] ?? 0) + log.times;
       }
       final type = log.aircraft;
-      if (type != null && type.isNotEmpty) {
+      if (type != null && type.isNotEmpty && type != 'Unknown') {
         aircraft[type] = (aircraft[type] ?? 0) + log.times;
       }
       final seat = log.seatClass?.toLowerCase() ?? '';
@@ -337,7 +612,7 @@ class _HubStats {
         s.premium += log.times;
       }
     }
-    s.uniqueRoutes = routes.length;
+    s.uniqueRoutes = pairs.length;
     s.aircraftTypes = aircraft.length;
     MapEntry<String, int>? most(Map<String, int> counts) => counts.entries.fold(
       null,
@@ -349,8 +624,13 @@ class _HubStats {
 
     var longest = 0;
     for (final itinerary in data.flightConnections) {
-      for (final stop in itinerary.connections) {
+      for (var i = 0; i < itinerary.connections.length; i++) {
+        final stop = itinerary.connections[i];
         if (stop.type != 'Transfer') continue;
+        if (i < itinerary.flightLogIds.length) {
+          final legId = itinerary.flightLogIds[i];
+          if (knownIds.contains(legId) && !flownIds.contains(legId)) continue;
+        }
         s.transfers++;
         final minutes = FlightTotals.minutesOf(stop.duration);
         if (minutes > longest) {
@@ -360,9 +640,20 @@ class _HubStats {
       }
     }
 
+    final endOfToday = DateTime(now.year, now.month, now.day, 23, 59, 59);
     var priced = 0;
     for (final p in data.purchases) {
       if (p.isMileage || p.price == null) continue;
+      final pDate = (p.date != null && p.date != 'Unknown' && p.date!.isNotEmpty)
+          ? DateTime.tryParse(p.date!)
+          : null;
+      if (pDate != null && pDate.isAfter(endOfToday)) continue;
+      if (pDate == null &&
+          !p.isItinerary &&
+          knownIds.contains(p.id) &&
+          !flownIds.contains(p.id)) {
+        continue;
+      }
       s.spent += p.price!;
       priced++;
     }
@@ -434,7 +725,7 @@ class _Ticket extends StatelessWidget {
                       children: [
                         Text(
                           title,
-                          maxLines: 2,
+                          maxLines: 3,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
                             fontSize: 15,
@@ -445,7 +736,7 @@ class _Ticket extends StatelessWidget {
                         if (detail.isNotEmpty)
                           Text(
                             detail,
-                            maxLines: 1,
+                            maxLines: 3,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(fontSize: 12, color: _grey),
                           ),

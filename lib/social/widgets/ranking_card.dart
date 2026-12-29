@@ -127,7 +127,7 @@ class _Brand extends StatelessWidget {
       children: [
         ClipRRect(
           borderRadius: BorderRadius.circular(8),
-          child: Image.asset('assets/icons/app_logo.png', width: 24, height: 24, errorBuilder: (_, _, _) => const SizedBox(width: 24, height: 24)),
+          child: Image.asset('assets/icons/app_logo_large.webp', width: 24, height: 24, errorBuilder: (_, _, _) => const SizedBox(width: 24, height: 24)),
         ),
         const SizedBox(width: 6),
         const Text('Travelog', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: Color(0xFF38BDF8))),

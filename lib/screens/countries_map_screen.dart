@@ -11,6 +11,9 @@ import 'package:jidoapp/services/screen_tracking.dart';
 import 'package:jidoapp/l10n/app_localizations.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
+import 'package:jidoapp/providers/city_provider.dart';
+import 'package:jidoapp/widgets/drawn_globes.dart';
+import 'package:jidoapp/widgets/drawn_map.dart';
 import 'package:jidoapp/widgets/map_border_style.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:jidoapp/models/country_model.dart';
@@ -97,6 +100,12 @@ class HighlightGroup {
 
 enum GroupBy { continent, subregion }
 
+/// 시작값이 [value] 이하인 구간 중 가장 큰 구간. 최저 구간보다 작으면 첫 구간.
+T mapColorRangeFor<T>(List<T> ranges, num value, num Function(T) startOf) {
+  final sorted = [...ranges]..sort((a, b) => startOf(a).compareTo(startOf(b)));
+  return sorted.lastWhere((r) => startOf(r) <= value, orElse: () => sorted.first);
+}
+
 // -----------------------------------------------------------------------------
 // Main Screen
 // -----------------------------------------------------------------------------
@@ -110,12 +119,16 @@ class CountriesMapScreen extends StatefulWidget {
   /// ready, and open the country picker when it is tapped.
   final bool showAddCoach;
 
+  /// 메뉴에서 구경하는 디자인. 저장하지 않고, 나라를 더하거나 빼지도 않는다.
+  final MapTheme? preview;
+
   const CountriesMapScreen({
     super.key,
     this.region,
     this.initialShowRegions = false,
     this.highlightGroups,
     this.showAddCoach = false,
+    this.preview,
   });
 
   @override
@@ -133,6 +146,7 @@ class _CountriesMapScreenState extends State<CountriesMapScreen> {
   MapTheme? _savedMapTheme;
   Set<String>? _countriesOnTheme; // 테마 지도에 그려진 나라. 불러오기 전엔 null
   String? _tappedIso;
+  bool get _previewing => widget.preview != null;
   bool get _canUseThemes => widget.region == null && !_isHighlightMode;
   MapTheme? get _mapTheme => _canUseThemes && !_showRegions ? _savedMapTheme : null;
 
@@ -176,6 +190,7 @@ class _CountriesMapScreenState extends State<CountriesMapScreen> {
   @override
   void initState() {
     super.initState();
+    _savedMapTheme = widget.preview;
     _showRegions = widget.initialShowRegions;
     if (widget.showAddCoach) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _coachAddWhenReady());
@@ -190,7 +205,8 @@ class _CountriesMapScreenState extends State<CountriesMapScreen> {
 
     _loadBorderSettings();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) {
+      // 디자인 지도에는 이 카메라가 없다.
+      if (mounted && _mapTheme == null) {
         final isWorldView = widget.region == null;
         final worldBounds = LatLngBounds(const LatLng(-85, -180), const LatLng(85, 180));
         final boundsToFit = isWorldView ? worldBounds : _continentData[widget.region]!['bounds'] as LatLngBounds;
@@ -205,6 +221,12 @@ class _CountriesMapScreenState extends State<CountriesMapScreen> {
     });
 
     _colorMode = CountriesColorMode.byContinent;
+    _setDefaultColors();
+
+    _loadColorSettings();
+  }
+
+  void _setDefaultColors() {
     _sameColor = Colors.blue.shade300;
     _wishlistColor = Colors.red.shade700;
     _homeColor = Colors.black;
@@ -269,8 +291,6 @@ class _CountriesMapScreenState extends State<CountriesMapScreen> {
       'Micronesia': Colors.blue.shade800,
       'Polynesia': Colors.cyan.shade800,
     };
-
-    _loadColorSettings();
   }
 
   @override
@@ -284,10 +304,11 @@ class _CountriesMapScreenState extends State<CountriesMapScreen> {
       }
     }
 
-    // 디자인 선택은 이 화면 안에서만 유효하다. 화면을 벗어나면 기본 지도로 복귀.
-    SharedPreferences.getInstance().then((p) => p.remove(_mapThemeKey));
 
-    SystemChrome.setPreferredOrientations(DeviceOrientation.values);
+    SystemChrome.setPreferredOrientations([
+      DeviceOrientation.portraitUp,
+      DeviceOrientation.portraitDown,
+    ]);
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     super.dispose();
   }
@@ -308,7 +329,7 @@ class _CountriesMapScreenState extends State<CountriesMapScreen> {
         DeviceOrientation.portraitUp,
         DeviceOrientation.portraitDown,
       ]);
-      SystemChrome.setEnabledSystemUIMode(SystemUiMode.manual, overlays: [SystemUiOverlay.bottom]);
+      SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     }
   }
 
@@ -318,7 +339,7 @@ class _CountriesMapScreenState extends State<CountriesMapScreen> {
       setState(() {
         _useWhiteBorders = prefs.getBool('useWhiteBorders') ?? false;
         _borderStyle = MapBorderStyle.read(prefs);
-        _savedMapTheme = MapTheme.usable(prefs.getString(_mapThemeKey));
+        _savedMapTheme = widget.preview ?? MapTheme.usable(prefs.getString(_mapThemeKey));
         _readThemeSettings(prefs, _savedMapTheme);
       });
     }
@@ -462,20 +483,17 @@ class _CountriesMapScreenState extends State<CountriesMapScreen> {
       switch (_colorMode) {
         case CountriesColorMode.byVisits:
           final count = details?.visitCount ?? 1;
-          baseColor = _byVisitRanges.firstWhere(
-                  (r) => count >= r.from,
-              orElse: () => _byVisitRanges.last
-          ).color;
+          baseColor = mapColorRangeFor(_byVisitRanges, count, (r) => r.from).color;
           break;
         case CountriesColorMode.byDuration:
           if (details == null || details.visitDateRanges.any((range) => range.isDurationUnknown)) {
             baseColor = _unknownDurationColor;
           } else {
             int totalDays = details.totalDurationInDays();
-            baseColor = _byDurationRanges.firstWhere(
-                    (r) => totalDays >= r.fromDays,
-                orElse: () => _byDurationRanges.last
-            ).color;
+            // 날짜를 넣지 않은 방문만 있으면 기간을 모르는 것으로 본다.
+            baseColor = totalDays <= 0
+                ? _unknownDurationColor
+                : mapColorRangeFor(_byDurationRanges, totalDays, (r) => r.fromDays).color;
           }
           break;
         case CountriesColorMode.byRating:
@@ -483,18 +501,15 @@ class _CountriesMapScreenState extends State<CountriesMapScreen> {
           if (rating == 0.0) {
             baseColor = _unknownRatingColor;
           } else {
-            baseColor = _byRatingRanges.firstWhere(
-                    (r) => rating >= r.rating,
-                orElse: () => _byRatingRanges.last
-            ).color;
+            baseColor = mapColorRangeFor(_byRatingRanges, rating, (r) => r.rating).color;
           }
           break;
         case CountriesColorMode.byContinent:
-          baseColor = provider.continentColors[country.continent] ?? Colors.grey.shade500;
+          baseColor = _byContinentColors[country.continent] ?? Colors.grey.shade500;
           break;
         case CountriesColorMode.bySubregion:
           final subregionForColoring = (country.name == 'Iran') ? 'Western Asia' : country.subregion;
-          baseColor = provider.subregionColors[subregionForColoring] ?? Colors.grey.shade500;
+          baseColor = _bySubregionColors[subregionForColoring] ?? Colors.grey.shade500;
           break;
         case CountriesColorMode.sameColor:
           baseColor = _sameColor;
@@ -510,7 +525,11 @@ class _CountriesMapScreenState extends State<CountriesMapScreen> {
       return _wishlistColor;
     }
 
-    // 5. 그 외 (미방문)
+    // 5. 그 외 (미방문). 'Show All' 스위치는 대륙·소지역 색 모드에서만 보인다.
+    if (!_showUnvisited &&
+        (_colorMode == CountriesColorMode.byContinent || _colorMode == CountriesColorMode.bySubregion)) {
+      return Colors.transparent;
+    }
     return Colors.grey.withOpacity(0.35);
   }
 
@@ -617,6 +636,7 @@ class _CountriesMapScreenState extends State<CountriesMapScreen> {
       _tappedIso = null;
       _showRegions = false;
     });
+    if (_previewing) return;
     final prefs = await SharedPreferences.getInstance();
     if (theme == null) {
       await prefs.remove(_mapThemeKey);
@@ -637,7 +657,7 @@ class _CountriesMapScreenState extends State<CountriesMapScreen> {
   /// 테마 지도 아래쪽 카드: 누른 나라(국기, 이름, 방문 여부) 또는 이 지도에서의 진행률.
   Widget _buildThemeInfo(CountryProvider provider, MapTheme theme) {
     final visited = _themeVisited(provider);
-    final onMap = theme.isGlobe ? {for (final c in provider.allCountries) c.isoA3} : _countriesOnTheme;
+    final onMap = theme.isLive ? {for (final c in provider.allCountries) c.isoA3} : _countriesOnTheme;
     final dark = Colors.black.withOpacity(0.72);
     Widget card(Widget child) => ClipRRect(
       borderRadius: BorderRadius.circular(18),
@@ -676,7 +696,7 @@ class _CountriesMapScreenState extends State<CountriesMapScreen> {
               ),
             ),
             // + 화면처럼: 방문 표시 / CountryDex
-            IconButton(
+            if (!_previewing) IconButton(
               icon: Icon(
                 been ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
                 color: been ? const Color(0xFF5EE0A0) : Colors.white70,
@@ -790,6 +810,23 @@ class _CountriesMapScreenState extends State<CountriesMapScreen> {
 
   final _themeMapKey = GlobalKey<ThemedMapViewState>();
   final _globeKey = GlobalKey<VisitedGlobeState>();
+  final _flatKey = GlobalKey<DrawnWorldMapState>();
+
+  List<GlobeCity> _cities = const [];
+  int _citiesFrom = -1;
+
+  /// 간 도시들(불빛·스티커 지구본). 도시 수가 바뀔 때만 새로 만든다.
+  List<GlobeCity> _globeCities() {
+    final cities = Provider.of<CityProvider?>(context);
+    if (cities == null) return const [];
+    final names = {for (final e in cities.visitDetails.entries) if (cities.isVisited(e.key)) e.key};
+    final key = Object.hashAllUnordered(names) ^ cities.allCities.length;
+    if (key != _citiesFrom) {
+      _citiesFrom = key;
+      _cities = [for (final c in cities.allCities) if (names.contains(c.name)) GlobeCity(c.name, c.latitude, c.longitude)];
+    }
+    return _cities;
+  }
 
   /// 지구본이 처음 바라볼 곳: 고향, 없으면 아시아 쪽.
   (double, double)? _globeCentre(CountryProvider provider) {
@@ -817,6 +854,8 @@ class _CountriesMapScreenState extends State<CountriesMapScreen> {
   bool _themeBorders = true;
 
   void _readThemeSettings(SharedPreferences prefs, MapTheme? theme) {
+    // 메뉴에서 구경할 때는 안에서 바꾼 색을 따라가지 않는다.
+    if (_previewing) return;
     final id = theme?.id ?? '';
     _themeColorMode = prefs.getString('${_themeColorModeKey}_$id') ?? 'default';
     _themeColor = Color(prefs.getInt('${_themeColorKey}_$id') ?? 0xFFE5484D);
@@ -946,7 +985,7 @@ class _CountriesMapScreenState extends State<CountriesMapScreen> {
 
   Future<void> _shareTheme(CountryProvider provider, MapTheme theme) async {
     if (_sharingTheme) return;
-    final onMap = theme.isGlobe ? {for (final c in provider.allCountries) c.isoA3} : _countriesOnTheme;
+    final onMap = theme.isLive ? {for (final c in provider.allCountries) c.isoA3} : _countriesOnTheme;
     final visited = _themeVisited(provider);
     final done = onMap == null ? visited.length : visited.intersection(onMap).length;
     final title = theme.isOld ? '${tr(theme.name)} (${theme.year})' : tr(theme.name);
@@ -962,7 +1001,11 @@ class _CountriesMapScreenState extends State<CountriesMapScreen> {
         dark: !theme.isOld,
         style: ShareStyle.of(theme.id, old: theme.isOld),
       );
-      final png = theme.isGlobe ? await _globeKey.currentState?.exportPng(card) : await _themeMapKey.currentState?.exportPng(card);
+      final png = theme.isGlobe
+          ? await _globeKey.currentState?.exportPng(card)
+          : theme.look != null
+          ? await _flatKey.currentState?.exportPng(card)
+          : await _themeMapKey.currentState?.exportPng(card);
       if (png == null) return;
       final dir = await getTemporaryDirectory();
       final file = await File('${dir.path}/travelog_${theme.id}.png').writeAsBytes(png);
@@ -1009,12 +1052,13 @@ class _CountriesMapScreenState extends State<CountriesMapScreen> {
     final provider = Provider.of<CountryProvider>(context);
 
     return PopScope(
-      // 테마 지도를 보다가 뒤로: 지도 선택 창으로. 거기서 닫고 한 번 더 뒤로면 화면을 나간다.
-      canPop: _mapTheme == null || _backOpenedPicker,
+      // 메뉴에서 구경하다가 뒤로: 지도 선택 창으로. 거기서 닫고 한 번 더 뒤로면 화면을 나간다.
+      // 안에서 고른 디자인은 계속 적용된 것이라 뒤로 가면 바로 나간다.
+      canPop: !_previewing || _backOpenedPicker,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
         _backOpenedPicker = true;
-        showMapThemePicker(context, selected: _mapTheme, onSelected: (theme) {
+        showMapThemePicker(context, shelf: MapThemeShelf.menu, selected: _mapTheme, onSelected: (theme) {
           _backOpenedPicker = false;
           _setMapTheme(theme);
         }).whenComplete(() {
@@ -1035,12 +1079,27 @@ class _CountriesMapScreenState extends State<CountriesMapScreen> {
                 visited: _themeVisited(provider),
                 tints: _themeTints(provider, _themeVisited(provider)),
                 borders: _themeBorders,
+                look: theme.look,
+                cities: _globeCities(),
                 selectedIso: _tappedIso,
                 centre: _globeCentre(provider),
                 overlayPadding: EdgeInsets.only(
                   top: MediaQuery.of(context).padding.top + 64,
                   bottom: MediaQuery.of(context).padding.bottom + 130,
                 ),
+                onTapCountry: (iso) => setState(() => _tappedIso = iso),
+              ),
+            )
+          else if (_mapTheme case MapTheme(:final look?))
+            Positioned.fill(
+              child: DrawnWorldMap(
+                key: _flatKey,
+                look: look,
+                countries: provider.allCountries,
+                visited: _themeVisited(provider),
+                tints: _themeTints(provider, _themeVisited(provider)),
+                borders: _themeBorders,
+                selectedIso: _tappedIso,
                 onTapCountry: (iso) => setState(() => _tappedIso = iso),
               ),
             )
@@ -1145,7 +1204,7 @@ class _CountriesMapScreenState extends State<CountriesMapScreen> {
               constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width - 32),
               child: _mapTheme != null
                   ? SizedBox(
-                      width: MediaQuery.of(context).size.width - 32 - 72,
+                      width: MediaQuery.of(context).size.width - 32 - (_previewing ? 0 : 72),
                       child: _buildThemeInfo(provider, _mapTheme!),
                     )
                   : _isHighlightMode
@@ -1198,7 +1257,7 @@ class _CountriesMapScreenState extends State<CountriesMapScreen> {
 
                       if (_mapTheme == null) Container(width: 1, height: 20, color: Colors.grey.withOpacity(0.3), margin: const EdgeInsets.symmetric(horizontal: 4)),
 
-                      if (_canUseThemes)
+                      if (_canUseThemes && !_previewing)
                         NewTagged(
                           id: 'countries_map_design',
                           top: -6,
@@ -1208,7 +1267,7 @@ class _CountriesMapScreenState extends State<CountriesMapScreen> {
                             selected: _mapTheme != null,
                             onPressed: () {
                               NewTags.open('countries_map_design');
-                              showMapThemePicker(context, selected: _mapTheme, onSelected: _setMapTheme);
+                              showMapThemePicker(context, selected: _mapTheme, onSelected: _setMapTheme, shelf: MapThemeShelf.inside);
                             },
                             tooltip: tr('Map themes'),
                           ),
@@ -1227,7 +1286,7 @@ class _CountriesMapScreenState extends State<CountriesMapScreen> {
                         onPressed: () => setState(() => _showRegions = !_showRegions),
                         tooltip: tr(_showRegions ? 'Show visited countries' : 'Show visited regions'),
                       ),
-                      _buildIconButton(
+                      if (!_previewing) _buildIconButton(
                         icon: Icons.settings_rounded,
                         selected: _mapTheme != null && _themeColorMode != 'default',
                         onPressed: _mapTheme != null
@@ -1255,7 +1314,7 @@ class _CountriesMapScreenState extends State<CountriesMapScreen> {
           ),
         ],
       ),
-      floatingActionButton: FloatingActionButton(
+      floatingActionButton: _previewing ? null : FloatingActionButton(
         key: _addButtonKey,
         backgroundColor: const Color(0xFF2C3E50),
         foregroundColor: Colors.white,
@@ -1342,7 +1401,6 @@ class _CountriesMapScreenState extends State<CountriesMapScreen> {
   }
 
   Widget _buildLegendWidget() {
-    final provider = Provider.of<CountryProvider>(context, listen: false);
     Widget content;
 
     switch (_colorMode) {
@@ -1357,7 +1415,7 @@ class _CountriesMapScreenState extends State<CountriesMapScreen> {
         break;
       case CountriesColorMode.byContinent:
       case CountriesColorMode.bySubregion:
-        content = _buildColorModeLegendContent(provider);
+        content = _buildColorModeLegendContent();
         break;
       case CountriesColorMode.sameColor:
         content = _buildSameColorLegendContent();
@@ -1372,7 +1430,11 @@ class _CountriesMapScreenState extends State<CountriesMapScreen> {
     return _buildBlurContainer(
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 12.0),
-          child: content,
+          child: ConstrainedBox(
+            // 소지역처럼 항목이 많으면 지도를 다 덮지 않고 안에서 스크롤한다.
+            constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.55),
+            child: SingleChildScrollView(child: content),
+          ),
         )
     );
   }
@@ -1387,20 +1449,20 @@ class _CountriesMapScreenState extends State<CountriesMapScreen> {
     );
   }
 
-  Widget _buildColorModeLegendContent(CountryProvider provider) {
+  Widget _buildColorModeLegendContent() {
     final Set<String> addedLegendItems = {};
     final List<Widget> legendItems = [];
 
     _addCommonLegendItems(legendItems, addedLegendItems);
 
     if (_colorMode == CountriesColorMode.byContinent) {
-      legendItems.addAll(provider.continentColors.entries
+      legendItems.addAll(_byContinentColors.entries
           .where((entry) => !addedLegendItems.contains(entry.key) && entry.key != 'Antarctica')
           .map((entry) => _legendRow(entry.value, entry.key))
           .toList());
     }
     if (_colorMode == CountriesColorMode.bySubregion) {
-      legendItems.addAll(provider.subregionColors.entries
+      legendItems.addAll(_bySubregionColors.entries
           .where((entry) => !addedLegendItems.contains(entry.key) && entry.key != 'Antarctica')
           .map((entry) => _legendRow(entry.value, entry.key))
           .toList());
@@ -2019,6 +2081,8 @@ class _CountriesMapScreenState extends State<CountriesMapScreen> {
                 TextButton(
                   child: Text(tr('Reset'), style: GoogleFonts.poppins(color: Colors.redAccent)),
                   onPressed: () {
+                    setState(_setDefaultColors);
+                    _saveColorSettings();
                     Navigator.pop(context);
                   },
                 ),

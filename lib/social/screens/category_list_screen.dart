@@ -1,5 +1,16 @@
 import 'package:jidoapp/l10n/app_localizations.dart';
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../../providers/city_provider.dart';
+import '../../providers/country_provider.dart';
+import '../../providers/landmarks_provider.dart';
+import '../../providers/unesco_provider.dart';
+import '../../screens/country_detail_screen.dart';
+import '../../widgets/city_detail_modal.dart';
+import '../../widgets/unesco_dossier_sheet.dart';
+import '../../widgets/landmark_detail_sheet.dart';
+import '../../widgets/region_filter_bar.dart';
 
 import '../data/geo_data.dart';
 import '../models/social_profile.dart';
@@ -69,6 +80,8 @@ class _Item {
     this.shared = false,
     this.onTap,
     String? search,
+    this.iso,
+    this.city,
   }) : search = (search ?? title).toLowerCase();
 
   final String title;
@@ -93,6 +106,9 @@ class _Item {
   final bool shared;
   final void Function(BuildContext context)? onTap;
   final String search;
+
+  /// 지역 필터용 나라 코드(ISO A2/A3)와 도시
+  final String? iso, city;
 }
 
 // ── 날짜/숫자 표시 ────────────────────────────────────────────────────
@@ -149,6 +165,24 @@ class _CategoryListScreenState extends State<CategoryListScreen> {
   final _search = TextEditingController();
   String _query = '';
   _Sort _sort = _Sort.recent;
+  RegionFilter _region = const RegionFilter();
+
+  RegionPlace _placeOf(_Item i) {
+    final byIso = context.read<CountryProvider>().countriesByIso;
+    final isos = switch (widget.category) {
+      ListCategory.landmarks => _landmarkIsos[i.title],
+      ListCategory.unesco => _unescoIsos[i.title],
+      _ => null,
+    };
+    return (countries: [for (final iso in isos ?? [?i.iso]) ?byIso[iso]], city: i.city ?? '');
+  }
+
+  late final Map<String, List<String>> _landmarkIsos = {
+    for (final l in context.read<LandmarksProvider>().allLandmarks) l.name: l.countriesIsoA3,
+  };
+  late final Map<String, List<String>> _unescoIsos = {
+    for (final s in context.read<UnescoProvider>().allSites) s.name: s.countriesIsoA3,
+  };
 
   @override
   void dispose() {
@@ -184,7 +218,7 @@ class _CategoryListScreenState extends State<CategoryListScreen> {
       body = Center(child: EmptyHint(tr('No ${tr(cat.noun)} yet'), emoji: cat.emoji));
     } else {
       final items = _filterSort(all);
-      final sharedCount = all.where((i) => i.shared).length;
+      final sharedCount = items.where((i) => i.shared).length;
       body = Column(
         children: [
           Padding(
@@ -216,6 +250,17 @@ class _CategoryListScreenState extends State<CategoryListScreen> {
                   ),
                 ),
                 const SizedBox(width: 8),
+                if (cat != ListCategory.flights) ...[
+                  RegionFilterButton(
+                    filter: _region,
+                    accent: AppColors.darkMint,
+                    showCountry: cat != ListCategory.countries,
+                    showCity: cat == ListCategory.landmarks || cat == ListCategory.airports,
+                    places: () => all.map(_placeOf),
+                    onChanged: (v) => setState(() => _region = v),
+                  ),
+                  const SizedBox(width: 8),
+                ],
                 ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 130),
                   child: PopupMenuButton<_Sort>(
@@ -271,7 +316,7 @@ class _CategoryListScreenState extends State<CategoryListScreen> {
             child: items.isEmpty
                 ? ListView(
                     padding: const EdgeInsets.fromLTRB(16, 8, 16, 120),
-                    children: [EmptyHint(tr('Nothing matches "$_query"'), emoji: '🔍')],
+                    children: [EmptyHint(_query.isEmpty ? tr('Nothing matches') : tr('Nothing matches "$_query"'), emoji: '🔍')],
                   )
                 : ListView.builder(
                     padding: const EdgeInsets.fromLTRB(16, 4, 16, 120),
@@ -293,7 +338,7 @@ class _CategoryListScreenState extends State<CategoryListScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text('${tr(cat.label)} · ${all.length}',
+            Text('${tr(cat.label)} · ${_region.isEmpty ? '' : '${_filterSort(all).length} / '}${all.length}',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800)),
@@ -309,7 +354,8 @@ class _CategoryListScreenState extends State<CategoryListScreen> {
   }
 
   List<_Item> _filterSort(List<_Item> all) {
-    final list = _query.isEmpty ? List.of(all) : all.where((i) => i.search.contains(_query)).toList();
+    var list = _query.isEmpty ? List.of(all) : all.where((i) => i.search.contains(_query)).toList();
+    if (!_region.isEmpty) list = list.where((i) => _region.matches(_placeOf(i))).toList();
     int byName(_Item a, _Item b) => a.title.toLowerCase().compareTo(b.title.toLowerCase());
     switch (_sort) {
       case _Sort.recent:
@@ -335,6 +381,7 @@ class _CategoryListScreenState extends State<CategoryListScreen> {
 
   List<_Item> _buildItems(SocialProfile p, SocialProfile? me, {SocialProfile? myProfile, SocialProfile? friendProfile}) {
     final geo = GeoData.I;
+    final self = p.uid == SocialScope.of(context).uid;
 
     /// 2번째 줄: "🏠 France · Lived"
     String? placeLine(String? place, PlaceInfo? i) {
@@ -362,6 +409,7 @@ class _CategoryListScreenState extends State<CategoryListScreen> {
               return _Item(
                 title: tr(meta?.longName ?? name),
                 search: '${meta?.longName ?? name} $name',
+                iso: meta?.iso3,
                 leading: flagLead(meta?.iso2),
                 place: placeLine(tr(meta?.subregion ?? meta?.continent), info),
                 details: detailLine(info),
@@ -369,7 +417,7 @@ class _CategoryListScreenState extends State<CategoryListScreen> {
                 date: _sortDate(info),
                 visits: info?.visits ?? 0,
                 shared: mine.contains(name),
-                onTap: meta == null ? null : (ctx) => showCountrySheet(ctx, meta, me: myProfile, friend: friendProfile),
+                onTap: meta == null ? null : (ctx) => _openCountry(ctx, meta, me: myProfile, friend: friendProfile),
               );
             }(),
         ];
@@ -391,6 +439,7 @@ class _CategoryListScreenState extends State<CategoryListScreen> {
                 title: name,
                 titleExtra: widget.category == ListCategory.cities && meta?.isCapital == true ? '· ${tr('Capital')}' : null,
                 extraAccent: true,
+                iso: meta?.iso2,
                 search: '$name ${country?.longName ?? ''}',
                 leading: flagLead(meta?.iso2),
                 place: placeLine(country?.longName, info),
@@ -399,6 +448,7 @@ class _CategoryListScreenState extends State<CategoryListScreen> {
                 date: _sortDate(info),
                 visits: info?.visits ?? 0,
                 shared: mine.contains(key),
+                onTap: self ? (ctx) => _openCity(ctx, key) : null,
               );
             }(),
         ];
@@ -416,6 +466,8 @@ class _CategoryListScreenState extends State<CategoryListScreen> {
                 titleExtra: meta != null && meta.rank > 0 ? '#${meta.rank}' : null,
                 extraAccent: true,
                 search: '$name ${meta?.city ?? ''} ${country?.longName ?? ''}',
+                iso: meta?.iso3,
+                city: meta?.city,
                 leading: SizedBox(
                   width: _leadSize,
                   height: _leadSize,
@@ -427,7 +479,7 @@ class _CategoryListScreenState extends State<CategoryListScreen> {
                 date: _sortDate(info),
                 visits: info?.visits ?? 0,
                 shared: mine.contains(name),
-                onTap: (ctx) => _showLandmarkSheet(ctx, name, info),
+                onTap: (ctx) => _openLandmark(ctx, name, info),
               );
             }(),
         ];
@@ -442,6 +494,7 @@ class _CategoryListScreenState extends State<CategoryListScreen> {
               final info = p.unescoInfo[name];
               return _Item(
                 title: name,
+                iso: meta?.iso3,
                 search: '$name ${country?.longName ?? ''}',
                 leading: flagLead(country?.iso2),
                 place: _join([country?.longName, tr('UNESCO'), tr(meta?.type)]),
@@ -450,6 +503,7 @@ class _CategoryListScreenState extends State<CategoryListScreen> {
                 date: _sortDate(info),
                 visits: info?.visits ?? 0,
                 shared: mine.contains(name),
+                onTap: self ? (ctx) => _openUnesco(ctx, name) : null,
               );
             }(),
         ];
@@ -467,6 +521,8 @@ class _CategoryListScreenState extends State<CategoryListScreen> {
               return _Item(
                 title: iata,
                 titleExtra: meta?.name,
+                iso: meta?.iso2,
+                city: meta?.city,
                 search: '$iata ${meta?.name ?? ''} ${meta?.city ?? ''} ${country?.longName ?? ''}',
                 leading: flagLead(meta?.iso2),
                 place: _join([meta?.city, country?.longName], ', '),
@@ -535,6 +591,42 @@ class _CategoryListScreenState extends State<CategoryListScreen> {
             }(),
         ];
     }
+  }
+
+  /// 내 목록에서 연 곳은 앱의 다른 화면과 똑같이 고칠 수 있다. 닫으면 프로필을 다시 올린다.
+  Future<void> _openMine(BuildContext context, Future<void> Function() open) async {
+    final store = SocialScope.of(context);
+    await open();
+    await store.sync();
+  }
+
+  void _openCountry(BuildContext context, CountryMeta meta, {SocialProfile? me, SocialProfile? friend}) {
+    final country = widget.uid == SocialScope.of(context).uid
+        ? context.read<CountryProvider>().countriesByIso[meta.iso3]
+        : null;
+    if (country == null) {
+      showCountrySheet(context, meta, me: me, friend: friend);
+      return;
+    }
+    _openMine(context, () => Navigator.push<void>(context, MaterialPageRoute(builder: (_) => CountryDetailScreen(country: country))));
+  }
+
+  void _openCity(BuildContext context, String name) {
+    final city = context.read<CityProvider>().allCities.where((c) => c.name == name).firstOrNull;
+    if (city != null) _openMine(context, () => showCityDetailModal(context, city));
+  }
+
+  void _openUnesco(BuildContext context, String name) {
+    final site = context.read<UnescoProvider>().allSites.where((s) => s.name == name).firstOrNull;
+    if (site != null) _openMine(context, () => showUnescoDossier(context, site));
+  }
+
+  Future<void> _openLandmark(BuildContext context, String name, PlaceInfo? info) async {
+    final mine = widget.uid == SocialScope.of(context).uid
+        ? context.read<LandmarksProvider>().allLandmarks.where((l) => l.name == name).firstOrNull
+        : null;
+    if (mine == null) return _showLandmarkSheet(context, name, info);
+    await _openMine(context, () => showLandmarkDetailSheet(context, mine, AppColors.darkMint));
   }
 
   void _showLandmarkSheet(BuildContext context, String name, PlaceInfo? info) {

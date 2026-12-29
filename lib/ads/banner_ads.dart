@@ -124,6 +124,8 @@ class BannerAds {
     'social_profile', 'social_badges', 'social_category_list', 'social_friends',
     'social_leaderboard', 'social_compare', 'social_duels', 'social_stats',
     'social_friend_stats', 'social_site_image', 'social_board_locked',
+    'state_dex', 'flight_passport', 'flight_log_topic', 'passport_shelf',
+    'city_changes', 'new_cities', 'new_landmarks', 'trip_notes',
   };
 }
 

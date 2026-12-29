@@ -1,8 +1,11 @@
 import 'package:jidoapp/widgets/city_tour_navigation.dart';
+import 'package:jidoapp/widgets/city_detail_modal.dart' as city_detail
+    show showCityDetailModal;
 // lib/screens/cities_screen.dart
 
 import 'dart:async';
 import 'dart:math';
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:jidoapp/l10n/app_localizations.dart';
 import 'package:jidoapp/widgets/region_filter_bar.dart';
@@ -17,8 +20,6 @@ import 'package:latlong2/latlong.dart';
 import 'package:provider/provider.dart';
 import 'package:intl/intl.dart';
 import 'package:flutter_rating_bar/flutter_rating_bar.dart';
-import 'package:image_picker/image_picker.dart';
-import 'dart:io';
 import 'package:collection/collection.dart';
 import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -27,7 +28,13 @@ import 'package:jidoapp/models/city_visit_detail_model.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:country_flags/country_flags.dart';
 import 'cities_map_share.dart';
-import 'package:jidoapp/widgets/bordered_polygon_layer.dart';
+import 'package:jidoapp/trips/trip_style.dart' show tripCount;
+import 'package:jidoapp/widgets/city_looks.dart';
+import 'package:jidoapp/widgets/drawn_globes.dart';
+import 'package:jidoapp/widgets/drawn_map.dart';
+import 'package:jidoapp/widgets/visited_globe.dart';
+import 'package:jidoapp/utils/city_list_v2.dart';
+import 'package:jidoapp/widgets/state_dex/city_districts.dart';
 
 enum CitiesColorMode { byVisits, byDuration, byRating, byContinent, bySubregion, sameColor }
 enum SizingMode { population, duration, visitCount }
@@ -79,7 +86,10 @@ class RatingCategory {
 }
 
 class CitiesScreen extends StatefulWidget {
-  const CitiesScreen({super.key});
+  const CitiesScreen({super.key, this.initialCountryIsoA3});
+
+  /// 나라 화면에서 열면 그 나라 도시만 보여준다.
+  final String? initialCountryIsoA3;
 
   @override
   State<CitiesScreen> createState() => _CitiesScreenState();
@@ -91,6 +101,19 @@ class _CitiesScreenState extends State<CitiesScreen> {
   Timer? _debounce;
   final TextEditingController _searchController = TextEditingController();
   bool _isMapReady = false;
+
+  /// 안쪽 디자인 단추로 고른 모습.
+  CityLook _look = CityLook.clean;
+  final _pinKey = GlobalKey<CityPinLayerState>();
+  final _globeKey = GlobalKey<VisitedGlobeState>();
+
+  /// 지도가 차지하는 높이의 비율. 판의 손잡이로 바꾼다.
+  double _mapShare = .46;
+
+  /// 모든 핀에 함께 곱하는 크기.
+  double _pinScale = 1;
+
+  final _pages = PageController(viewportFraction: .84);
   String? _highlightedCityName;
   String? _tappedCityNameForTag;
 
@@ -137,6 +160,11 @@ class _CitiesScreenState extends State<CitiesScreen> {
           LatLng(city.latitude, city.longitude),
     ];
     if (points.isEmpty) return;
+    if (_look.globe) {
+      final box = LatLngBounds.fromPoints(points);
+      _globeKey.currentState?.turnTo(box.center.latitude, box.center.longitude);
+      return;
+    }
     _mapController.fitCamera(CameraFit.bounds(
       bounds: LatLngBounds.fromPoints(points),
       padding: const EdgeInsets.all(28),
@@ -154,7 +182,9 @@ class _CitiesScreenState extends State<CitiesScreen> {
 
   LatLng? _tappedLocation;
 
-  double _getMarkerRadius(City city, CityProvider cityProvider) {
+  double _getMarkerRadius(City city, CityProvider cityProvider) => _ownRadius(city, cityProvider) * _pinScale;
+
+  double _ownRadius(City city, CityProvider cityProvider) {
     if (_sizingMode == null) {
       return _fixedMarkerRadius;
     }
@@ -194,6 +224,7 @@ class _CitiesScreenState extends State<CitiesScreen> {
   @override
   void initState() {
     super.initState();
+    if (widget.initialCountryIsoA3 != null) _region = RegionFilter(country: widget.initialCountryIsoA3);
     _searchController.addListener(_updateVisibleCities);
     _loadColorSettings();
     _loadFilterSettings();
@@ -210,6 +241,7 @@ class _CitiesScreenState extends State<CitiesScreen> {
   void dispose() {
     _debounce?.cancel();
     _searchController.dispose();
+    _pages.dispose();
     for (var range in _byVisitRanges) {
       range.controller.dispose();
     }
@@ -217,7 +249,10 @@ class _CitiesScreenState extends State<CitiesScreen> {
       range.controller.dispose();
     }
 
-    SystemChrome.setPreferredOrientations(DeviceOrientation.values);
+    SystemChrome.setPreferredOrientations([
+      DeviceOrientation.portraitUp,
+      DeviceOrientation.portraitDown,
+    ]);
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
 
     super.dispose();
@@ -236,61 +271,66 @@ class _CitiesScreenState extends State<CitiesScreen> {
   }
 
   void _onMapTap(TapPosition tapPosition, LatLng latLng) {
+    final at = tapPosition.relative;
+    final spot = at == null ? null : _pinKey.currentState?.hit(_mapController.camera, at);
+    // 여러 도시가 모인 핀을 누르면 다가가서 펼친다.
+    if (spot != null && spot.count > 1 && _mapController.camera.zoom < 9) {
+      _mapController.move(spot.pin.at, _mapController.camera.zoom + 1.6);
+      return;
+    }
     setState(() {
-      _tappedLocation = latLng;
+      _tappedLocation = spot == null ? latLng : null;
       _highlightedCityName = null;
-      _tappedCityNameForTag = null;
-
-      final clickedCity = _findCityAtTap(latLng);
-      if (clickedCity != null) {
-        _tappedCityNameForTag = clickedCity.name;
-      }
+      _tappedCityNameForTag = spot?.pin.city.name;
     });
   }
 
-  City? _findCityAtTap(LatLng tapPoint) {
-    const double clickTolerance = 10.0;
-    final cityProvider = Provider.of<CityProvider>(context, listen: false);
+  void _onGlobeTap(PinSpot? spot) => setState(() => _tappedCityNameForTag = spot?.pin.city.name);
 
-    final visibleVisitedCities = _visibleCities.where((c) => cityProvider.isVisited(c.name)).toList();
-
-    for (final city in visibleVisitedCities) {
-      final LatLng cityPoint = LatLng(city.latitude, city.longitude);
-
-      final Point<double> cityScreenPoint = _mapController.camera.latLngToScreenPoint(cityPoint);
-      final Point<double> tapScreenPoint = _mapController.camera.latLngToScreenPoint(tapPoint);
-
-      final double distance = sqrt(
-          pow(cityScreenPoint.x - tapScreenPoint.x, 2) +
-              pow(cityScreenPoint.y - tapScreenPoint.y, 2)
-      );
-
-      double radius = _getMarkerRadius(city, cityProvider);
-      if (_showFlags) {
-        radius *= 2.0;
-      }
-
-      if (distance <= radius + clickTolerance) {
-        return city;
-      }
+  /// 지도를 그 도시로 옮긴다.
+  void _goTo(City city, double zoom) {
+    if (_look.globe) {
+      _globeKey.currentState?.turnTo(city.latitude, city.longitude);
+    } else if (_isMapReady) {
+      _mapController.move(LatLng(city.latitude, city.longitude), zoom);
     }
-    return null;
+  }
+
+  /// 안에서 고른 디자인은 다시 바꿀 때까지 이 화면에 남는다.
+  Future<void> _setLook(CityLook look) async {
+    if (look == _look) return;
+    final visited = context.read<CityProvider>();
+    setState(() {
+      if (look.globe != _look.globe) _isMapReady = false;
+      if (look.globe) _isMapReady = true;
+      _look = look;
+      _tappedCityNameForTag = _highlightedCityName = null;
+      _tappedLocation = null;
+      if (look.startsVisited && !_filterWishlist && !_filterHome && !_filterLived) {
+        _filterVisited = visited.allCities.any((c) => visited.isVisited(c.name));
+      }
+    });
+    _saveColorSettings();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _updateVisibleCities());
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(cityLookPrefKey, look.name);
   }
 
   void _updateVisibleCities() {
     if (!mounted || !_isMapReady) return;
 
     final cityProvider = Provider.of<CityProvider>(context, listen: false);
-    final bounds = _mapController.camera.visibleBounds;
+    // 지구본과 넘기는 카드는 지도에 보이는 곳과 상관없이 모두 보여 준다.
+    final bounds = _look.globe || _look.row == CityRowKind.slide ? null : _mapController.camera.visibleBounds;
     final searchQuery = _searchController.text.toLowerCase();
     final countries = context.read<CountryProvider>();
 
     final newVisibleCities = cityProvider.allCities.where((city) {
       // A chosen region lists all its cities, wherever the map is looking.
       final isInBounds = _region.isEmpty
-          ? bounds.contains(LatLng(city.latitude, city.longitude))
+          ? bounds?.contains(LatLng(city.latitude, city.longitude)) ?? true
           : _region.matches(_placeOf(city, countries));
-      final matchesSearch = city.name.toLowerCase().contains(searchQuery);
+      final matchesSearch = cityNameContains(city.name, searchQuery);
 
       if (!isInBounds) return false;
       if (!matchesSearch) return false;
@@ -313,6 +353,11 @@ class _CitiesScreenState extends State<CitiesScreen> {
     }).toList();
 
     newVisibleCities.sort((a, b) => b.population.compareTo(a.population));
+    if (_look.row == CityRowKind.grouped) {
+      // 나라끼리 모으고, 도시가 많은 나라부터.
+      final by = newVisibleCities.groupListsBy((c) => c.countryIsoA2).values.sorted((a, b) => b.length.compareTo(a.length));
+      newVisibleCities.setAll(0, by.flattened.toList());
+    }
 
     if (mounted && !listEquals(_visibleCities, newVisibleCities)) {
       setState(() => _visibleCities = newVisibleCities);
@@ -467,10 +512,16 @@ class _CitiesScreenState extends State<CitiesScreen> {
     final prefs = await SharedPreferences.getInstance();
     if (mounted) {
       setState(() {
+        _look = CityLook.read(prefs.getString(cityLookPrefKey));
+        if (_look.globe) _isMapReady = true;
+        _pinScale = prefs.getDouble('cityPinScale') ?? 1;
         _filterVisited = prefs.getBool('filterVisited') ?? false;
         _filterWishlist = prefs.getBool('filterWishlist') ?? false;
         _filterHome = prefs.getBool('filterHome') ?? false;
         _filterLived = prefs.getBool('filterLived') ?? false;
+      });
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (_isMapReady) _setRegion(_region);
       });
     }
   }
@@ -490,6 +541,7 @@ class _CitiesScreenState extends State<CitiesScreen> {
     await prefs.setBool('showCitiesLegend', _showLegend);
     await prefs.setBool('showCityUnvisited', _showUnvisited);
     await prefs.setDouble('fixedMarkerRadius', _fixedMarkerRadius);
+    await prefs.setDouble('cityPinScale', _pinScale);
     await prefs.setBool('showCityWishlist', _showWishlist);
     await prefs.setInt('cityWishlistColor', _wishlistColor.value);
 
@@ -562,7 +614,7 @@ class _CitiesScreenState extends State<CitiesScreen> {
 
 
     void validateAndAddCity(StateSetter setStateDialog) async {
-      final cityName = nameController.text.trim();
+      var cityName = nameController.text.trim();
       final lat = double.tryParse(latController.text.trim());
       final lon = double.tryParse(lonController.text.trim());
       final population = populationController.text.trim().isEmpty ? 0 : (int.tryParse(populationController.text.trim()) ?? 0);
@@ -581,6 +633,31 @@ class _CitiesScreenState extends State<CitiesScreen> {
            SnackBar(content: Text(tr('Latitude must be between -90 and 90, and Longitude between -180 and 180.'))),
         );
         return;
+      }
+
+      // 방문 기록은 도시 이름을 키로 저장하므로 같은 이름을 또 만들면 기존 기록을 덮어쓴다.
+      // 같은 곳이면 이미 있는 도시로 옮겨 가고, 다른 곳이면 앱의 동명 도시 방식(Name(1))을 따른다.
+      final typedName = cityName.toLowerCase();
+      final sameNamed = cityProvider.allCities
+          .where((c) => cityProvider.getOriginalCityName(c.name).toLowerCase() == typedName)
+          .toList();
+      final existing = sameNamed.firstWhereOrNull((c) =>
+          const Distance().as(LengthUnit.Kilometer, LatLng(c.latitude, c.longitude), LatLng(lat, lon)) < 50);
+      if (existing != null) {
+        _mapController.move(LatLng(existing.latitude, existing.longitude), max(7.0, _mapController.camera.zoom));
+        setState(() {
+          _highlightedCityName = existing.name;
+          _tappedLocation = null;
+        });
+        Navigator.of(context).pop();
+        return;
+      }
+      if (sameNamed.isNotEmpty || cityProvider.visitDetails.containsKey(cityName)) {
+        final plainName = cityName;
+        final usedNames = cityProvider.allCities.map((c) => c.name).toSet();
+        for (int i = 1; usedNames.contains(cityName) || cityProvider.visitDetails.containsKey(cityName); i++) {
+          cityName = '$plainName($i)';
+        }
       }
 
       cityProvider.addCustomCity(cityName, lat, lon, countryIsoA2, continent, population);
@@ -607,7 +684,7 @@ class _CitiesScreenState extends State<CitiesScreen> {
 
       Navigator.of(context).pop();
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(tr('City "$cityName" added successfully!', entities: [cityName]))),
+        SnackBar(content: Text(tr('City "${cityLabel(cityName)}" added successfully!', entities: [cityLabel(cityName)]))),
       );
     }
 
@@ -666,9 +743,10 @@ class _CitiesScreenState extends State<CitiesScreen> {
                     ),
                     const SizedBox(height: 12),
                     DropdownButtonFormField<String>(
+                      borderRadius: BorderRadius.circular(16),
                       value: selectedContinent,
                       isExpanded: true,
-                      decoration:  InputDecoration(labelText: tr('Continent'), border: OutlineInputBorder()),
+                      decoration:  InputDecoration(labelText: tr('Continent'), border: OutlineInputBorder(borderRadius: BorderRadius.circular(14))),
                       hint:  Text(tr('Select Continent'), maxLines: 1, overflow: TextOverflow.ellipsis),
                       items: continents.map((continent) {
                         return DropdownMenuItem(value: continent, child: Text(tr(continent), maxLines: 1, overflow: TextOverflow.ellipsis));
@@ -682,9 +760,10 @@ class _CitiesScreenState extends State<CitiesScreen> {
                     ),
                     const SizedBox(height: 12),
                     DropdownButtonFormField<String>(
+                      borderRadius: BorderRadius.circular(16),
                       value: selectedSubregion,
                       isExpanded: true,
-                      decoration:  InputDecoration(labelText: tr('Subregion'), border: OutlineInputBorder()),
+                      decoration:  InputDecoration(labelText: tr('Subregion'), border: OutlineInputBorder(borderRadius: BorderRadius.circular(14))),
                       hint:  Text(tr('Select Subregion (Optional)'), maxLines: 1, overflow: TextOverflow.ellipsis),
                       items: selectedContinent != null
                           ? getSubregionsForContinent(selectedContinent!).map((subregion) {
@@ -721,89 +800,58 @@ class _CitiesScreenState extends State<CitiesScreen> {
     );
   }
 
-  Widget _buildFilterSwitches() {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 8.0, vertical: 4.0),
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: Row(
-          children: [
-            _buildFilterChip(
-              label: 'Visited',
-              icon: Icons.check_circle_outline,
-              value: _filterVisited,
-              onChanged: (val) {
-                setState(() {
-                  _filterVisited = val;
-                  _saveColorSettings();
-                  _updateVisibleCities();
-                });
-              },
-            ),
-            _buildFilterChip(
-              label: 'Wishlist',
-              icon: Icons.favorite_border,
-              value: _filterWishlist,
-              onChanged: (val) {
-                setState(() {
-                  _filterWishlist = val;
-                  _saveColorSettings();
-                  _updateVisibleCities();
-                });
-              },
-            ),
-            _buildFilterChip(
-              label: 'Home',
-              icon: Icons.home_outlined,
-              value: _filterHome,
-              onChanged: (val) {
-                setState(() {
-                  _filterHome = val;
-                  _saveColorSettings();
-                  _updateVisibleCities();
-                });
-              },
-            ),
-            _buildFilterChip(
-              label: 'Lived',
-              icon: Icons.person_outline,
-              value: _filterLived,
-              onChanged: (val) {
-                setState(() {
-                  _filterLived = val;
-                  _saveColorSettings();
-                  _updateVisibleCities();
-                });
-              },
-            ),
-          ],
+  void _setFilter(String? only) {
+    setState(() {
+      _filterVisited = only == 'Visited';
+      _filterWishlist = only == 'Wishlist';
+      _filterHome = only == 'Home';
+      _filterLived = only == 'Lived';
+    });
+    _saveColorSettings();
+    _updateVisibleCities();
+  }
+
+  Widget _buildFilters() {
+    final continents = _look.row == CityRowKind.poster;
+    final all = !_filterVisited && !_filterWishlist && !_filterHome && !_filterLived;
+    Widget chip(String label, bool on, VoidCallback onTap, {Color? dot}) => Padding(
+      padding: const EdgeInsets.only(right: 7),
+      child: Material(
+        color: on ? _look.accent : _look.soft,
+        borderRadius: BorderRadius.circular(18),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(18),
+          onTap: onTap,
+          child: Container(
+            height: 36,
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              if (dot != null) Container(width: 9, height: 9, margin: const EdgeInsets.only(right: 6), decoration: BoxDecoration(color: dot, shape: BoxShape.circle)),
+              Text(tr(label), style: continents
+                  ? _look.display(17, color: on ? _look.onAccent : _look.ink)
+                  : TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: on ? _look.onAccent : _look.mute)),
+            ]),
+          ),
         ),
       ),
     );
-  }
-
-  Widget _buildFilterChip({required String label, required IconData icon, required bool value, required ValueChanged<bool> onChanged}) {
-    final Color activeColor = Colors.amber;
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 4.0),
-      child: FilterChip(
-        label: Row(
-          children: [
-            Icon(icon, size: 18, color: value ? Colors.white : activeColor),
-            const SizedBox(width: 4),
-            Text(tr(label)),
-          ],
-        ),
-        selected: value,
-        onSelected: onChanged,
-        backgroundColor: Colors.grey.shade100,
-        selectedColor: activeColor,
-        labelStyle: TextStyle(
-          color: value ? Colors.white : Colors.black87,
-          fontWeight: value ? FontWeight.bold : FontWeight.normal,
-        ),
-        showCheckmark: false,
+    // 이 디자인은 범례를 필터에 합쳤다.
+    final dots = _look == CityLook.dots;
+    return SizedBox(
+      height: 46,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.fromLTRB(16, 0, 9, 10),
+        children: [
+          if (continents)
+            for (final c in continentFullNames)
+              chip(c, _region.continent == c, () => _setRegion(_region.continent == c ? const RegionFilter() : RegionFilter(continent: c))),
+          chip('All', all, () => _setFilter(null)),
+          chip('Visited', _filterVisited, () => _setFilter(_filterVisited ? null : 'Visited'), dot: dots ? _sameColor : null),
+          chip('Wishlist', _filterWishlist, () => _setFilter(_filterWishlist ? null : 'Wishlist'), dot: dots ? _wishlistColor : null),
+          chip('Home', _filterHome, () => _setFilter(_filterHome ? null : 'Home'), dot: dots ? _homeColor : null),
+          chip('Lived', _filterLived, () => _setFilter(_filterLived ? null : 'Lived'), dot: dots ? _livedColor : null),
+        ],
       ),
     );
   }
@@ -824,12 +872,16 @@ class _CitiesScreenState extends State<CitiesScreen> {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(
-            city.name,
-            style: TextStyle(
-              color: tagTextColor,
-              fontWeight: FontWeight.bold,
-              fontSize: 12,
+          Flexible(
+            child: Text(
+              cityLabel(city.name),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: tagTextColor,
+                fontWeight: FontWeight.bold,
+                fontSize: 12,
+              ),
             ),
           ),
           const SizedBox(width: 4),
@@ -852,293 +904,204 @@ class _CitiesScreenState extends State<CitiesScreen> {
   }
 
 
+  PinDress get _dress => switch (_look.pins) {
+    CityPinKind.user => _showFlags ? PinDress.flags : PinDress.dots,
+    CityPinKind.dots => PinDress.dots,
+    CityPinKind.photos => PinDress.photos,
+    CityPinKind.none => PinDress.none,
+  };
+
   @override
   Widget build(BuildContext context) {
     Localizations.maybeLocaleOf(context);
-    return Scaffold(
-      body: Consumer2<CityProvider, CountryProvider>(
-        builder: (context, cityProvider, countryProvider, child) {
-          if (cityProvider.isLoading || countryProvider.isLoading) {
-            return const Center(child: CircularProgressIndicator());
-          }
-
-          return SafeArea(
-            child: Column(
-              children: [
-                Expanded(flex: 3, child: _buildMap(cityProvider.allCities, cityProvider, countryProvider)),
-                Expanded(flex: 4, child: _buildChecklistSection(cityProvider, countryProvider)),
-              ],
-            ),
-          );
-        },
+    final padding = MediaQuery.paddingOf(context);
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: _look.top.computeLuminance() > .5 ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
+      child: Scaffold(
+        backgroundColor: _look.sheet,
+        resizeToAvoidBottomInset: false,
+        body: Consumer2<CityProvider, CountryProvider>(
+          builder: (context, cityProvider, countryProvider, child) {
+            if (cityProvider.isLoading || countryProvider.isLoading) {
+              return const Center(child: CircularProgressIndicator());
+            }
+            final visited = [for (final c in cityProvider.allCities) if (cityProvider.isVisited(c.name)) c]
+              ..sort((a, b) => b.population.compareTo(a.population));
+            final slides = _look.row == CityRowKind.slide;
+            return LayoutBuilder(builder: (context, box) {
+              // 글자를 칠 때는 자판 위로 목록이 보이게 판을 올린다.
+              final typing = MediaQuery.viewInsetsOf(context).bottom > 0;
+              final top = slides ? box.maxHeight : box.maxHeight * (typing ? .16 : _mapShare);
+              final mapHeight = slides ? box.maxHeight : math.min(box.maxHeight, box.maxHeight * _mapShare + 26);
+              return Stack(
+                children: [
+                  Positioned(left: 0, right: 0, top: 0, height: mapHeight, child: _buildMap(visited, cityProvider, countryProvider, padding)),
+                  Positioned(left: 12, right: 12, top: padding.top + 8, child: _buildTopBar(visited, cityProvider, countryProvider)),
+                  if (_showLegend && !(_look == CityLook.dots && _colorMode == CitiesColorMode.sameColor))
+                    Positioned(
+                      left: 12,
+                      right: 12,
+                      top: slides ? padding.top + 116 : null,
+                      bottom: slides ? null : box.maxHeight - top + 8,
+                      child: Align(alignment: slides ? Alignment.topLeft : Alignment.bottomLeft, child: _buildLegendWidget()),
+                    ),
+                  if (slides)
+                    ..._buildSlides(cityProvider, countryProvider, padding)
+                  else
+                    Positioned(left: 0, right: 0, top: top, bottom: 0, child: _buildSheet(visited, cityProvider, countryProvider, box.maxHeight)),
+                ],
+              );
+            });
+          },
+        ),
       ),
     );
   }
 
-  Widget _buildMap(List<City> allCities, CityProvider cityProvider, CountryProvider countryProvider) {
-    final List<Marker> tempMarkers = [];
-    if (_tappedLocation != null) {
-      tempMarkers.add(
-        Marker(
-          width: 32,
-          height: 32,
-          point: _tappedLocation!,
-          child: const Icon(
-            Icons.pin_drop,
-            color: Colors.red,
-            size: 32,
-            shadows: [Shadow(color: Colors.black54, blurRadius: 4.0)],
-          ),
-        ),
-      );
-    }
-
-    final List<Marker> wishlistMarkers = _showWishlist
-        ? cityProvider.visitDetails.values
-        .where((detail) => detail.isWishlisted)
-        .map((detail) {
-      final City? city = allCities.firstWhereOrNull((c) => c.name == detail.name);
-      if (city == null) return null;
-
-      final double radius = _getMarkerRadius(city, cityProvider);
-      final double iconSize = radius * 2.0;
-
-      return Marker(
-        width: iconSize * 2,
-        height: iconSize * 2,
-        point: LatLng(city.latitude, city.longitude),
-        child: Icon(
-          Icons.favorite,
-          color: _wishlistColor,
-          size: iconSize,
-          shadows: const [Shadow(color: Colors.black54, blurRadius: 3.0)],
-        ),
-      );
-    }).whereType<Marker>().toList()
-        : [];
-
-    final List<Marker> highlightMarker = [];
-    if (_highlightedCityName != null) {
-      final City? city = allCities.firstWhereOrNull((c) => c.name == _highlightedCityName);
-      if (city != null) {
-        highlightMarker.add(
-          Marker(
-            width: 32,
-            height: 32,
-            point: LatLng(city.latitude, city.longitude),
-            child: const Icon(
-              Icons.location_on,
-              color: Colors.grey,
-              size: 32,
-              shadows: [Shadow(color: Colors.black54, blurRadius: 4.0)],
-            ),
-          ),
-        );
-      }
-    }
-
-    final List<Marker> tagMarker = [];
-    if (_tappedCityNameForTag != null) {
-      final City? city = allCities.firstWhereOrNull((c) => c.name == _tappedCityNameForTag);
-      if (city != null) {
-        tagMarker.add(
-          Marker(
-            point: LatLng(city.latitude, city.longitude),
-            width: 150,
-            height: 30,
-            alignment: Alignment.centerLeft,
-            child: Transform.translate(
-              offset: Offset(
-                  _getMarkerRadius(city, cityProvider) * 1.2,
-                  -_getMarkerRadius(city, cityProvider) * 0.8
-              ),
-              child: _buildInfoTag(city, cityProvider),
-            ),
-          ),
-        );
-      }
-    }
-
-    return Stack(
+  Widget _buildTopBar(List<City> visited, CityProvider cityProvider, CountryProvider countryProvider) {
+    Widget button(IconData icon, String tip, VoidCallback onTap) => IconButton(
+      icon: Icon(icon, size: 20, color: _look.top),
+      style: IconButton.styleFrom(tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+      constraints: const BoxConstraints.tightFor(width: 40, height: 42),
+      padding: EdgeInsets.zero,
+      onPressed: onTap,
+      tooltip: tr(tip),
+    );
+    Widget pill(List<Widget> children) => Material(
+      color: _look.button,
+      elevation: _look.dark || _look.button.a < .8 ? 0 : 2,
+      shadowColor: const Color(0x55000000),
+      borderRadius: BorderRadius.circular(21),
+      clipBehavior: Clip.antiAlias,
+      child: Row(mainAxisSize: MainAxisSize.min, children: children),
+    );
+    return Row(
       children: [
-        FlutterMap(
-          mapController: _mapController,
-          options: MapOptions(
-            initialCenter: const LatLng(30, 0),
-            initialZoom: 1.0,
-            onPositionChanged: _onMapChanged,
-            onMapReady: () {
-              if (mounted) {
-                setState(() => _isMapReady = true);
-                _updateVisibleCities();
-              }
-            },
-            cameraConstraint: CameraConstraint.unconstrained(),
-            backgroundColor: Colors.white,
-            onTap: _onMapTap,
-          ),
-          children: [
-            BorderedPolygonLayer(
-              polygons: countryProvider.allCountries.expand((country) {
-                return country.polygonsData.map((polygonData) => Polygon(
-                  points: polygonData.first,
-                  holePointsList: polygonData.length > 1 ? polygonData.sublist(1) : null,
-                  color: Colors.grey.withOpacity(0.15),
-                  borderColor: Colors.white,
-                  borderStrokeWidth: 0.5,
-                  isFilled: true,
-                ));
-              }).toList(),
+        if (Navigator.of(context).canPop()) ...[
+          pill([button(Icons.arrow_back_rounded, 'Back', () => Navigator.of(context).maybePop())]),
+          const SizedBox(width: 8),
+        ],
+        Expanded(
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+              decoration: BoxDecoration(color: _look.button, borderRadius: BorderRadius.circular(21)),
+              child: Text(tr('Cities'), maxLines: 1, overflow: TextOverflow.ellipsis, style: _look.display(17, color: _look.top)),
             ),
-
-            if (_showFlags)
-              MarkerLayer(
-                markers: cityProvider.allCities
-                    .where((c) => cityProvider.isVisited(c.name))
-                    .map((city) {
-                  double radius = _getMarkerRadius(city, cityProvider);
-                  double size = radius * 4.0;
-
-                  return Marker(
-                    width: size,
-                    height: size,
-                    point: LatLng(city.latitude, city.longitude),
-                    child: Container(
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        border: Border.all(color: Colors.white, width: 1.0),
-                        boxShadow: const [
-                          BoxShadow(color: Colors.black38, blurRadius: 2.0)
-                        ],
-                      ),
-                      child: ClipOval(
-                        child: CountryFlag.fromCountryCode(
-                          city.countryIsoA2,
-                        ),
-                      ),
-                    ),
-                  );
-                }).toList(),
-              )
-            else
-              CircleLayer(
-                circles: allCities.where((c) => cityProvider.isVisited(c.name)).map((city) {
-                  Color color = _getCircleColor(city, cityProvider);
-                  return CircleMarker(
-                    point: LatLng(city.latitude, city.longitude),
-                    color: color,
-                    radius: _getMarkerRadius(city, cityProvider),
-                    useRadiusInMeter: false,
-                    borderColor: Colors.white,
-                    borderStrokeWidth: 1.0,
-                  );
-                }).toList(),
-              ),
-
-            MarkerLayer(markers: highlightMarker),
-            MarkerLayer(markers: wishlistMarkers),
-            MarkerLayer(markers: tempMarkers),
-            MarkerLayer(markers: tagMarker),
-          ],
-        ),
-
-        Positioned(
-          top: 8,
-          left: 8,
-          child: Row(
-            children: [
-              Card(
-                elevation: 2,
-                shape: const CircleBorder(),
-                color: Colors.white.withOpacity(0.9),
-                child: IconButton(
-                  icon: const Icon(Icons.settings, size: 20),
-                  constraints: const BoxConstraints(),
-                  padding: const EdgeInsets.all(8),
-                  onPressed: _showColorSettingsDialog,
-                  tooltip: tr('Color Settings'),
-                ),
-              ),
-              const SizedBox(width: 4),
-              Card(
-                elevation: 2,
-                shape: const CircleBorder(),
-                color: Colors.white.withOpacity(0.9),
-                child: IconButton(
-                  icon: Icon(_showLegend ? Icons.visibility_off : Icons.visibility, size: 20),
-                  constraints: const BoxConstraints(),
-                  padding: const EdgeInsets.all(8),
-                  onPressed: () => setState(() {
-                    _showLegend = !_showLegend;
-                    _saveColorSettings();
-                  }),
-                  tooltip: tr(_showLegend ? 'Hide Legend' : 'Show Legend'),
-                ),
-              ),
-            ],
           ),
         ),
+        const SizedBox(width: 8),
+        pill([
+          button(Icons.palette_outlined, 'Map design', () => showCityLookPicker(context, selected: _look, onSelected: _setLook)),
+          button(Icons.tune_rounded, 'Color Settings', _showColorSettingsDialog),
+          button(_showLegend ? Icons.visibility_off_outlined : Icons.visibility_outlined, _showLegend ? 'Hide Legend' : 'Show Legend', () {
+            setState(() => _showLegend = !_showLegend);
+            _saveColorSettings();
+          }),
+          button(Icons.ios_share_rounded, 'Share Map', () => CitiesMapShare.share(
+            context: context,
+            visitedCities: visited,
+            allCountries: countryProvider.allCountries,
+            visitDetails: cityProvider.visitDetails,
+            initialCenter: const LatLng(20, 0),
+            initialZoom: 1.5,
+            showFlags: true,
+            visitedColor: Colors.amber,
+            nonVisitedColor: Colors.grey,
+            populationFactor: 1.0,
+            stayFactor: 1.0,
+          )),
+          button(Icons.add_rounded, 'Add Custom City', () => _showAddCityDialog(context)),
+        ]),
+      ],
+    );
+  }
 
-        Positioned(
-          top: 8,
-          right: 8,
-          child: Row(
-            children: [
-              Card(
-                elevation: 2,
-                shape: const CircleBorder(),
-                color: Colors.white.withOpacity(0.9),
-                child: IconButton(
-                  icon: const Icon(Icons.share, size: 20),
-                  constraints: const BoxConstraints(),
-                  padding: const EdgeInsets.all(8),
-                  onPressed: () async {
-                    final cityProvider = Provider.of<CityProvider>(context, listen: false);
-                    final countryProvider = Provider.of<CountryProvider>(context, listen: false);
+  Widget _buildMap(List<City> visited, CityProvider cityProvider, CountryProvider countryProvider, EdgeInsets padding) {
+    final byName = {for (final c in cityProvider.allCities) c.name: c};
+    City? named(String? name) => name == null ? null : byName[name];
+    final pins = [
+      if (_showWishlist)
+        for (final d in cityProvider.visitDetails.values)
+          if (d.isWishlisted && byName[d.name] != null)
+            CityPin(byName[d.name]!, color: _wishlistColor, size: _getMarkerRadius(byName[d.name]!, cityProvider), heart: true),
+      for (final c in visited) CityPin(c, color: _getCircleColor(c, cityProvider), size: _getMarkerRadius(c, cityProvider)),
+    ];
+    final painted = <String>{
+      if (_look.paints)
+        for (final c in visited) ?countryProvider.countriesByIso[c.countryIsoA2]?.isoA3,
+    };
+    final tagged = named(_tappedCityNameForTag);
+    final marked = named(_highlightedCityName);
 
-                    final visitedCities = cityProvider.allCities
-                        .where((c) => cityProvider.isVisited(c.name))
-                        .toList();
-
-                    await CitiesMapShare.share(
-                      context: context,
-                      visitedCities: visitedCities,
-                      allCountries: countryProvider.allCountries,
-                      visitDetails: cityProvider.visitDetails,
-                      initialCenter: const LatLng(20, 0),
-                      initialZoom: 1.5,
-                      showFlags: true,
-                      visitedColor: Colors.amber,
-                      nonVisitedColor: Colors.grey,
-                      populationFactor: 1.0,
-                      stayFactor: 1.0,
-                    );
-                  },
-                  tooltip: tr('Share Map'),
-                ),
-              ),
-              const SizedBox(width: 4),
-              Card(
-                elevation: 2,
-                shape: const CircleBorder(),
-                color: Colors.white.withOpacity(0.9),
-                child: IconButton(
-                  icon: const Icon(Icons.add_location_alt, size: 20),
-                  constraints: const BoxConstraints(),
-                  padding: const EdgeInsets.all(8),
-                  onPressed: () => _showAddCityDialog(context),
-                  tooltip: tr('Add Custom City'),
-                ),
-              ),
-            ],
+    if (_look.globe) {
+      return Stack(
+        children: [
+          Positioned.fill(
+            child: VisitedGlobe(
+              key: _globeKey,
+              look: _look.map,
+              countries: countryProvider.allCountries,
+              visited: painted,
+              cities: [for (final c in visited) GlobeCity(c.name, c.latitude, c.longitude)],
+              pins: pins,
+              city: _look,
+              dress: _dress,
+              onTapPin: _onGlobeTap,
+              marked: marked == null ? null : (marked.latitude, marked.longitude),
+              centre: visited.isEmpty ? null : (visited.first.latitude.clamp(-40.0, 40.0), visited.first.longitude),
+              overlayPadding: EdgeInsets.only(top: padding.top + 50, bottom: 26),
+            ),
           ),
-        ),
+          if (tagged != null) Positioned(left: 40, right: 40, bottom: 40, child: Center(child: _buildInfoTag(tagged, cityProvider))),
+        ],
+      );
+    }
 
-        Positioned(
-          bottom: 10,
-          left: 10,
-          child: _showLegend ? _buildLegendWidget() : const SizedBox.shrink(),
+    Marker pin(LatLng at, Color color, IconData icon) => Marker(
+      width: 32,
+      height: 32,
+      point: at,
+      child: Icon(icon, color: color, size: 32, shadows: const [Shadow(color: Colors.black54, blurRadius: 4)]),
+    );
+    return FlutterMap(
+      mapController: _mapController,
+      options: MapOptions(
+        initialCenter: const LatLng(30, 10),
+        // 세계가 화면 너비에 꼭 맞게 시작한다.
+        initialZoom: math.max(0, math.log(MediaQuery.sizeOf(context).width / 256) / math.ln2),
+        onPositionChanged: _onMapChanged,
+        onMapReady: () {
+          if (!mounted) return;
+          setState(() => _isMapReady = true);
+          _setRegion(_region);
+        },
+        cameraConstraint: CameraConstraint.unconstrained(),
+        backgroundColor: _look.map.sea,
+        onTap: _onMapTap,
+      ),
+      children: [
+        DrawnGround(
+          look: _look.map,
+          countries: countryProvider.allCountries,
+          visited: painted,
+          // 어두운 지도에서는 국기가 돋보이게 나라는 조금만 밝힌다.
+          tints: _look == CityLook.slate ? {for (final iso in painted) iso: const Color(0xFF5A6B82)} : const {},
         ),
+        CityPinLayer(key: _pinKey, pins: pins, look: _look, dress: _dress),
+        MarkerLayer(markers: [
+          if (marked != null) pin(LatLng(marked.latitude, marked.longitude), _look.dark ? Colors.white : Colors.blueGrey, Icons.location_on),
+          if (_tappedLocation != null) pin(_tappedLocation!, Colors.red, Icons.pin_drop),
+          if (tagged != null)
+            Marker(
+              point: LatLng(tagged.latitude, tagged.longitude),
+              width: 170,
+              height: 34,
+              alignment: Alignment.topCenter,
+              child: Center(child: _buildInfoTag(tagged, cityProvider)),
+            ),
+        ]),
       ],
     );
   }
@@ -1163,7 +1126,7 @@ class _CitiesScreenState extends State<CitiesScreen> {
 
     switch (_colorMode) {
       case CitiesColorMode.byVisits:
-        return _byVisitRanges.lastWhere((r) => details!.visitDateRanges.length >= r.from, orElse: () => _byVisitRanges.last).color;
+        return _byVisitRanges.lastWhere((r) => details!.visitDateRanges.length >= r.from, orElse: () => _byVisitRanges.first).color;
       case CitiesColorMode.byDuration:
         int totalDays = details.totalDurationInDays();
 
@@ -1195,9 +1158,10 @@ class _CitiesScreenState extends State<CitiesScreen> {
 
 
       case CitiesColorMode.byRating:
-        final rating = details!.rating;
+        // 예전 티어 화면은 별점을 10점 만점으로 저장했다.
+        final rating = details!.rating > 5 ? details.rating / 2 : details.rating;
         if (rating == 0.0) return _unknownRatingColor;
-        return _byRatingRanges.firstWhere((r) => rating >= r.rating, orElse: () => _byRatingRanges.last).color;
+        return _byRatingRanges.lastWhere((r) => rating >= r.rating, orElse: () => _byRatingRanges.first).color;
       case CitiesColorMode.byContinent:
         final continent = city.continent;
         return _byContinentColors[continent] ?? Colors.grey.shade500;
@@ -1211,533 +1175,295 @@ class _CitiesScreenState extends State<CitiesScreen> {
     }
   }
 
-  Widget _buildChecklistSection(CityProvider cityProvider, CountryProvider countryProvider) {
-    return Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.all(8.0),
-          child: Row(children: [
-            Expanded(child: TextField(
-            controller: _searchController,
-            decoration: InputDecoration(
-              labelText: tr('Search Cities'),
-              prefixIcon: const Icon(Icons.search),
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-              suffixIcon: _searchController.text.isNotEmpty
-                  ? IconButton(
-                  icon: const Icon(Icons.clear),
-                  onPressed: () => _searchController.clear())
-                  : null,
+  Widget _buildSearch(CityProvider cityProvider, CountryProvider countryProvider) => Padding(
+    padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+    child: Row(children: [
+      Expanded(
+        child: TextField(
+          controller: _searchController,
+          style: TextStyle(fontSize: 15.5, color: _look.ink),
+          cursorColor: _look.ink,
+          textInputAction: TextInputAction.search,
+          decoration: InputDecoration(
+            hintText: tr('Search Cities'),
+            hintStyle: TextStyle(fontSize: 15.5, color: _look.mute),
+            prefixIcon: Icon(Icons.search_rounded, color: _look.ink),
+            filled: true,
+            fillColor: _look.soft,
+            isDense: true,
+            contentPadding: const EdgeInsets.symmetric(vertical: 13),
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(24), borderSide: BorderSide.none),
+            suffixIcon: ListenableBuilder(
+              listenable: _searchController,
+              builder: (context, _) => _searchController.text.isEmpty
+                  ? const SizedBox.shrink()
+                  : IconButton(icon: Icon(Icons.close_rounded, color: _look.mute), onPressed: _searchController.clear),
             ),
-            )),
-            const SizedBox(width: 8),
-            RegionFilterButton(
-              filter: _region,
-              accent: Colors.amber,
-              showCity: false,
-              places: () => cityProvider.allCities
-                  .map((c) => _placeOf(c, countryProvider)),
-              onChanged: _setRegion,
-            ),
-          ]),
-        ),
-        _buildFilterSwitches(),
-        Expanded(
-          child: ListView.builder(
-            itemCount: _visibleCities.length,
-            itemBuilder: (context, index) {
-              final city = _visibleCities[index];
-              final countryName = city.country;
-              final detail = cityProvider.visitDetails[city.name];
-              final bool isWishlisted = detail?.isWishlisted ?? false;
-              final Color wishlistColor = _wishlistColor;
-              final bool showWishlistControls = _showWishlist;
-
-
-              return CityVisitControlTile(
-                key: ValueKey(city.name),
-                city: city,
-                countryName: countryName,
-                onTap: () => _showCityDetailsModal(city, cityProvider),
-                onCenterMap: () {
-                  setState(() {
-                    _mapController.move(LatLng(city.latitude, city.longitude), max(7.0, _mapController.camera.zoom));
-                    _highlightedCityName = city.name;
-                    _tappedLocation = null;
-                  });
-                },
-                onToggleWishlist: () {
-                  cityProvider.toggleCityWishlistStatus(city.name);
-                },
-                onToggleVisited: (bool value) async {
-                  final provider = Provider.of<CityProvider>(context, listen: false);
-                  if (value) {
-                    provider.setVisitedStatus(city.name, true);
-                  } else {
-                    final visitDetails = provider.visitDetails[city.name];
-                    if (visitDetails != null && visitDetails.visitDateRanges.isNotEmpty) {
-                      final int recordCount = visitDetails.visitDateRanges.length;
-
-                      final bool? confirm = await showDialog<bool>(
-                        context: context,
-                        builder: (context) => AlertDialog(
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-                          title: Text(tr('Confirm Removal'), style: GoogleFonts.poppins(fontWeight: FontWeight.bold, color: Colors.black87)),
-                          content: Text(
-                              tr('Are you sure you want to remove all $recordCount visit records for ${city.name}?', entities: [city.name]),
-                              style: GoogleFonts.poppins(color: Colors.black54)),
-                          actions: [
-                            TextButton(
-                              onPressed: () => Navigator.pop(context, false),
-                              child: Text(tr('Cancel'), style: GoogleFonts.poppins(color: Colors.grey)),
-                            ),
-                            TextButton(
-                              onPressed: () => Navigator.pop(context, true),
-                              child: Text(tr('Yes, Remove'), style: GoogleFonts.poppins(color: Colors.redAccent, fontWeight: FontWeight.bold)),
-                            ),
-                          ],
-                        ),
-                      );
-
-                      if (confirm == true) {
-                        provider.clearVisitHistory(city.name);
-                      }
-                    } else {
-                      provider.setVisitedStatus(city.name, false);
-                    }
-                  }
-                },
-                isWishlisted: isWishlisted,
-                wishlistColor: wishlistColor,
-                showWishlistControls: showWishlistControls,
-              );
-            },
           ),
         ),
-      ],
+      ),
+      const SizedBox(width: 8),
+      RegionFilterButton(
+        filter: _region,
+        accent: _look.accent,
+        idle: _look.soft,
+        idleInk: _look.ink,
+        showCity: false,
+        places: () => cityProvider.allCities.map((c) => _placeOf(c, countryProvider)),
+        onChanged: _setRegion,
+      ),
+    ]),
+  );
+
+  /// 판 맨 위: 간 도시와 나라 수.
+  Widget _buildHeading(List<City> visited, CityProvider cityProvider, CountryProvider countryProvider) {
+    if (_look.row == CityRowKind.poster) {
+      // 고른 대륙의 이름을 크게.
+      visited = [for (final c in visited) if (_region.matches(_placeOf(c, countryProvider))) c];
+    }
+    final countries = {for (final c in visited) c.countryIsoA2}.length;
+    final cities = tripCount(visited.length, '1 city', '{0} cities'), lands = tripCount(countries, '1 country', '{0} countries');
+    if (_look.row == CityRowKind.poster) {
+      final country = _region.country == null ? null : countryProvider.countriesByIso[_region.country]?.name;
+      final name = country != null ? AppLocale.instance.countryName(country) : tr(_region.continent ?? 'World');
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(18, 0, 18, 8),
+        child: Row(children: [
+          Expanded(child: FittedBox(alignment: Alignment.centerLeft, fit: BoxFit.scaleDown, child: Text(name.toUpperCase(), style: _look.display(46)))),
+          const SizedBox(width: 12),
+          Text('$cities\n$lands', textAlign: TextAlign.right, style: _look.display(17)),
+        ]),
+      );
+    }
+    if (_look.row == CityRowKind.glass) {
+      final days = visited.fold(0, (n, c) => n + (cityProvider.visitDetails[c.name]?.totalDurationInDays() ?? 0));
+      Widget box(int n, String label) => Expanded(
+        child: Container(
+          margin: const EdgeInsets.symmetric(horizontal: 4),
+          padding: const EdgeInsets.fromLTRB(14, 8, 8, 9),
+          decoration: BoxDecoration(color: _look.soft, borderRadius: BorderRadius.circular(18), border: Border.all(color: Colors.white)),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(NumberFormat.decimalPattern().format(n), style: _look.display(22)),
+            Text(tr(label), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: _look.mute)),
+          ]),
+        ),
+      );
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(12, 2, 12, 11),
+        child: Row(children: [box(visited.length, 'Cities'), box(countries, 'Countries'), box(days, 'Days')]),
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 2, 20, 12),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: Text.rich(
+          TextSpan(children: [
+            TextSpan(text: cities, style: _look.row == CityRowKind.strip ? TextStyle(fontSize: 25, fontWeight: FontWeight.w700, color: _look.ink) : _look.display(25)),
+            TextSpan(text: '   $lands', style: TextStyle(fontSize: 15, color: _look.mute)),
+          ]),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+      ),
     );
   }
 
-  void _showMemoAndPhotoDialog(BuildContext context, String cityName, String initialMemo, List<String> initialPhotos, Function(String, List<String>) onSave) {
-    final TextEditingController memoController = TextEditingController(text: initialMemo);
-    List<String> currentPhotos = List.from(initialPhotos);
-
-    void _pickImage(ImageSource source, StateSetter setStateDialog) async {
-      final picker = ImagePicker();
-      final pickedFile = await picker.pickImage(source: source);
-      if (pickedFile != null) {
-        setStateDialog(() {
-          currentPhotos.add(pickedFile.path);
-        });
-      }
-    }
-
-    Widget _buildPhotoPreview(String photoPath, int index, StateSetter setStateDialog) {
-      final file = File(photoPath);
-      bool fileExists = file.existsSync();
-      return Stack(
-        children: [
-          Container(
-            width: 80,
-            height: 80,
-            decoration: BoxDecoration(
-              color: Colors.grey.shade200,
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: Colors.grey.shade400),
+  Widget _buildSheet(List<City> visited, CityProvider cityProvider, CountryProvider countryProvider, double height) {
+    void drag(DragUpdateDetails d) => setState(() => _mapShare = (_mapShare + d.primaryDelta! / height).clamp(.2, .78));
+    final bottom = math.max(MediaQuery.paddingOf(context).bottom, MediaQuery.viewInsetsOf(context).bottom);
+    return Container(
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: _look.sheet,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+        gradient: _look == CityLook.glass
+            ? const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFFE3E8F8), Color(0xFFF0EAF8), Color(0xFFFBE6EA)])
+            : null,
+        boxShadow: const [BoxShadow(color: Color(0x1A0F172A), blurRadius: 18, offset: Offset(0, -4))],
+      ),
+      child: Material(
+        type: MaterialType.transparency,
+        child: Column(
+          children: [
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onVerticalDragUpdate: drag,
+              child: Column(children: [
+                Container(width: 40, height: 4, margin: const EdgeInsets.fromLTRB(0, 9, 0, 13), decoration: BoxDecoration(color: _look.ink.withValues(alpha: .2), borderRadius: BorderRadius.circular(2))),
+                _buildHeading(visited, cityProvider, countryProvider),
+              ]),
             ),
-            child: fileExists
-                ? ClipRRect(
-              borderRadius: BorderRadius.circular(8),
-              child: Image.file(file, fit: BoxFit.cover),
-            )
-                : const Center(
-              child: Icon(Icons.error_outline, color: Colors.red),
+            _buildSearch(cityProvider, countryProvider),
+            _buildFilters(),
+            Expanded(
+              child: _visibleCities.isEmpty
+                  ? _buildEmpty()
+                  : ListView.builder(
+                      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+                      padding: EdgeInsets.only(bottom: bottom + 16),
+                      itemCount: _visibleCities.length,
+                      itemBuilder: (context, i) => _look.row == CityRowKind.grouped
+                          ? _buildGrouped(i, cityProvider, countryProvider)
+                          : _buildRow(_visibleCities[i], cityProvider, countryProvider),
+                    ),
             ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildEmpty() => Center(
+    child: Padding(
+      padding: const EdgeInsets.all(24),
+      child: Text(tr('No cities found'), textAlign: TextAlign.center, style: TextStyle(fontSize: 15, color: _look.mute)),
+    ),
+  );
+
+  /// 나라별 묶음의 한 줄. 나라의 첫 도시 위에 나라 이름이 온다.
+  Widget _buildGrouped(int i, CityProvider cityProvider, CountryProvider countryProvider) {
+    final city = _visibleCities[i], iso = city.countryIsoA2;
+    final first = i == 0 || _visibleCities[i - 1].countryIsoA2 != iso;
+    final last = i == _visibleCities.length - 1 || _visibleCities[i + 1].countryIsoA2 != iso;
+    final row = _buildRow(city, cityProvider, countryProvider);
+    const round = Radius.circular(22);
+    return Container(
+      margin: EdgeInsets.fromLTRB(16, 0, 16, last ? 10 : 0),
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(color: _look.soft, borderRadius: BorderRadius.vertical(top: first ? round : Radius.zero, bottom: last ? round : Radius.zero)),
+      child: Material(
+        type: MaterialType.transparency,
+        child: !first ? Padding(padding: EdgeInsets.only(bottom: last ? 6 : 0), child: row) : Column(children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 12, 18, 6),
+            child: Row(children: [
+              SizedBox(width: 40, height: 40, child: ClipOval(child: CountryFlag.fromCountryCode(iso))),
+              const SizedBox(width: 12),
+              Expanded(child: Text(AppLocale.instance.countryName(city.country), maxLines: 1, overflow: TextOverflow.ellipsis, style: _look.display(16.5))),
+              Text(tripCount(_visibleCities.where((c) => c.countryIsoA2 == iso).length, '1 city', '{0} cities'), style: TextStyle(fontSize: 13.5, color: _look.mute)),
+            ]),
           ),
-          Positioned(
-            top: -8,
-            right: -8,
-            child: IconButton(
-              icon: const Icon(Icons.remove_circle, color: Colors.red, size: 20),
-              onPressed: () {
-                setStateDialog(() {
-                  currentPhotos.removeAt(index);
-                });
-              },
-            ),
+          Padding(padding: EdgeInsets.only(bottom: last ? 6 : 0), child: row),
+        ]),
+      ),
+    );
+  }
+
+  /// 넘기는 큰 카드. 넘기면 지도도 그 도시로 간다.
+  List<Widget> _buildSlides(CityProvider cityProvider, CountryProvider countryProvider, EdgeInsets padding) => [
+    Positioned(left: 0, right: 0, top: padding.top + 58, child: _buildSearch(cityProvider, countryProvider)),
+    Positioned(
+      left: 0,
+      right: 0,
+      bottom: math.max(padding.bottom + 14, MediaQuery.viewInsetsOf(context).bottom + 8),
+      child: Column(children: [
+        _buildFilters(),
+        SizedBox(
+          height: 250,
+          child: _visibleCities.isEmpty
+              ? _buildEmpty()
+              : PageView.builder(
+                  key: ValueKey(Object.hash(_visibleCities.length, _visibleCities.first.name)),
+                  controller: _pages,
+                  itemCount: _visibleCities.length,
+                  onPageChanged: (i) => _goTo(_visibleCities[i], math.max(3.6, _mapController.camera.zoom)),
+                  itemBuilder: (context, i) => _buildRow(_visibleCities[i], cityProvider, countryProvider),
+                ),
+        ),
+      ]),
+    ),
+  ];
+
+  Widget _buildRow(City city, CityProvider cityProvider, CountryProvider countryProvider) {
+    final visited = cityProvider.isVisited(city.name);
+    return CityLookRow(
+      key: ValueKey(city.name),
+      look: _look,
+      city: city,
+      detail: cityProvider.visitDetails[city.name],
+      visited: visited,
+      wishColor: _wishlistColor,
+      barColor: visited ? _getCircleColor(city, cityProvider) : Colors.transparent,
+      showWish: _showWishlist,
+      tint: _look.row == CityRowKind.tint ? DrawnShapes.of(countryProvider.allCountries).atlasColor(city.countryIsoA2, been: visited) : null,
+      onTap: () => _showCityDetailsModal(city, cityProvider),
+      onCenter: () {
+        _goTo(city, _look.globe || !_isMapReady ? 7 : max(7.0, _mapController.camera.zoom));
+        setState(() {
+          _highlightedCityName = city.name;
+          _tappedLocation = null;
+        });
+      },
+      onWish: () => cityProvider.toggleCityWishlistStatus(city.name),
+      onVisited: (value) => _setVisited(city, value),
+    );
+  }
+
+  Future<void> _setVisited(City city, bool value) async {
+    final provider = Provider.of<CityProvider>(context, listen: false);
+    if (value) {
+      provider.setVisitedStatus(city.name, true);
+      return;
+    }
+    final visitDetails = provider.visitDetails[city.name];
+    if (visitDetails == null || visitDetails.visitDateRanges.isEmpty) {
+      provider.setVisitedStatus(city.name, false);
+      return;
+    }
+    final int recordCount = visitDetails.visitDateRanges.length;
+    final bool? confirm = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: Text(tr('Confirm Removal'), style: GoogleFonts.poppins(fontWeight: FontWeight.bold, color: Colors.black87)),
+        content: Text(
+            tr('Are you sure you want to remove all $recordCount visit records for ${cityLabel(city.name)}?', entities: [cityLabel(city.name)]),
+            style: GoogleFonts.poppins(color: Colors.black54)),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: Text(tr('Cancel'), style: GoogleFonts.poppins(color: Colors.grey)),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(tr('Yes, Remove'), style: GoogleFonts.poppins(color: Colors.redAccent, fontWeight: FontWeight.bold)),
           ),
         ],
-      );
-    }
-
-    showDialog(
-      context: context,
-      builder: (dialogContext) {
-        return StatefulBuilder(
-          builder: (context, setStateDialog) {
-            return AlertDialog(
-              title: Text(tr('Memo & Photos for $cityName', entities: [cityName])),
-              content: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    TextFormField(
-                      controller: memoController,
-                      maxLines: 3,
-                      decoration:  InputDecoration(
-                        labelText: tr('Memo'),
-                        border: OutlineInputBorder(),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                     Text(tr('Photos:'), style: TextStyle(fontWeight: FontWeight.bold)),
-                    const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 10,
-                      runSpacing: 10,
-                      children: [
-                        GestureDetector(
-                          onTap: () {
-                            showModalBottomSheet(
-                              context: context,
-                              builder: (modalContext) => SafeArea(
-                                child: Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    ListTile(
-                                      leading: const Icon(Icons.photo_library),
-                                      title:  Text(tr('Photo Library')),
-                                      onTap: () {
-                                        Navigator.pop(modalContext);
-                                        _pickImage(ImageSource.gallery, setStateDialog);
-                                      },
-                                    ),
-                                    ListTile(
-                                      leading: const Icon(Icons.photo_camera),
-                                      title:  Text(tr('Camera')),
-                                      onTap: () {
-                                        Navigator.pop(modalContext);
-                                        _pickImage(ImageSource.camera, setStateDialog);
-                                      },
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            );
-                          },
-                          child: Container(
-                            width: 80,
-                            height: 80,
-                            decoration: BoxDecoration(
-                              color: Colors.grey.shade100,
-                              border: Border.all(color: Colors.grey.shade400),
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: const Center(child: Icon(Icons.add_a_photo, color: Colors.blue)),
-                          ),
-                        ),
-                        ...currentPhotos.asMap().entries.map((entry) {
-                          return _buildPhotoPreview(entry.value, entry.key, setStateDialog);
-                        }).toList(),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(dialogContext),
-                  child:  Text(tr('Cancel')),
-                ),
-                ElevatedButton(
-                  onPressed: () {
-                    onSave(memoController.text, currentPhotos);
-                    Navigator.pop(dialogContext);
-                  },
-                  child:  Text(tr('Save')),
-                ),
-              ],
-            );
-          },
-        );
-      },
+      ),
     );
+    if (confirm == true) provider.clearVisitHistory(city.name);
   }
 
   void _showCityDetailsModal(City city, CityProvider cityProvider) {
-    _mapController.move(LatLng(city.latitude, city.longitude), 5.0);
+    _goTo(city, 5);
     setState(() {
       _highlightedCityName = null;
       _tappedLocation = null;
       _tappedCityNameForTag = null;
     });
 
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      isDismissible: false,
-      enableDrag: false,
-      backgroundColor: Colors.transparent,
-      builder: (BuildContext sheetContext) {
-        return Consumer2<CityProvider, CountryProvider>(
-          builder: (context, provider, countryProvider, child) {
-            final cityVisitDetail = provider.visitDetails[city.name];
-            final hasLived = cityVisitDetail?.hasLived ?? false;
-            final isHome = provider.getCityHomeStatus(city.name);
-            final isVisited = provider.isVisited(city.name);
-            final isWishlisted = cityVisitDetail?.isWishlisted ?? false;
-
-            final tappedCityCountry = countryProvider.allCountries.firstWhereOrNull(
-                  (c) => c.isoA2 == city.countryIsoA2,
-            );
-
-            final countryName = tappedCityCountry?.name ?? city.countryIsoA2;
-            final headerColor = tappedCityCountry?.themeColor ?? Theme.of(context).primaryColor;
-
-            const headerTextColor = Colors.white;
-
-            return Container(
-              decoration: const BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-              ),
-              child: FractionallySizedBox(
-                heightFactor: 0.85,
-                child: Column(
-                  children: [
-                  CityTourButton(city: city.name, countryCode: city.countryIsoA2, latitude: city.latitude, longitude: city.longitude),
-                    ClipRRect(
-                      borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-                      child: Stack(
-                        children: [
-                          Positioned.fill(
-                            child: Container(
-                              decoration: BoxDecoration(
-                                gradient: LinearGradient(
-                                  begin: Alignment.topLeft,
-                                  end: Alignment.bottomRight,
-                                  colors: [
-                                    headerColor,
-                                    headerColor.withOpacity(0.9),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-                          Positioned.fill(
-                            child: Container(
-                              decoration: BoxDecoration(
-                                gradient: LinearGradient(
-                                  begin: Alignment.topCenter,
-                                  end: Alignment.bottomCenter,
-                                  colors: [
-                                    Colors.black.withOpacity(0.3),
-                                    Colors.black.withOpacity(0.8),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Row(
-                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                  children: [
-                                    Flexible(
-                                      child: TextButton(
-                                        onPressed: () {
-                                          Navigator.pop(sheetContext);
-                                        },
-                                        child:  Text(tr('Cancel'), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: headerTextColor, fontWeight: FontWeight.bold)),
-                                      ),
-                                    ),
-                                    Flexible(
-                                      child: ElevatedButton(
-                                        onPressed: () {
-                                          Navigator.pop(sheetContext);
-                                        },
-                                        style: ElevatedButton.styleFrom(
-                                          backgroundColor: headerTextColor,
-                                        ),
-                                        child: Text(tr('Done'), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.bold, color: headerColor)),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 12),
-                                Row(
-                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                  children: [
-                                    Expanded(
-                                      child: Row(
-                                        children: [
-                                          Flexible(
-                                            child: Text(
-                                              city.name,
-                                              style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold, color: headerTextColor, fontSize: 26),
-                                              overflow: TextOverflow.ellipsis,
-                                            ),
-                                          ),
-                                          const SizedBox(width: 8),
-                                          if (isVisited)
-                                            const Icon(Icons.check_circle, color: headerTextColor, size: 24),
-                                        ],
-                                      ),
-                                    ),
-                                    IconButton(
-                                      icon: const Icon(Icons.note_alt_outlined, color: headerTextColor),
-                                      onPressed: () {
-                                        final memo = provider.visitDetails[city.name]?.memo ?? '';
-                                        final photos = provider.visitDetails[city.name]?.photos ?? [];
-                                        _showMemoAndPhotoDialog(context, city.name, memo, photos, (newMemo, newPhotos) {
-                                          provider.updateCityMemoAndPhotos(city.name, newMemo, newPhotos);
-                                        });
-                                      },
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 6),
-                                Text(
-                                  tr('$countryName | Lived: ${hasLived ? 'Yes' : 'No'} | Home: ${isHome ? 'Yes' : 'No'} | Wishlist: ${isWishlisted ? 'Yes' : 'No'}'),
-                                  style: Theme.of(context).textTheme.titleSmall?.copyWith(color: headerTextColor.withOpacity(0.8)),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Expanded(
-                      child: SingleChildScrollView(
-                        padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom),
-                        child: _buildCityDetailsContent(context, city, provider),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            );
-          },
-        );
-      },
-    );
+    city_detail.showCityDetailModal(context, city);
   }
 
-  Widget _buildCityDetailsContent(BuildContext context, City city, CityProvider provider) {
-    final cityVisitDetail = provider.visitDetails[city.name];
-    final hasLived = cityVisitDetail?.hasLived ?? false;
-    final isHome = provider.getCityHomeStatus(city.name);
-    final isWishlisted = cityVisitDetail?.isWishlisted ?? false;
-    final visitedCount = cityVisitDetail?.visitDateRanges.length ?? 0;
-    final totalDuration = cityVisitDetail?.totalDurationInDays() ?? 0;
-    final rating = cityVisitDetail?.rating ?? 0.0;
-    final wishlistColor = _wishlistColor;
-
-
-    return Padding(
-      padding: const EdgeInsets.all(16.0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.start,
-            children: [
-              Expanded(
-                child: Row(
-                children: [
-                IconButton(
-                  visualDensity: VisualDensity.compact,
-                  padding: const EdgeInsets.symmetric(horizontal: 2),
-                  icon: Icon(
-                    isHome ? Icons.home_rounded : Icons.home_outlined,
-                    color: isHome ? Theme.of(context).primaryColor : Colors.grey,
-                  ),
-                  onPressed: () {
-                    provider.setCityHomeStatus(city.name, !isHome);
-                  },
-                ),
-                const SizedBox(width: 6),
-                 Flexible(child: Text(tr('Lived:'), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14))),
-                const SizedBox(width: 4),
-                Checkbox(
-                  visualDensity: VisualDensity.compact,
-                  value: hasLived,
-                  onChanged: (bool? value) {
-                    provider.toggleCityLivedStatus(city.name);
-                  },
-                ),
-                const SizedBox(width: 16),
-                IconButton(
-                  visualDensity: VisualDensity.compact,
-                  padding: const EdgeInsets.symmetric(horizontal: 2),
-                  icon: Icon(
-                    isWishlisted ? Icons.favorite : Icons.favorite_border,
-                    color: isWishlisted ? wishlistColor : Colors.grey,
-                  ),
-                  onPressed: () {
-                    provider.toggleCityWishlistStatus(city.name);
-                  },
-                ),
-                ],
-                ),
-              ),
-              _StarRating(
-                rating: cityVisitDetail?.rating ?? 0.0,
-                onRatingChanged: (rating) {
-                  provider.setCityRating(city.name, rating);
-                },
-              ),
-            ],
-          ),
-          const Divider(height: 20),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Flexible(
-                child: Text(
-                  tr('History ($visitedCount visits, $totalDuration days)'),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.titleSmall,
-                ),
-              ),
-              OutlinedButton.icon(
-                icon: const Icon(Icons.add),
-                label:  Text(tr('Add Visit')),
-                onPressed: () {
-                  provider.addCityDateRange(city.name);
-                },
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          if (cityVisitDetail != null && cityVisitDetail.visitDateRanges.isNotEmpty)
-            ...cityVisitDetail.visitDateRanges.asMap().entries.map((entry) {
-              final index = entry.key;
-              final dateRange = entry.value;
-              return _CityVisitDetailEditorSheet(
-                key: ValueKey('${city.name}_visit_$index'),
-                range: dateRange,
-                onSave: (updatedRange) {
-                  provider.updateCityDateRange(city.name, index, updatedRange);
-                },
-                onDelete: () {
-                  provider.removeCityDateRange(city.name, index);
-                },
-              );
-            }).toList()
-          else
-             Center(child: Text(tr('No visits recorded.'))),
-        ],
-      ),
-    );
-  }
 
   Widget _buildLegendWidget() {
+    if (_colorMode == CitiesColorMode.sameColor) {
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
+        decoration: BoxDecoration(color: _look.button, borderRadius: BorderRadius.circular(14)),
+        child: Wrap(spacing: 12, children: [
+          for (final (show, color, name) in [
+            (_showHome, _homeColor, 'Home'), (_showLived, _livedColor, 'Lived'), (_showWishlist, _wishlistColor, 'Wishlist'), (true, _sameColor, 'Visited'),
+          ])
+            if (show) Row(mainAxisSize: MainAxisSize.min, children: [
+              Container(width: 8, height: 8, decoration: BoxDecoration(color: color, shape: BoxShape.circle, border: _look.dark ? Border.all(color: Colors.white54, width: .7) : null)),
+              const SizedBox(width: 5),
+              Text(tr(name), style: TextStyle(fontSize: 12, color: _look.top)),
+            ]),
+        ]),
+      );
+    }
     return Card(
       elevation: 4,
       child: Padding(
@@ -1896,6 +1622,7 @@ class _CitiesScreenState extends State<CitiesScreen> {
   void _showColorSettingsDialog() {
     var tempSizingMode = _sizingMode;
     var tempFixedMarkerRadius = _fixedMarkerRadius;
+    var tempPinScale = _pinScale;
 
     var tempColorMode = _colorMode;
     var tempHomeColor = _homeColor;
@@ -2017,6 +1744,7 @@ class _CitiesScreenState extends State<CitiesScreen> {
       setState(() {
         _sizingMode = tempSizingMode;
         _fixedMarkerRadius = tempFixedMarkerRadius;
+        _pinScale = tempPinScale;
 
         _colorMode = tempColorMode;
         _homeColor = tempHomeColor;
@@ -2037,7 +1765,7 @@ class _CitiesScreenState extends State<CitiesScreen> {
           range.controller.dispose();
         }
         for (var range in tempByVisitRanges) {
-          range.from = int.parse(range.controller.text);
+          range.from = int.tryParse(range.controller.text) ?? range.from;
         }
         _byVisitRanges = tempByVisitRanges;
 
@@ -2046,7 +1774,7 @@ class _CitiesScreenState extends State<CitiesScreen> {
         }
         for (int i = 0; i < tempByDurationRanges.length; i++) {
           final range = tempByDurationRanges[i];
-          range.fromDays = i == 0 ? 0 : int.parse(range.controller.text);
+          range.fromDays = i == 0 ? 0 : int.tryParse(range.controller.text) ?? range.fromDays;
         }
         _byDurationRanges = tempByDurationRanges;
 
@@ -2168,6 +1896,22 @@ class _CitiesScreenState extends State<CitiesScreen> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(tr('Pin size'), style: const TextStyle(fontWeight: FontWeight.bold)),
+                        Text('${(tempPinScale * 100).round()}%'),
+                      ],
+                    ),
+                    Slider(
+                      value: tempPinScale,
+                      min: .5,
+                      max: 2.5,
+                      divisions: 20,
+                      label: '${(tempPinScale * 100).round()}%',
+                      onChanged: (value) => setStateDialog(() => tempPinScale = value),
+                    ),
+                    const Divider(),
                      Text(tr('Marker Style'), style: TextStyle(fontWeight: FontWeight.bold)),
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -2599,39 +2343,6 @@ class _CitiesScreenState extends State<CitiesScreen> {
   }
 }
 
-class _StarRating extends StatelessWidget {
-  final double rating;
-  final void Function(double) onRatingChanged;
-  final double size;
-
-  const _StarRating({
-    required this.rating,
-    required this.onRatingChanged,
-    this.size = 28.0,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    Localizations.maybeLocaleOf(context);
-    return RatingBar.builder(
-      initialRating: rating,
-      minRating: 0.5,
-      direction: Axis.horizontal,
-      allowHalfRating: true,
-      itemCount: 5,
-      itemSize: size,
-      itemBuilder: (context, _) => const Icon(
-        Icons.star,
-        color: Colors.amber,
-      ),
-      onRatingUpdate: (rating) {
-        onRatingChanged(rating);
-      },
-    );
-  }
-}
-
-
 class CityVisitControlTile extends StatelessWidget {
   final City city;
   final String countryName;
@@ -2692,7 +2403,7 @@ class CityVisitControlTile extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text(city.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                    Text(cityLabel(city.name), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
                     const SizedBox(height: 2),
                     Text(
                         tr('$countryName  ${NumberFormat.compact().format(city.population)}'),
@@ -2745,874 +2456,6 @@ class CityVisitControlTile extends StatelessWidget {
   }
 }
 
-class _CityVisitDetailEditorSheet extends StatefulWidget {
-  final DateRange range;
-  final ValueChanged<DateRange> onSave;
-  final VoidCallback onDelete;
-
-  const _CityVisitDetailEditorSheet({
-    super.key,
-    required this.range,
-    required this.onSave,
-    required this.onDelete,
-  });
-
-  @override
-  State<_CityVisitDetailEditorSheet> createState() =>
-      _CityVisitDetailEditorSheetState();
-}
-
-class _CityVisitDetailEditorSheetState extends State<_CityVisitDetailEditorSheet> {
-  late final TextEditingController _titleController;
-  late final TextEditingController _memoController;
-  late final TextEditingController _durationController;
-  late bool _isLayover;
-  late bool _isTransfer;
-
-  int? _arrivalYear, _arrivalMonth, _arrivalDay;
-  int? _departureYear, _departureMonth, _departureDay;
-  List<String> _currentPhotos = [];
-  late final TextEditingController _citiesController;
-
-  final ExpansionTileController _expansionTileController = ExpansionTileController();
-
-
-  @override
-  void initState() {
-    super.initState();
-    _titleController = TextEditingController(text: widget.range.title);
-    _memoController = TextEditingController(text: widget.range.memo);
-    _isLayover = widget.range.isLayover;
-    _isTransfer = widget.range.isTransfer;
-    _currentPhotos = List.from(widget.range.photos);
-    _citiesController = TextEditingController(text: widget.range.cities.join(', '));
-
-    _arrivalYear = widget.range.arrival?.year;
-    _arrivalMonth = widget.range.arrival?.month;
-    _arrivalDay = widget.range.arrival?.day;
-
-    _departureYear = widget.range.departure?.year;
-    _departureMonth = widget.range.departure?.month;
-    _departureDay = widget.range.departure?.day;
-
-    if (widget.range.userDefinedDuration != null) {
-      _durationController = TextEditingController(text: widget.range.userDefinedDuration.toString());
-    } else {
-      final calculatedDuration = _calculateDuration();
-      _durationController = TextEditingController(
-        text: calculatedDuration?.toString() ?? (widget.range.isDurationUnknown ? 'Unknown' : ''),
-      );
-    }
-  }
-
-  @override
-  void dispose() {
-    _titleController.dispose();
-    _memoController.dispose();
-    _durationController.dispose();
-    _citiesController.dispose();
-    super.dispose();
-  }
-
-  int? _calculateDuration() {
-    if (_arrivalYear == null || _arrivalMonth == null || _arrivalDay == null ||
-        _departureYear == null || _departureMonth == null || _departureDay == null) {
-      return null;
-    }
-
-    final arrivalDate = DateTime(_arrivalYear!, _arrivalMonth!, _arrivalDay!);
-    final departureDate = DateTime(_departureYear!, _departureMonth!, _departureDay!);
-
-    if (departureDate.isBefore(arrivalDate)) {
-      return null;
-    }
-    return departureDate.difference(arrivalDate).inDays + 1;
-  }
-
-  void _handleSave() {
-    final userDuration = int.tryParse(_durationController.text);
-
-    if (_arrivalYear != null && _arrivalMonth != null && _arrivalDay != null &&
-        _departureYear != null && _departureMonth != null && _departureDay != null) {
-      final arrivalDate = DateTime(_arrivalYear!, _arrivalMonth!, _arrivalDay!);
-      final departureDate = DateTime(_departureYear!, _departureMonth!, _departureDay!);
-      if (departureDate.isBefore(arrivalDate)) {
-        ScaffoldMessenger.of(context).showSnackBar(
-           SnackBar(content: Text(tr('Departure date cannot be before arrival date.'))),
-        );
-        return;
-      }
-    }
-
-    final isAllDatesKnown = _arrivalYear != null && _arrivalMonth != null && _arrivalDay != null &&
-        _departureYear != null && _departureMonth != null && _departureDay != null;
-
-    final calculatedDuration = isAllDatesKnown ? _calculateDuration() : null;
-    final finalDuration = userDuration ?? calculatedDuration;
-
-    final updatedRange = widget.range.copyWith(
-      title: _titleController.text,
-      memo: _memoController.text,
-      isLayover: _isLayover,
-      isTransfer: _isTransfer,
-      userDefinedDuration: finalDuration,
-      isDurationUnknown: finalDuration == null || finalDuration <= 0,
-      arrival: _arrivalYear != null && _arrivalMonth != null && _arrivalDay != null
-          ? DateTime(_arrivalYear!, _arrivalMonth!, _arrivalDay!)
-          : null,
-      departure: _departureYear != null && _departureMonth != null && _departureDay != null
-          ? DateTime(_departureYear!, _departureMonth!, _departureDay!)
-          : null,
-      photos: _currentPhotos,
-    );
-    widget.onSave(updatedRange);
-    _expansionTileController.collapse();
-  }
-
-  void _pickImage(ImageSource source) async {
-    final picker = ImagePicker();
-    final pickedFile = await picker.pickImage(source: source);
-    if (pickedFile != null) {
-      setState(() {
-        _currentPhotos.add(pickedFile.path);
-      });
-    }
-  }
-
-  Widget _buildPhotoPreview(String photoPath, int index) {
-    final file = File(photoPath);
-    bool fileExists = file.existsSync();
-    return Stack(
-      children: [
-        Container(
-          width: 80,
-          height: 80,
-          decoration: BoxDecoration(
-            color: Colors.grey.shade200,
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: Colors.grey.shade400),
-          ),
-
-          child: fileExists
-              ? ClipRRect(
-            borderRadius: BorderRadius.circular(8),
-            child: Image.file(file, fit: BoxFit.cover),
-          )
-              : const Center(
-            child: Icon(Icons.error_outline, color: Colors.red),
-          ),
-        ),
-        Positioned(
-          top: -8,
-          right: -8,
-          child: IconButton(
-            icon: const Icon(Icons.remove_circle, color: Colors.red, size: 20),
-            onPressed: () {
-              setState(() {
-                _currentPhotos.removeAt(index);
-              });
-            },
-          ),
-        ),
-      ],
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    Localizations.maybeLocaleOf(context);
-    final int? calculatedDuration = _calculateDuration();
-    final int? finalDuration = widget.range.userDefinedDuration ?? calculatedDuration;
-    final String durationText = finalDuration?.toString() ?? (widget.range.isDurationUnknown ? 'Unknown' : '');
-
-    if (widget.range.userDefinedDuration == null) {
-      if (finalDuration != null && _durationController.text != finalDuration.toString()) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if(mounted) {
-            _durationController.text = finalDuration.toString();
-          }
-        });
-      } else if (finalDuration == null && _durationController.text.isNotEmpty) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if(mounted) {
-            _durationController.text = '';
-          }
-        });
-      }
-    }
-
-
-    return Card(
-      margin: const EdgeInsets.symmetric(vertical: 4.0),
-      elevation: 1,
-      child: ExpansionTile(
-        controller: _expansionTileController,
-        title: Text(tr(widget.range.title.isNotEmpty ? widget.range.title : 'Visit Record')),
-        subtitle: Text(tr('${widget.range.arrival != null ? DateFormat('yyyy-MM-dd').format(widget.range.arrival!) : 'Unknown'} - '
-            '${widget.range.departure != null ? DateFormat('yyyy-MM-dd').format(widget.range.departure!) : 'Unknown'} (Duration: $durationText days)')),
-        trailing: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            IconButton(
-              icon: const Icon(Icons.delete, color: Colors.red),
-              onPressed: widget.onDelete,
-            ),
-          ],
-        ),
-        children: [
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                TextField(
-                  controller: _titleController,
-                  decoration:  InputDecoration(labelText: tr('Title'), border: OutlineInputBorder()),
-                  onChanged: (val) {
-                    final updatedRange = widget.range.copyWith(title: val);
-                    widget.onSave(updatedRange);
-                  },
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: _memoController,
-                  decoration:  InputDecoration(labelText: tr('Memo'), border: const OutlineInputBorder()),
-                  maxLines: 3,
-                  onChanged: (val) {
-                    final updatedRange = widget.range.copyWith(memo: val);
-                    widget.onSave(updatedRange);
-                  },
-                ),
-                const SizedBox(height: 16),
-                 Text(tr('Photos:'), style: TextStyle(fontWeight: FontWeight.bold)),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 10,
-                  runSpacing: 10,
-                  children: [
-                    GestureDetector(
-                      onTap: () {
-                        showModalBottomSheet(
-                          context: context,
-                          builder: (modalContext) => SafeArea(
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: <Widget>[
-                                ListTile(leading: const Icon(Icons.photo_library), title:  Text(tr('Photo Library')), onTap: () { Navigator.pop(modalContext); _pickImage(ImageSource.gallery); }),
-                                ListTile(leading: const Icon(Icons.photo_camera), title:  Text(tr('Camera')), onTap: () { Navigator.pop(modalContext); _pickImage(ImageSource.camera); }),
-                              ],
-                            ),
-                          ),
-                        );
-                      },
-                      child: Container(
-                        width: 80, height: 80,
-                        decoration: BoxDecoration(color: Colors.grey.shade100, border: Border.all(color: Colors.grey.shade400), borderRadius: BorderRadius.circular(8)),
-                        child: const Center(child: Icon(Icons.add_a_photo, color: Colors.blue)),
-                      ),
-                    ),
-                    ..._currentPhotos.asMap().entries.map((entry) => _buildPhotoPreview(entry.value, entry.key)).toList(),
-                  ],
-                ),
-                const Divider(height: 24),
-                _buildDateSection('Arrival', _arrivalYear, _arrivalMonth, _arrivalDay, (y, m, d) {
-                  setState(() {
-                    _arrivalYear = y;
-                    _arrivalMonth = m;
-                    _arrivalDay = d;
-                    widget.range.userDefinedDuration = null;
-
-                    final updatedRange = widget.range.copyWith(
-                      arrival: y != null && m != null && d != null ? DateTime(y, m, d) : null,
-                    );
-                    widget.onSave(updatedRange);
-                  });
-                }),
-                const SizedBox(height: 12),
-                _buildDateSection('Departure', _departureYear, _departureMonth, _departureDay, (y, m, d) {
-                  setState(() {
-                    _departureYear = y;
-                    _departureMonth = m;
-                    _departureDay = d;
-                    widget.range.userDefinedDuration = null;
-
-                    final updatedRange = widget.range.copyWith(
-                      departure: y != null && m != null && d != null ? DateTime(y, m, d) : null,
-                    );
-                    widget.onSave(updatedRange);
-                  });
-                }),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: _durationController,
-                  decoration:  InputDecoration(labelText: tr('Duration (days)'), border: OutlineInputBorder()),
-                  keyboardType: TextInputType.number,
-                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                  onChanged: (val) {
-                    final duration = int.tryParse(val);
-                    final updatedRange = widget.range.copyWith(
-                      userDefinedDuration: duration,
-                    );
-                    widget.onSave(updatedRange);
-                  },
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                           Flexible(child: Text(tr('Transfer'), maxLines: 1, overflow: TextOverflow.ellipsis)),
-                          Checkbox(
-                            value: _isTransfer,
-                            onChanged: (val) {
-                              setState(() => _isTransfer = val ?? false);
-                              widget.onSave(widget.range.copyWith(isTransfer: val ?? false));
-                            },
-                          ),
-                        ],
-                      ),
-                    ),
-                    Expanded(
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                           Flexible(child: Text(tr('Layover'), maxLines: 1, overflow: TextOverflow.ellipsis)),
-                          Checkbox(
-                            value: _isLayover,
-                            onChanged: (val) {
-                              setState(() => _isLayover = val ?? false);
-                              widget.onSave(widget.range.copyWith(isLayover: val ?? false));
-                            },
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 20),
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton(
-                        onPressed: widget.onDelete,
-                        style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 12)),
-                        child:  Text(tr('Delete'), style: TextStyle(color: Colors.red)),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: ElevatedButton(
-                        onPressed: _handleSave,
-                        style: ElevatedButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 12)),
-                        child:  Text(tr('Save')),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildDateSection(String label, int? year, int? month, int? day,
-      Function(int?, int?, int?) onChanged) {
-    final years = [
-      null,
-      ...List.generate(80, (index) => DateTime.now().year - index)
-    ];
-    final months = [null, ...List.generate(12, (index) => index + 1)];
-    int daysInMonth = 31;
-    if (year != null && month != null) {
-      try {
-        daysInMonth = DateUtils.getDaysInMonth(year, month);
-      } catch (e) {
-      }
-    }
-    final days = [null, ...List.generate(daysInMonth, (index) => index + 1)];
-    int? currentDay = (day != null && day <= daysInMonth) ? day : null;
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(tr(label), style: Theme.of(context).textTheme.titleSmall),
-        const SizedBox(height: 8),
-        Row(
-          children: [
-            Expanded(
-                child: _buildDropdown(
-                    'Year', year, years, (val) => onChanged(val, month, currentDay))),
-            const SizedBox(width: 8),
-            Expanded(
-                child: _buildDropdown('Month', month, months,
-                        (val) => onChanged(year, val, currentDay))),
-            const SizedBox(width: 8),
-            Expanded(
-                child: _buildDropdown(
-                    'Day', currentDay, days, (val) => onChanged(year, month, val))),
-          ],
-        ),
-      ],
-    );
-  }
-
-  Widget _buildDropdown<T>(
-      String hint, T? value, List<T> items, ValueChanged<T?> onChanged) {
-    return DropdownButtonFormField<T>(
-      isExpanded: true,
-      value: value,
-      isDense: true,
-      decoration: InputDecoration(
-          labelText: tr(hint),
-          border: const OutlineInputBorder(),
-          contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12)),
-      items: items
-          .map((item) => DropdownMenuItem<T>(
-        value: item,
-        child: Text(
-          tr(item?.toString() ?? 'Unknown'),
-          style: TextStyle(
-            fontSize: (item == null) ? 11.0 : 15.0,
-            color: (item == null) ? Colors.grey.shade600 : null,
-          ),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        ),
-      ))
-          .toList(),
-      onChanged: onChanged,
-    );
-  }
-}
-
-void showExternalCityDetailsModal(BuildContext context, City city, {String? description}) {
-  final cityProvider = Provider.of<CityProvider>(context, listen: false);
-  final countryProvider = Provider.of<CountryProvider>(context, listen: false);
-
-  void showMemoAndPhotoDialog(BuildContext context, String cityName, String initialMemo, List<String> initialPhotos, Function(String, List<String>) onSave) {
-    final TextEditingController memoController = TextEditingController(text: initialMemo);
-    List<String> currentPhotos = List.from(initialPhotos);
-
-    void pickImage(ImageSource source, StateSetter setStateDialog) async {
-      final picker = ImagePicker();
-      final pickedFile = await picker.pickImage(source: source);
-      if (pickedFile != null) {
-        setStateDialog(() {
-          currentPhotos.add(pickedFile.path);
-        });
-      }
-    }
-
-    Widget buildPhotoPreview(String photoPath, int index, StateSetter setStateDialog) {
-      final file = File(photoPath);
-      bool fileExists = file.existsSync();
-      return Stack(
-        children: [
-          Container(
-            width: 80,
-            height: 80,
-            decoration: BoxDecoration(
-              color: Colors.grey.shade200,
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: Colors.grey.shade400),
-            ),
-            child: fileExists
-                ? ClipRRect(
-              borderRadius: BorderRadius.circular(8),
-              child: Image.file(file, fit: BoxFit.cover),
-            )
-                : const Center(
-              child: Icon(Icons.error_outline, color: Colors.red),
-            ),
-          ),
-          Positioned(
-            top: -8,
-            right: -8,
-            child: IconButton(
-              icon: const Icon(Icons.remove_circle, color: Colors.red, size: 20),
-              onPressed: () {
-                setStateDialog(() {
-                  currentPhotos.removeAt(index);
-                });
-              },
-            ),
-          ),
-        ],
-      );
-    }
-
-    showDialog(
-      context: context,
-      builder: (dialogContext) {
-        return StatefulBuilder(
-          builder: (context, setStateDialog) {
-            return AlertDialog(
-              title: Text(tr('Memo & Photos for $cityName', entities: [cityName])),
-              content: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    TextFormField(
-                      controller: memoController,
-                      maxLines: 3,
-                      decoration:  InputDecoration(
-                        labelText: tr('Memo'),
-                        border: OutlineInputBorder(),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                     Text(tr('Photos:'), style: TextStyle(fontWeight: FontWeight.bold)),
-                    const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 10,
-                      runSpacing: 10,
-                      children: [
-                        GestureDetector(
-                          onTap: () {
-                            showModalBottomSheet(
-                              context: context,
-                              builder: (modalContext) => SafeArea(
-                                child: Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    ListTile(
-                                      leading: const Icon(Icons.photo_library),
-                                      title:  Text(tr('Photo Library')),
-                                      onTap: () {
-                                        Navigator.pop(modalContext);
-                                        pickImage(ImageSource.gallery, setStateDialog);
-                                      },
-                                    ),
-                                    ListTile(
-                                      leading: const Icon(Icons.photo_camera),
-                                      title:  Text(tr('Camera')),
-                                      onTap: () {
-                                        Navigator.pop(modalContext);
-                                        pickImage(ImageSource.camera, setStateDialog);
-                                      },
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            );
-                          },
-                          child: Container(
-                            width: 80,
-                            height: 80,
-                            decoration: BoxDecoration(
-                              color: Colors.grey.shade100,
-                              border: Border.all(color: Colors.grey.shade400),
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: const Center(child: Icon(Icons.add_a_photo, color: Colors.blue)),
-                          ),
-                        ),
-                        ...currentPhotos.asMap().entries.map((entry) {
-                          return buildPhotoPreview(entry.value, entry.key, setStateDialog);
-                        }).toList(),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(dialogContext),
-                  child:  Text(tr('Cancel')),
-                ),
-                ElevatedButton(
-                  onPressed: () {
-                    onSave(memoController.text, currentPhotos);
-                    Navigator.pop(dialogContext);
-                  },
-                  child:  Text(tr('Save')),
-                ),
-              ],
-            );
-          },
-        );
-      },
-    );
-  }
-
-  showModalBottomSheet(
-    context: context,
-    isScrollControlled: true,
-    isDismissible: false,
-    enableDrag: false,
-    backgroundColor: Colors.transparent,
-    builder: (BuildContext sheetContext) {
-      return Consumer2<CityProvider, CountryProvider>(
-        builder: (context, provider, countryProvider, child) {
-          final cityVisitDetail = provider.visitDetails[city.name];
-          final hasLived = cityVisitDetail?.hasLived ?? false;
-          final isHome = provider.getCityHomeStatus(city.name);
-          final isVisited = provider.isVisited(city.name);
-          final isWishlisted = cityVisitDetail?.isWishlisted ?? false;
-
-          final tappedCityCountry = countryProvider.allCountries.firstWhereOrNull(
-                (c) => c.isoA2 == city.countryIsoA2,
-          );
-
-          final countryName = tappedCityCountry?.name ?? city.countryIsoA2;
-          final headerColor = tappedCityCountry?.themeColor ?? Theme.of(context).primaryColor;
-
-          const headerTextColor = Colors.white;
-
-          final visitedCount = cityVisitDetail?.visitDateRanges.length ?? 0;
-          final totalDuration = cityVisitDetail?.totalDurationInDays() ?? 0;
-          final wishlistColor = Colors.red.shade700;
-
-          return Container(
-            decoration: const BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-            ),
-            child: FractionallySizedBox(
-              heightFactor: 0.85,
-              child: Column(
-                children: [
-                  CityTourButton(city: city.name, countryCode: city.countryIsoA2, latitude: city.latitude, longitude: city.longitude),
-                  ClipRRect(
-                    borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-                    child: Stack(
-                      children: [
-                        Positioned.fill(
-                          child: Container(
-                            decoration: BoxDecoration(
-                              gradient: LinearGradient(
-                                begin: Alignment.topLeft,
-                                end: Alignment.bottomRight,
-                                colors: [
-                                  headerColor,
-                                  headerColor.withOpacity(0.9),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                        Positioned.fill(
-                          child: Container(
-                            decoration: BoxDecoration(
-                              gradient: LinearGradient(
-                                begin: Alignment.topCenter,
-                                end: Alignment.bottomCenter,
-                                colors: [
-                                  Colors.black.withOpacity(0.3),
-                                  Colors.black.withOpacity(0.8),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                children: [
-                                  Flexible(
-                                    child: TextButton(
-                                      onPressed: () {
-                                        Navigator.pop(sheetContext);
-                                      },
-                                      child:  Text(tr('Cancel'), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: headerTextColor, fontWeight: FontWeight.bold)),
-                                    ),
-                                  ),
-                                  Flexible(
-                                    child: ElevatedButton(
-                                      onPressed: () {
-                                        Navigator.pop(sheetContext);
-                                      },
-                                      style: ElevatedButton.styleFrom(
-                                        backgroundColor: headerTextColor,
-                                      ),
-                                      child: Text(tr('Done'), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.bold, color: headerColor)),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 12),
-                              Row(
-                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                children: [
-                                  Expanded(
-                                    child: Row(
-                                      children: [
-                                        Flexible(
-                                          child: Text(
-                                            city.name,
-                                            style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold, color: headerTextColor, fontSize: 26),
-                                            overflow: TextOverflow.ellipsis,
-                                          ),
-                                        ),
-                                        const SizedBox(width: 8),
-                                        if (isVisited)
-                                          const Icon(Icons.check_circle, color: headerTextColor, size: 24),
-                                      ],
-                                    ),
-                                  ),
-                                  IconButton(
-                                    icon: const Icon(Icons.note_alt_outlined, color: headerTextColor),
-                                    onPressed: () {
-                                      final memo = provider.visitDetails[city.name]?.memo ?? '';
-                                      final photos = provider.visitDetails[city.name]?.photos ?? [];
-                                      showMemoAndPhotoDialog(context, city.name, memo, photos, (newMemo, newPhotos) {
-                                        provider.updateCityMemoAndPhotos(city.name, newMemo, newPhotos);
-                                      });
-                                    },
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 6),
-                              Text(
-                                tr('$countryName | Lived: ${hasLived ? 'Yes' : 'No'} | Home: ${isHome ? 'Yes' : 'No'} | Wishlist: ${isWishlisted ? 'Yes' : 'No'}'),
-                                style: Theme.of(context).textTheme.titleSmall?.copyWith(color: headerTextColor.withOpacity(0.8)),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Expanded(
-                    child: SingleChildScrollView(
-                      padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom),
-                      child: Padding(
-                        padding: const EdgeInsets.all(16.0),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            if (description != null && description.trim().isNotEmpty) ...[
-                              Container(
-                                width: double.infinity,
-                                padding: const EdgeInsets.all(14),
-                                decoration: BoxDecoration(
-                                  color: headerColor.withOpacity(0.08),
-                                  borderRadius: BorderRadius.circular(14),
-                                  border: Border(left: BorderSide(color: headerColor, width: 4)),
-                                ),
-                                child: Row(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Icon(Icons.location_city_rounded, size: 20, color: headerColor),
-                                    const SizedBox(width: 10),
-                                    Expanded(
-                                      child: Text(tr(description),
-                                          style: TextStyle(fontSize: 14, height: 1.5, color: Colors.grey.shade900)),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              const SizedBox(height: 14),
-                            ],
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.start,
-                              children: [
-                                Expanded(
-                                  child: Row(
-                                  children: [
-                                  IconButton(
-                                    visualDensity: VisualDensity.compact,
-                                    padding: const EdgeInsets.symmetric(horizontal: 2),
-                                    icon: Icon(
-                                      isHome ? Icons.home_rounded : Icons.home_outlined,
-                                      color: isHome ? Theme.of(context).primaryColor : Colors.grey,
-                                    ),
-                                    onPressed: () {
-                                      provider.setCityHomeStatus(city.name, !isHome);
-                                    },
-                                  ),
-                                  const SizedBox(width: 6),
-                                   Flexible(child: Text(tr('Lived:'), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14))),
-                                  const SizedBox(width: 4),
-                                  Checkbox(
-                                    visualDensity: VisualDensity.compact,
-                                    value: hasLived,
-                                    onChanged: (bool? value) {
-                                      provider.toggleCityLivedStatus(city.name);
-                                    },
-                                  ),
-                                  const SizedBox(width: 16),
-                                  IconButton(
-                                    visualDensity: VisualDensity.compact,
-                                    padding: const EdgeInsets.symmetric(horizontal: 2),
-                                    icon: Icon(
-                                      isWishlisted ? Icons.favorite : Icons.favorite_border,
-                                      color: isWishlisted ? wishlistColor : Colors.grey,
-                                    ),
-                                    onPressed: () {
-                                      provider.toggleCityWishlistStatus(city.name);
-                                    },
-                                  ),
-                                  ],
-                                  ),
-                                ),
-                                _StarRating(
-                                  rating: cityVisitDetail?.rating ?? 0.0,
-                                  onRatingChanged: (rating) {
-                                    provider.setCityRating(city.name, rating);
-                                  },
-                                ),
-                              ],
-                            ),
-                            const Divider(height: 20),
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Flexible(
-                                  child: Text(
-                                    tr('History ($visitedCount visits, $totalDuration days)'),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: Theme.of(context).textTheme.titleSmall,
-                                  ),
-                                ),
-                                OutlinedButton.icon(
-                                  icon: const Icon(Icons.add),
-                                  label:  Text(tr('Add Visit')),
-                                  onPressed: () {
-                                    provider.addCityDateRange(city.name);
-                                  },
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 8),
-                            if (cityVisitDetail != null && cityVisitDetail.visitDateRanges.isNotEmpty)
-                              ...cityVisitDetail.visitDateRanges.asMap().entries.map((entry) {
-                                final index = entry.key;
-                                final dateRange = entry.value;
-                                return _CityVisitDetailEditorSheet(
-                                  key: ValueKey('${city.name}_visit_$index'),
-                                  range: dateRange,
-                                  onSave: (updatedRange) {
-                                    provider.updateCityDateRange(city.name, index, updatedRange);
-                                  },
-                                  onDelete: () {
-                                    provider.removeCityDateRange(city.name, index);
-                                  },
-                                );
-                              }).toList()
-                            else
-                               Center(child: Text(tr('No visits recorded.'))),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          );
-        },
-      );
-    },
-  );
-}
+/// The one city sheet of the app, as in Trip Logs.
+void showExternalCityDetailsModal(BuildContext context, City city, {String? description}) =>
+    city_detail.showCityDetailModal(context, city, description: description);

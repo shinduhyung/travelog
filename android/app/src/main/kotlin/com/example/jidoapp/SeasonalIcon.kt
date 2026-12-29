@@ -11,37 +11,38 @@ import android.util.Log
 import java.util.Calendar
 
 /**
- * Christmas launcher icon for December 2026. Goes back to the normal icon at
- * the new year (device time) without the app being opened or updated.
+ * Seasonal launcher icons: Christmas for December 2026, New Year for January
+ * 2027, then the normal one. Switches on the device's clock without the app
+ * being opened or updated.
  */
 object SeasonalIcon {
     private const val TAG = "SeasonalIcon"
     private const val NORMAL = "com.example.jidoapp.MainActivity"
     private const val CHRISTMAS = "com.example.jidoapp.ChristmasLauncher"
+    private const val NEW_YEAR = "com.example.jidoapp.NewYearLauncher"
 
-    private fun newYear(): Long = Calendar.getInstance().apply {
+    private fun startOf(year: Int, month: Int): Long = Calendar.getInstance().apply {
         clear()
-        set(2027, Calendar.JANUARY, 1, 0, 0, 0)
+        set(year, month, 1, 0, 0, 0)
     }.timeInMillis
-
-    private fun isSeason(now: Long): Boolean {
-        val c = Calendar.getInstance().apply { timeInMillis = now }
-        return c.get(Calendar.YEAR) == 2026 && c.get(Calendar.MONTH) == Calendar.DECEMBER
-    }
 
     fun sync(context: Context) {
         try {
-            val now = System.currentTimeMillis()
-            val season = isSeason(now)
-            // Enable first, so there is always a launcher entry.
-            if (season) {
-                set(context, CHRISTMAS, true)
-                set(context, NORMAL, false)
-                scheduleRevert(context)
-            } else {
-                set(context, NORMAL, true)
-                set(context, CHRISTMAS, false)
+            val c = Calendar.getInstance()
+            val year = c.get(Calendar.YEAR)
+            val month = c.get(Calendar.MONTH)
+            val wanted = when {
+                year == 2026 && month == Calendar.DECEMBER -> CHRISTMAS
+                year == 2027 && month == Calendar.JANUARY -> NEW_YEAR
+                else -> NORMAL
             }
+            // Enable first, so there is always a launcher entry.
+            set(context, wanted, true)
+            for (other in listOf(NORMAL, CHRISTMAS, NEW_YEAR)) {
+                if (other != wanted) set(context, other, false)
+            }
+            if (wanted == CHRISTMAS) scheduleSwitch(context, startOf(2027, Calendar.JANUARY))
+            if (wanted == NEW_YEAR) scheduleSwitch(context, startOf(2027, Calendar.FEBRUARY))
         } catch (e: Exception) {
             Log.w(TAG, "icon sync failed", e)
         }
@@ -59,17 +60,17 @@ object SeasonalIcon {
         pm.setComponentEnabledSetting(component, want, PackageManager.DONT_KILL_APP)
     }
 
-    private fun scheduleRevert(context: Context) {
+    private fun scheduleSwitch(context: Context, at: Long) {
         val intent = PendingIntent.getBroadcast(
             context, 20261231, Intent(context, SeasonalIconReceiver::class.java),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val alarms = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, newYear() + 60_000, intent)
+        alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at + 60_000, intent)
     }
 }
 
-/** Alarm at the new year, plus reboot / app update / clock changes (which drop or move it). */
+/** Alarm at the next switch, plus reboot / app update / clock changes (which drop or move it). */
 class SeasonalIconReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) = SeasonalIcon.sync(context)
 }

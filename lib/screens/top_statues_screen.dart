@@ -31,38 +31,40 @@ const _unvisitedArt = ColorFilter.matrix([
 ]);
 
 class _Statue {
-  const _Statue(this.name, this.height, this.country);
+  const _Statue(this.name, this.height, this.country, this.art);
 
   final String name;
   final double height;
   final String country;
+  final int art;
 
   String get landmarkName => canonicalLandmarkName(name);
   String get heightLabel =>
       '${height.toStringAsFixed(height % 1 == 0 ? 0 : 1)} m';
 }
 
+/// Highest first. [_Statue.art] numbers the painting and its cut-out.
 const _statues = [
-  _Statue('Statue of Unity', 182, 'IN'),
-  _Statue('Spring Temple Buddha', 128, 'CN'),
-  _Statue('Laykyun Sekkya', 116, 'MM'),
-  _Statue('Vishwas Swaroopam', 106, 'IN'),
-  _Statue('Ushiku Daibutsu', 100, 'JP'),
-  _Statue('Sendai Daikannon', 100, 'JP'),
-  _Statue('Guanyin of Nanshan', 108, 'CN'),
-  _Statue('Great Buddha of Thailand', 92, 'TH'),
-  _Statue('Dai Kannon of Kita no Miyako Park', 88, 'JP'),
-  _Statue('Mamayev Kurgan', 85, 'RU'),
-  _Statue('Awaji Kannon', 80, 'JP'),
-  _Statue('Grand Buddha at Ling Shan', 88, 'CN'),
-  _Statue('Leshan Giant Buddha', 71, 'CN'),
-  _Statue('African Renaissance Monument', 49, 'SN'),
-  _Statue('Statue of Liberty', 46, 'US'),
-  _Statue('Ataturk Mask', 42, 'TR'),
-  _Statue('Lord Murugan Statue', 42.7, 'MY'),
-  _Statue('Genghis Khan Statue Complex', 40, 'MN'),
-  _Statue('Christ the Redeemer', 30, 'BR'),
-  _Statue('Adiyogi Shiva Statue', 34, 'IN'),
+  _Statue('Statue of Unity', 182, 'IN', 0),
+  _Statue('Spring Temple Buddha', 128, 'CN', 1),
+  _Statue('Laykyun Sekkya', 116, 'MM', 2),
+  _Statue('Guanyin of Nanshan', 108, 'CN', 6),
+  _Statue('Vishwas Swaroopam', 106, 'IN', 3),
+  _Statue('Ushiku Daibutsu', 100, 'JP', 4),
+  _Statue('Sendai Daikannon', 100, 'JP', 5),
+  _Statue('Great Buddha of Thailand', 92, 'TH', 7),
+  _Statue('Dai Kannon of Kita no Miyako Park', 88, 'JP', 8),
+  _Statue('Grand Buddha at Ling Shan', 88, 'CN', 11),
+  _Statue('Mamayev Kurgan', 85, 'RU', 9),
+  _Statue('Awaji Kannon', 80, 'JP', 10),
+  _Statue('Leshan Giant Buddha', 71, 'CN', 12),
+  _Statue('African Renaissance Monument', 49, 'SN', 13),
+  _Statue('Statue of Liberty', 46, 'US', 14),
+  _Statue('Lord Murugan Statue', 42.7, 'MY', 16),
+  _Statue('Ataturk Mask', 42, 'TR', 15),
+  _Statue('Genghis Khan Statue Complex', 40, 'MN', 17),
+  _Statue('Adiyogi Shiva Statue', 34, 'IN', 19),
+  _Statue('Christ the Redeemer', 30, 'BR', 18),
 ];
 
 class TopStatuesScreen extends StatefulWidget {
@@ -86,7 +88,7 @@ class _TopStatuesScreenState extends State<TopStatuesScreen> {
     }
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(tr('${statue.name} details not found in database')),
+        content: Text(tr('${statue.name} details not found in database', entities: [statue.name])),
       ),
     );
   }
@@ -191,7 +193,6 @@ class _TopStatuesScreenState extends State<TopStatuesScreen> {
                           void open() => _open(statue, landmark);
                           return _StatueTile(
                             statue: statue,
-                            index: index,
                             chartHeight: chartHeight,
                             visited: visited,
                             onOpen: open,
@@ -228,7 +229,6 @@ class _TopStatuesScreenState extends State<TopStatuesScreen> {
 class _StatueTile extends StatelessWidget {
   const _StatueTile({
     required this.statue,
-    required this.index,
     required this.chartHeight,
     required this.visited,
     required this.onOpen,
@@ -236,7 +236,6 @@ class _StatueTile extends StatelessWidget {
   });
 
   final _Statue statue;
-  final int index;
   final double chartHeight;
   final bool visited;
   final VoidCallback onOpen;
@@ -261,7 +260,7 @@ class _StatueTile extends StatelessWidget {
             children: [
               SizedBox(
                 height: chartHeight,
-                child: _StatueArt(index, statue.height, visited),
+                child: _StatueArt(statue.art, statue.height, visited),
               ),
               Row(
                 children: [

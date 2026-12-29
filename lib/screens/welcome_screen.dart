@@ -80,7 +80,7 @@ class _WelcomeScreenState extends State<WelcomeScreen>
 
                     // 로고
                     Image.asset(
-                      'assets/icons/airplane_cutout_transparent.png',
+                      'assets/icons/airplane_cutout_transparent.webp',
                       height: 100,
                       fit: BoxFit.contain,
                       errorBuilder: (_, __, ___) => const Icon(

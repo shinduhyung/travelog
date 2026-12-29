@@ -70,6 +70,8 @@ class _AircraftStatsScreenState extends State<AircraftStatsScreen> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    // Flights edited on the screens opened from here must show on return.
+    Provider.of<AirlineProvider>(context);
     _prepareData();
   }
 
@@ -105,6 +107,22 @@ class _AircraftStatsScreenState extends State<AircraftStatsScreen> {
     return 'Others';
   }
 
+  static DateTime? _parseLogDate(String? raw) {
+    if (raw == null) return null;
+    final s = raw.trim();
+    if (s.isEmpty || s.toLowerCase() == 'unknown' || s == 'N/A') return null;
+    final full = DateTime.tryParse(s);
+    if (full != null) return DateTime(full.year, full.month, full.day);
+    final ym = RegExp(r'^(\d{4})[-/.](\d{1,2})$').firstMatch(s);
+    if (ym != null) {
+      final y = int.parse(ym[1]!), m = int.parse(ym[2]!);
+      if (m >= 1 && m <= 12) return DateTime(y, m, 1);
+    }
+    final yOnly = RegExp(r'^(\d{4})$').firstMatch(s);
+    if (yOnly != null) return DateTime(int.parse(yOnly[1]!), 1, 1);
+    return null;
+  }
+
   void _prepareData() {
     final airlineProvider = Provider.of<AirlineProvider>(
       context,
@@ -115,22 +133,40 @@ class _AircraftStatsScreenState extends State<AircraftStatsScreen> {
     DateTime? startDate;
     DateTime? endDate;
     final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final endOfToday = DateTime(now.year, now.month, now.day, 23, 59, 59);
     switch (_selectedPeriod) {
       case 'Last 30 Days':
-        startDate = now.subtract(const Duration(days: 30));
-        endDate = now;
+        startDate = today.subtract(const Duration(days: 30));
+        endDate = endOfToday;
         break;
       case 'Last 365 Days':
-        startDate = now.subtract(const Duration(days: 365));
-        endDate = now;
+        startDate = today.subtract(const Duration(days: 365));
+        endDate = endOfToday;
         break;
       case 'Year':
         startDate = DateTime(_selectedYear, 1, 1);
-        endDate = DateTime(_selectedYear, 12, 31, 23, 59, 59);
+        final yEnd = DateTime(_selectedYear, 12, 31, 23, 59, 59);
+        endDate = yEnd.isAfter(endOfToday) ? endOfToday : yEnd;
         break;
       case 'Custom':
-        startDate = _customStartDate;
-        endDate = _customEndDate;
+        startDate = _customStartDate == null
+            ? null
+            : DateTime(
+                _customStartDate!.year,
+                _customStartDate!.month,
+                _customStartDate!.day,
+              );
+        endDate = _customEndDate == null
+            ? null
+            : DateTime(
+                _customEndDate!.year,
+                _customEndDate!.month,
+                _customEndDate!.day,
+                23,
+                59,
+                59,
+              );
         break;
       default:
         break;
@@ -143,15 +179,10 @@ class _AircraftStatsScreenState extends State<AircraftStatsScreen> {
           log.isCanceled) {
         return false;
       }
-      DateTime? logDate;
-      if (log.date != 'Unknown' && log.date.isNotEmpty) {
-        try {
-          logDate = DateTime.parse(log.date);
-        } catch (e) {
-          logDate = null;
-        }
+      final logDate = _parseLogDate(log.date);
+      if (_selectedPeriod == 'All Time') {
+        return logDate == null || !logDate.isAfter(endOfToday);
       }
-      if (_selectedPeriod == 'All Time') return logDate != null;
       if (logDate == null) return false;
       if (startDate != null && logDate.isBefore(startDate)) return false;
       if (endDate != null && logDate.isAfter(endDate)) return false;
@@ -234,7 +265,9 @@ class _AircraftStatsScreenState extends State<AircraftStatsScreen> {
   }
 
   void _prepareLineChartData(List<FlightLog> allLogs) {
-    final int currentYear = DateTime.now().year;
+    final now = DateTime.now();
+    final endOfToday = DateTime(now.year, now.month, now.day, 23, 59, 59);
+    final int currentYear = now.year;
     final int startYear = currentYear - 9;
     final Map<int, Map<String, int>> yearlyCounts = {
       for (var i = startYear; i <= currentYear; i++) i: {},
@@ -247,8 +280,10 @@ class _AircraftStatsScreenState extends State<AircraftStatsScreen> {
           log.isCanceled ||
           log.date == 'Unknown')
         continue;
-      final year = int.tryParse(log.date.split('-')[0]);
-      if (year != null && year >= startYear && year <= currentYear) {
+      final d = _parseLogDate(log.date);
+      if (d == null || d.isAfter(endOfToday)) continue;
+      final year = d.year;
+      if (year >= startYear && year <= currentYear) {
         final group = _getAircraftGroup(log.aircraft);
         yearlyCounts[year]![group] =
             (yearlyCounts[year]![group] ?? 0) + log.times;
@@ -385,7 +420,7 @@ class _AircraftStatsScreenState extends State<AircraftStatsScreen> {
     final picked = await showAppDateRangePicker(
       context: context,
       firstDate: DateTime(2000),
-      lastDate: DateTime.now(),
+      lastDate: DateTime(DateTime.now().year + 10, 12, 31),
       initialDateRange: _customStartDate != null && _customEndDate != null
           ? DateTimeRange(start: _customStartDate!, end: _customEndDate!)
           : null,

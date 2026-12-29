@@ -20,6 +20,7 @@ import 'screens/profile_screen.dart';
 import 'screens/stats_screen.dart';
 import 'services/social_store.dart';
 import 'theme.dart';
+import 'package:jidoapp/l10n/app_localizations.dart';
 import 'package:jidoapp/services/screen_tracking.dart';
 import 'widgets/top_landmarks.dart' show TopLandmarksScreen;
 import 'widgets/world_map.dart';
@@ -28,6 +29,7 @@ class SocialHub {
   SocialHub._();
 
   static SocialStore? _store;
+  static StreamSubscription<User?>? _authSub;
   static Future<void>? _data;
   static bool _dataReady = false;
   static final ThemeData _theme = buildTheme();
@@ -53,8 +55,14 @@ class SocialHub {
     }
     if (_store?.uid != user.uid) {
       _store?.dispose();
-      _store = SocialStore(user);
-      SocialScope.fallback = () => _store!;
+      final store = _store = SocialStore(user);
+      SocialScope.fallback = () => store;
+      // 로그아웃하면 바로 정리한다. 안 그러면 같은 계정으로 돌아왔을 때 끊긴 스토어를 다시 쓴다.
+      _authSub ??= FirebaseAuth.instance.authStateChanges().listen((user) {
+        if (_store == null || _store!.uid == user?.uid) return;
+        _store!.dispose();
+        _store = null;
+      });
     }
     return _store;
   }
@@ -91,6 +99,17 @@ class SocialHub {
       } catch (e) {
         _data = null; // 다음에 다시 시도
         debugPrint('Social data load failed: $e');
+        if (context.mounted) {
+          ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(
+            content: Text(tr("Couldn't load data")),
+            action: SnackBarAction(
+              label: tr('Retry'),
+              onPressed: () {
+                if (context.mounted) _open(context, page);
+              },
+            ),
+          ));
+        }
         return;
       } finally {
         navigator.pop();

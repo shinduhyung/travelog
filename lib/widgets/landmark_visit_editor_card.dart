@@ -1,6 +1,5 @@
 // lib/widgets/landmark_visit_editor_card.dart
 
-import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:jidoapp/utils/app_date_picker.dart';
 import 'package:jidoapp/l10n/app_localizations.dart';
@@ -9,6 +8,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:jidoapp/models/visit_date_model.dart';
 import 'package:jidoapp/models/landmarks_model.dart';
 import 'package:jidoapp/providers/landmarks_provider.dart';
+import 'package:jidoapp/utils/visit_photos.dart';
 
 class LandmarkVisitEditorCard extends StatefulWidget {
   final String landmarkName;
@@ -41,6 +41,23 @@ class _LandmarkVisitEditorCardState extends State<LandmarkVisitEditorCard> {
   late String _displayMemo;
   bool _isEditing = false;
 
+  // Date and place ticks are saved at once; Cancel puts these back.
+  late (int?, int?, int?) _dateBefore;
+  late List<String> _detailsBefore;
+  final Set<String> _placesTicked = {};
+
+  void _rememberBefore() {
+    _dateBefore = (widget.visitDate.year, widget.visitDate.month, widget.visitDate.day);
+    _detailsBefore = List.of(widget.visitDate.visitedDetails);
+    _placesTicked.clear();
+  }
+
+  String get _dateText => _year == null
+      ? tr('Add date')
+      : _month == null || _day == null
+          ? [_year, _month].whereType<int>().join('-')
+          : tr('Date: $_year-$_month-$_day');
+
   final ExpansionTileController _expansionTileController = ExpansionTileController();
 
   @override
@@ -56,6 +73,7 @@ class _LandmarkVisitEditorCardState extends State<LandmarkVisitEditorCard> {
     _month = widget.visitDate.month;
     _day = widget.visitDate.day;
 
+    _rememberBefore();
     // 제목과 메모가 모두 비어있는 새 기록이면 자동으로 수정 모드로 시작
     if (_displayTitle.isEmpty && _displayMemo.isEmpty && _currentPhotos.isEmpty) {
       _isEditing = true;
@@ -91,6 +109,25 @@ class _LandmarkVisitEditorCardState extends State<LandmarkVisitEditorCard> {
   }
 
   void _cancelEditing() {
+    final provider = context.read<LandmarksProvider>();
+    final visit = widget.visitDate;
+    final dateChanged = _dateBefore != (visit.year, visit.month, visit.day);
+    if (dateChanged || _detailsBefore.join('\n') != visit.visitedDetails.join('\n')) {
+      for (final place in _placesTicked) {
+        if (provider.isSubLocationVisited(widget.landmarkName, place)) provider.toggleSubLocation(widget.landmarkName, place);
+      }
+      visit.year = _dateBefore.$1;
+      visit.month = _dateBefore.$2;
+      visit.day = _dateBefore.$3;
+      provider.updateLandmarkVisit(
+        widget.landmarkName,
+        widget.index,
+        year: visit.year,
+        month: visit.month,
+        day: visit.day,
+        visitedDetails: List.of(_detailsBefore),
+      );
+    }
     // 수정을 취소하고 원래 데이터로 되돌림
     setState(() {
       _titleController.text = _displayTitle;
@@ -104,11 +141,9 @@ class _LandmarkVisitEditorCardState extends State<LandmarkVisitEditorCard> {
   }
 
   Future<void> _selectDate(BuildContext context) async {
-    final DateTime initialDate = DateTime(
-      _year ?? DateTime.now().year,
-      _month ?? DateTime.now().month,
-      _day ?? DateTime.now().day,
-    );
+    final DateTime initialDate = _year == null
+        ? DateTime.now()
+        : DateTime(_year!, _month ?? 1, _day ?? 1);
 
     final DateTime? picked = await showAppDatePicker(
       context: context,
@@ -128,7 +163,7 @@ class _LandmarkVisitEditorCardState extends State<LandmarkVisitEditorCard> {
 
   void _pickImage(ImageSource source) async {
     final picker = ImagePicker();
-    final pickedFile = await picker.pickImage(source: source);
+    final pickedFile = await keepPhoto(await picker.pickImage(source: source));
     if (pickedFile != null && mounted) {
       setState(() {
         _currentPhotos.add(pickedFile.path);
@@ -145,6 +180,7 @@ class _LandmarkVisitEditorCardState extends State<LandmarkVisitEditorCard> {
         currentDetails.add(locName);
         if (!provider.isSubLocationVisited(widget.landmarkName, locName)) {
           provider.toggleSubLocation(widget.landmarkName, locName);
+          _placesTicked.add(locName);
         }
       }
     } else {
@@ -180,7 +216,7 @@ class _LandmarkVisitEditorCardState extends State<LandmarkVisitEditorCard> {
           ),
           child: ClipRRect(
             borderRadius: BorderRadius.circular(8),
-            child: Image.file(File(photoPath), fit: BoxFit.cover),
+            child: Image.file(photoFile(photoPath), fit: BoxFit.cover),
           ),
         ),
         // 수정 모드일 때만 사진 삭제(X) 버튼 표시
@@ -225,7 +261,24 @@ class _LandmarkVisitEditorCardState extends State<LandmarkVisitEditorCard> {
           overflow: TextOverflow.ellipsis,
           style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
         ),
-        subtitle: Text(tr('Date: $_year-$_month-$_day'), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: Colors.grey[600], fontSize: 13)),
+        subtitle: InkWell(
+          onTap: () async {
+            final before = (_year, _month, _day);
+            await _selectDate(context);
+            if (!context.mounted || before == (_year, _month, _day)) return;
+            context.read<LandmarksProvider>().updateLandmarkVisit(widget.landmarkName, widget.index, year: _year, month: _month, day: _day);
+          },
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Row(
+              children: [
+                Flexible(child: Text(_dateText, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: Colors.grey[600], fontSize: 13))),
+                const SizedBox(width: 8),
+                Icon(Icons.edit_calendar, size: 18, color: themeColor),
+              ],
+            ),
+          ),
+        ),
         trailing: IconButton(
           icon: const Icon(Icons.delete_outline, color: Colors.red, size: 22),
           onPressed: () {
@@ -269,7 +322,7 @@ class _LandmarkVisitEditorCardState extends State<LandmarkVisitEditorCard> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Flexible(child: Text(tr('Visit Date: $_year-$_month-$_day'), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14))),
+                      Flexible(child: Text(_year == null || _month == null || _day == null ? _dateText : tr('Visit Date: $_year-$_month-$_day'), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14))),
                       TextButton.icon(
                         icon: const Icon(Icons.edit_calendar, size: 18),
                         label:  Text(tr('Edit Date')),
@@ -403,6 +456,7 @@ class _LandmarkVisitEditorCardState extends State<LandmarkVisitEditorCard> {
                       OutlinedButton.icon(
                         onPressed: () {
                           setState(() {
+                            _rememberBefore();
                             _isEditing = true;
                           });
                         },

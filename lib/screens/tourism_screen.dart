@@ -12,6 +12,7 @@ import 'package:jidoapp/screens/city_stats_map_screen.dart';
 import 'package:jidoapp/screens/cities_screen.dart';
 import 'dart:math' as math;
 import 'package:jidoapp/widgets/stat_lock_guard.dart';
+import 'package:jidoapp/utils/city_list_v2.dart';
 import 'package:jidoapp/widgets/city_rank_widgets.dart';
 
 String _fe(String? code){if(code==null)return'';final c=code.trim().toUpperCase();if(c.length!=2)return'';final a=c.codeUnitAt(0),b=c.codeUnitAt(1);if(a<65||a>90||b<65||b>90)return'';return String.fromCharCode(0x1F1E6+(a-65))+String.fromCharCode(0x1F1E6+(b-65));}
@@ -105,6 +106,8 @@ class _TourRankCardState extends State<_TourRankCard>{
   ];
   _sel=_ranks.first;_prep();
   }
+  // 부가 통계는 화면이 열린 뒤에 도착할 수 있다
+  @override void didUpdateWidget(_TourRankCard old){super.didUpdateWidget(old);if(_list.isEmpty||_sel.metricKey!='visitors')_prep();}
   void _prep(){
     List<City> l;
     if(_sel.metricKey=='visitors'){
@@ -136,8 +139,8 @@ class _TourRankCardState extends State<_TourRankCard>{
             if(_sel.metricKey=='visitors')...[
               const SizedBox(height:8),
               Row(mainAxisAlignment:MainAxisAlignment.end,children:[
-                Container(height:32,padding:const EdgeInsets.symmetric(horizontal:10),decoration:BoxDecoration(color:_C.bg,borderRadius:BorderRadius.circular(8),border:Border.all(color:_C.divider)),
-                    child:DropdownButtonHideUnderline(child:DropdownButton<String>(value:_cont,icon:const Icon(Icons.keyboard_arrow_down_rounded,size:16,color:_C.inkMid),style:const TextStyle(fontSize:12,color:_C.ink,fontWeight:FontWeight.w600),items:_conts.map((v)=>DropdownMenuItem(value:v,child:Text(tr(v)))).toList(),onChanged:(v){if(v!=null)setState((){_cont=v;_prep();}); }))),
+                Container(height:32,padding:const EdgeInsets.symmetric(horizontal:10),decoration:BoxDecoration(color:_C.bg,borderRadius:BorderRadius.circular(14),border:Border.all(color:_C.divider)),
+                    child:DropdownButtonHideUnderline(child:DropdownButton<String>(borderRadius:BorderRadius.circular(16),value:_cont,icon:const Icon(Icons.keyboard_arrow_down_rounded,size:16,color:_C.inkMid),style:const TextStyle(fontSize:12,color:_C.ink,fontWeight:FontWeight.w600),items:_conts.map((v)=>DropdownMenuItem(value:v,child:Text(tr(v)))).toList(),onChanged:(v){if(v!=null)setState((){_cont=v;_prep();}); }))),
               ]),
             ],
           ]),
@@ -190,7 +193,7 @@ class _InstaCardState extends State<_InstaCard> with SingleTickerProviderStateMi
           Text(tr('Top Instagram Posted'),maxLines:1,overflow:TextOverflow.ellipsis,style:TextStyle(fontSize:15,fontWeight:FontWeight.w700,color:_C.ink,letterSpacing:-0.2)),
         ])),
         GestureDetector(onTap:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>CityStatsMapScreen(cities:widget.cities,title:'Top Instagram Posted',markerColor:_accent))),
-            child:Container(padding:const EdgeInsets.symmetric(horizontal:10,vertical:6),decoration:BoxDecoration(color:_C.bg,borderRadius:BorderRadius.circular(8),border:Border.all(color:_C.divider)),child:Row(mainAxisSize:MainAxisSize.min,children:[Icon(Icons.map_outlined,size:14,color:_C.inkMid),SizedBox(width:4),Text(tr('Map'),maxLines:1,style:TextStyle(fontSize:12,fontWeight:FontWeight.w600,color:_C.inkMid))]))),
+            child:Container(padding:const EdgeInsets.symmetric(horizontal:10,vertical:6),decoration:BoxDecoration(color:_C.bg,borderRadius:BorderRadius.circular(14),border:Border.all(color:_C.divider)),child:Row(mainAxisSize:MainAxisSize.min,children:[Icon(Icons.map_outlined,size:14,color:_C.inkMid),SizedBox(width:4),Text(tr('Map'),maxLines:1,style:TextStyle(fontSize:12,fontWeight:FontWeight.w600,color:_C.inkMid))]))),
         const SizedBox(width:4),
         RotationTransition(turns:_rA,child:const Icon(Icons.keyboard_arrow_down_rounded,size:22,color:_C.inkLight)),
       ]))),
@@ -206,7 +209,7 @@ class _InstaCardState extends State<_InstaCard> with SingleTickerProviderStateMi
           final flag=_cf(city);
           return GestureDetector(onTap:()=>showExternalCityDetailsModal(context,city),
               child:Container(padding:const EdgeInsets.symmetric(horizontal:11,vertical:6),decoration:BoxDecoration(color:isV?_accent:_C.bg,borderRadius:BorderRadius.circular(20),border:Border.all(color:isV?_accent:_C.divider)),
-                  child:Row(mainAxisSize:MainAxisSize.min,children:[if(flag.isNotEmpty)...[Text(tr(flag),style:const TextStyle(fontSize:11)),const SizedBox(width:5)],Text(city.name,style:TextStyle(fontSize:12,fontWeight:isV?FontWeight.w700:FontWeight.w500,color:isV?Colors.white:_C.inkMid))])));
+                  child:Row(mainAxisSize:MainAxisSize.min,children:[if(flag.isNotEmpty)...[Text(tr(flag),style:const TextStyle(fontSize:11)),const SizedBox(width:5)],Text(cityLabel(city.name),style:TextStyle(fontSize:12,fontWeight:isV?FontWeight.w700:FontWeight.w500,color:isV?Colors.white:_C.inkMid))])));
         }).toList()),
       ))
           :const SizedBox.shrink(),

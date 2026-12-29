@@ -1,6 +1,9 @@
-import 'package:flutter/material.dart';
-import 'package:firebase_storage/firebase_storage.dart';
+import 'dart:io';
+
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:firebase_storage/firebase_storage.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 
 class _BadgeImageCacheManager {
@@ -18,53 +21,32 @@ class _BadgeImageCacheManager {
 class _BadgeImageUrlCache {
   static final Map<String, String> _resolved = {};
   static final Map<String, Future<String>> _inFlight = {};
+  static final Set<String> _notFound = {};
 
   static Future<String> getUrl(String storagePath) {
-    debugPrint('');
-    debugPrint('🔥🔥🔥 [FBI URL] getUrl() CALLED');
-    debugPrint('🔥 [FBI URL] storagePath="$storagePath"');
-
     final cached = _resolved[storagePath];
-    if (cached != null) {
-      debugPrint('🟠 [FBI URL] MEMORY CACHE HIT');
-      debugPrint('🟠 [FBI URL] url="$cached"');
-      return Future.value(cached);
+    if (cached != null) return Future.value(cached);
+    if (_notFound.contains(storagePath)) {
+      return Future.error(StateError('Badge image not found on remote: $storagePath'));
     }
 
     final inFlight = _inFlight[storagePath];
-    if (inFlight != null) {
-      debugPrint('🟠 [FBI URL] IN-FLIGHT REQUEST REUSED');
-      return inFlight;
-    }
-
-    debugPrint('🔵 [FBI URL] FirebaseStorage.getDownloadURL START');
+    if (inFlight != null) return inFlight;
 
     final future = FirebaseStorage.instance
         .ref(storagePath)
         .getDownloadURL()
         .then((url) {
-      debugPrint('✅✅✅ [FBI URL] getDownloadURL SUCCESS');
-      debugPrint('✅ [FBI URL] storagePath="$storagePath"');
-      debugPrint('✅ [FBI URL] url="$url"');
-
-      final uri = Uri.tryParse(url);
-      debugPrint('✅ [FBI URL] uri=$uri');
-      debugPrint('✅ [FBI URL] scheme=${uri?.scheme}');
-      debugPrint('✅ [FBI URL] host=${uri?.host}');
-
-      if (url.isEmpty || uri == null || !uri.hasScheme || uri.host.isEmpty) {
-        debugPrint('🔴🔴🔴 [FBI URL] INVALID DOWNLOAD URL !!!');
-        debugPrint('🔴 [FBI URL] url="$url"');
-      }
-
       _resolved[storagePath] = url;
       _inFlight.remove(storagePath);
       return url;
     }).catchError((Object e, StackTrace st) {
-      debugPrint('🔴🔴🔴 [FBI URL] getDownloadURL FAILED');
-      debugPrint('🔴 [FBI URL] storagePath="$storagePath"');
-      debugPrint('🔴 [FBI URL] error=$e');
-      debugPrint('🔴 [FBI URL] stack=$st');
+      if (e is FirebaseException && e.code == 'object-not-found') {
+        _notFound.add(storagePath);
+      }
+      if (kDebugMode) {
+        debugPrint('[FirebaseBadgeImage] getDownloadURL failed for "$storagePath": $e');
+      }
       _inFlight.remove(storagePath);
       throw e;
     });
@@ -88,14 +70,31 @@ class FirebaseBadgeImage extends StatelessWidget {
     this.height,
   }) : super(key: key);
 
-  String get _storagePath {
+  /// `assets/badges/` and `assets/badge_levels/` are bundled locally in pubspec.yaml.
+  static bool _isBundledLocally(String path) =>
+      path.startsWith('assets/badges/') || path.startsWith('assets/badge_levels/');
+
+  String get _storagePath => _storagePathOf(imagePath);
+
+  static String _storagePathOf(String imagePath) {
     final rel =
-    imagePath.startsWith('assets/') ? imagePath.substring(7) : imagePath;
+        imagePath.startsWith('assets/') ? imagePath.substring(7) : imagePath;
     return 'badge_images/$rel';
   }
 
+  /// The picture as a file, for drawing it outside the screen; null if it
+  /// is bundled locally (so callers use AssetImage) or cannot be fetched.
+  static Future<File?> fileOf(String imagePath) async {
+    if (_isBundledLocally(imagePath)) return null;
+    try {
+      final url = await _BadgeImageUrlCache.getUrl(_storagePathOf(imagePath));
+      return await _BadgeImageCacheManager.instance.getSingleFile(url);
+    } catch (_) {
+      return null;
+    }
+  }
+
   Widget _loadingPlaceholder() {
-    debugPrint('⏳ [FBI] loading placeholder: "$imagePath" -> "$_storagePath"');
     return Container(
       width: width,
       height: height,
@@ -113,88 +112,44 @@ class FirebaseBadgeImage extends StatelessWidget {
     );
   }
 
-  Widget _errorFallback() {
-    debugPrint('⚠️ [FBI] Firebase failed. Trying local asset="$imagePath"');
+  Widget _missingBox() => Container(
+        width: width,
+        height: height,
+        color: Colors.red[50],
+        child: const Center(
+          child: Icon(
+            Icons.cloud_off_rounded,
+            color: Colors.redAccent,
+            size: 22,
+          ),
+        ),
+      );
 
+  Widget _errorFallback() {
     return Image.asset(
       imagePath,
       fit: fit,
       width: width,
       height: height,
-      errorBuilder: (context, error, stackTrace) {
-        debugPrint('🔴🔴🔴 [FBI] LOCAL ASSET FAILED');
-        debugPrint('🔴 [FBI] imagePath="$imagePath"');
-        debugPrint('🔴 [FBI] error=$error');
-        debugPrint('🔴 [FBI] stack=$stackTrace');
-
-        return Container(
-          width: width,
-          height: height,
-          color: Colors.red[50],
-          child: const Center(
-            child: Icon(
-              Icons.cloud_off_rounded,
-              color: Colors.redAccent,
-              size: 22,
-            ),
-          ),
-        );
-      },
+      errorBuilder: (context, error, stackTrace) => _missingBox(),
     );
   }
 
-  @override
-  Widget build(BuildContext context) {
-    debugPrint('');
-    debugPrint('####################################################');
-    debugPrint('🔥🔥🔥 [FirebaseBadgeImage] BUILD CALLED');
-    debugPrint('🔥 [FBI] raw imagePath="$imagePath"');
-    debugPrint('🔥 [FBI] storagePath="$_storagePath"');
-    debugPrint('🔥 [FBI] width=$width height=$height');
-
-    if (imagePath.isEmpty) {
-      debugPrint('🔴🔴🔴 [FBI] imagePath IS EMPTY');
-    }
-
-    if (imagePath.startsWith('http://') || imagePath.startsWith('https://')) {
-      debugPrint('🟠 [FBI] WARNING: imagePath is already a network URL');
-    }
-
-    debugPrint('####################################################');
-
+  Widget _remoteImage() {
     return FutureBuilder<String>(
       future: _BadgeImageUrlCache.getUrl(_storagePath),
       builder: (context, snapshot) {
-        debugPrint(
-          '🔵 [FBI FutureBuilder] '
-              'path="$imagePath" '
-              'state=${snapshot.connectionState} '
-              'hasData=${snapshot.hasData} '
-              'hasError=${snapshot.hasError}',
-        );
-
         if (snapshot.connectionState != ConnectionState.done) {
           return _loadingPlaceholder();
         }
-
         if (snapshot.hasError || !snapshot.hasData) {
-          debugPrint('🔴 [FBI FutureBuilder] URL RESOLVE FAILED');
-          debugPrint('🔴 [FBI FutureBuilder] error=${snapshot.error}');
-          return _errorFallback();
+          return _isBundledLocally(imagePath) ? _missingBox() : _errorFallback();
         }
-
         final url = snapshot.data!;
         final uri = Uri.tryParse(url);
-
-        debugPrint('🟢 [FBI] RESOLVED URL="$url"');
-        debugPrint('🟢 [FBI] scheme=${uri?.scheme} host=${uri?.host}');
-
         if (url.isEmpty || uri == null || !uri.hasScheme || uri.host.isEmpty) {
-          debugPrint('🔴🔴🔴 [FBI] REFUSING INVALID URL');
-          debugPrint('🔴 [FBI] url="$url"');
-          return _errorFallback();
+          return _isBundledLocally(imagePath) ? _missingBox() : _errorFallback();
         }
-
         return CachedNetworkImage(
           imageUrl: url,
           cacheManager: _BadgeImageCacheManager.instance,
@@ -202,33 +157,32 @@ class FirebaseBadgeImage extends StatelessWidget {
           width: width,
           height: height,
           fadeInDuration: const Duration(milliseconds: 150),
-          placeholder: (context, url) {
-            debugPrint('⏳ [FBI CachedNetworkImage] placeholder url="$url"');
-            return _loadingPlaceholder();
-          },
-          imageBuilder: (context, imageProvider) {
-            debugPrint('✅✅✅ [FBI CachedNetworkImage] IMAGE SUCCESS');
-            debugPrint('✅ [FBI] imagePath="$imagePath"');
-            debugPrint('✅ [FBI] storagePath="$_storagePath"');
-            debugPrint('✅ [FBI] url="$url"');
-
-            return Image(
-              image: imageProvider,
-              fit: fit,
-              width: width,
-              height: height,
-            );
-          },
-          errorWidget: (context, url, error) {
-            debugPrint('🔴🔴🔴 [FBI CachedNetworkImage] IMAGE FAILED');
-            debugPrint('🔴 [FBI] imagePath="$imagePath"');
-            debugPrint('🔴 [FBI] storagePath="$_storagePath"');
-            debugPrint('🔴 [FBI] url="$url"');
-            debugPrint('🔴 [FBI] error=$error');
-            return _errorFallback();
-          },
+          placeholder: (context, url) => _loadingPlaceholder(),
+          imageBuilder: (context, imageProvider) => Image(
+            image: imageProvider,
+            fit: fit,
+            width: width,
+            height: height,
+          ),
+          errorWidget: (context, url, error) =>
+              _isBundledLocally(imagePath) ? _missingBox() : _errorFallback(),
         );
       },
     );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (imagePath.isEmpty) return _missingBox();
+    if (_isBundledLocally(imagePath)) {
+      return Image.asset(
+        imagePath,
+        fit: fit,
+        width: width,
+        height: height,
+        errorBuilder: (context, error, stackTrace) => _remoteImage(),
+      );
+    }
+    return _remoteImage();
   }
 }

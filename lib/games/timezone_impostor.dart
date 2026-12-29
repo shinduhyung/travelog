@@ -3,9 +3,10 @@
 // Self-contained "Timezone Impostor" mini-game: 4 cities shown, 3 share
 // the same real UTC offset, 1 doesn't -- find the odd one out. Data comes
 // from the data pipeline (see data_pipeline/04_timezone_impostor/) --
-// GeoNames cities joined with their exact UTC offset computed via Python's
-// real IANA tzdata at a fixed reference instant (printed at the top of
-// the exported JSON). NO rounds are pre-baked: this game builds a fresh
+// GeoNames cities with their IANA time zone. Each city's UTC offset is
+// worked out for today when the game loads, so daylight saving is right all
+// year; the offset stored in the JSON (computed at its reference_datetime) is
+// only the fallback for a zone the timezone package doesn't know. NO rounds are pre-baked: this game builds a fresh
 // one every time via rejection sampling, exactly like border_chain.dart's
 // _RoundPuzzle.generate().
 //
@@ -23,6 +24,8 @@
 //     assets:
 //       - assets/data/timezone_impostor_cities.json
 
+import 'question_history.dart';
+import 'dart:async';
 import 'dart:convert';
 import 'package:jidoapp/services/screen_tracking.dart';
 import 'dart:math';
@@ -33,11 +36,15 @@ import 'package:jidoapp/l10n/app_localizations.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:timezone/data/latest.dart' as tzdata;
+import 'package:timezone/timezone.dart' as tz;
 
 import 'package:jidoapp/services/game_ad_service.dart';
+import 'package:jidoapp/services/game_scores_sync_service.dart';
 import 'package:jidoapp/services/game_insane_trial_service.dart';
 import 'package:jidoapp/services/subscription_service.dart';
 import 'package:jidoapp/widgets/subscription_sheet.dart';
+import 'package:jidoapp/utils/city_list_v2.dart';
 
 // ============================================================================
 // DATA
@@ -66,32 +73,64 @@ class _TzCity {
     return String.fromCharCode(first) + String.fromCharCode(second);
   }
 
-  factory _TzCity.fromJson(Map<String, dynamic> json) => _TzCity(
-    name: json['name'] as String,
-    country: json['country'] as String,
-    countryCode: json['country_code'] as String,
-    offsetMinutes: json['utc_offset_minutes'] as int,
-    offsetLabel: json['utc_offset_label'] as String,
-  );
+  factory _TzCity.fromJson(Map<String, dynamic> json, DateTime now) {
+    final offset = timezoneOffsetMinutes(
+      json['timezone'] as String,
+      now,
+      fallback: json['utc_offset_minutes'] as int,
+    );
+    return _TzCity(
+      name: json['name'] as String,
+      country: json['country'] as String,
+      countryCode: json['country_code'] as String,
+      offsetMinutes: offset,
+      offsetLabel: timezoneOffsetLabel(offset),
+    );
+  }
+}
+
+/// Rule changes newer than the timezone package's data (2024a): these places
+/// now keep one offset all year. Remove an entry once the package knows it.
+const Map<String, int> _kFixedOffsets = {
+  'Africa/Casablanca': 0,
+  'America/Asuncion': -180,
+  'America/Edmonton': -360,
+  'America/Vancouver': -420,
+};
+
+/// Zones the package leaves out, read from a zone with the same clock.
+const Map<String, String> _kZoneAliases = {
+  'America/Ciudad_Juarez': 'America/Denver',
+};
+
+/// UTC offset of [zone] at [now], in minutes.
+@visibleForTesting
+int timezoneOffsetMinutes(String zone, DateTime now, {required int fallback}) {
+  final fixed = _kFixedOffsets[zone];
+  if (fixed != null) return fixed;
+  try {
+    if (!tz.timeZoneDatabase.isInitialized) tzdata.initializeTimeZones();
+    final location = tz.getLocation(_kZoneAliases[zone] ?? zone);
+    return tz.TZDateTime.from(now, location).timeZoneOffset.inMinutes;
+  } catch (_) {
+    return fallback;
+  }
+}
+
+@visibleForTesting
+String timezoneOffsetLabel(int minutes) {
+  final a = minutes.abs();
+  return 'UTC${minutes < 0 ? '-' : '+'}${a ~/ 60}:${(a % 60).toString().padLeft(2, '0')}';
 }
 
 class _TzBank {
-  static Future<List<_TzCity>>? _cache;
-  static String? _referenceDatetime;
-
-  static Future<List<_TzCity>> load() {
-    return _cache ??= _loadFromAsset();
-  }
-
-  static Future<List<_TzCity>> _loadFromAsset() async {
+  // Keep the bundled input cached, but recompute DST at the start of a run.
+  static Future<List<_TzCity>> load() async {
     final raw = await rootBundle.loadString('assets/data/timezone_impostor_cities.json');
-    final decoded = json.decode(raw) as Map<String, dynamic>;
-    _referenceDatetime = decoded['reference_datetime'] as String?;
-    final cities = decoded['cities'] as List;
-    return cities.map((e) => _TzCity.fromJson(e as Map<String, dynamic>)).toList();
+    final cities = json.decode(raw)['cities'] as List;
+    final now = DateTime.now().toUtc();
+    return cities.map((e) => _TzCity.fromJson(e as Map<String, dynamic>, now)).toList();
   }
-
-  static String get referenceDatetime => _referenceDatetime ?? '';
 }
 
 // ============================================================================
@@ -109,9 +148,9 @@ enum _TzDifficulty { easy, medium, hard, insane }
     case _TzDifficulty.medium:
       return (120, 300);
     case _TzDifficulty.hard:
-      return (30, 120);
+      return (31, 120);
     case _TzDifficulty.insane:
-      return (1, 30);
+      return (1, 31);
   }
 }
 
@@ -177,33 +216,35 @@ class _TzRound {
 
   const _TzRound({required this.cities, required this.impostor});
 
-  static _TzRound? generate(List<_TzCity> pool, _TzDifficulty difficulty, Random rng) {
+  static _TzRound? generate(List<_TzCity> pool, _TzDifficulty difficulty, Random rng, QuestionHistory history) {
     final (minGap, maxGap) = _bandRange(difficulty);
 
     final byOffset = <int, List<_TzCity>>{};
     for (final c in pool) {
       byOffset.putIfAbsent(c.offsetMinutes, () => []).add(c);
     }
-    final majorityCandidates = byOffset.entries.where((e) => e.value.length >= 3).toList();
+    // Only offsets that also have an impostor in this band: few do on Insane,
+    // and drawing blindly could run out of attempts.
+    bool inBand(int a, int b) =>
+        a != b && (a - b).abs() >= minGap && (a - b).abs() < maxGap;
+    final majorityCandidates = byOffset.entries
+        .where((e) => e.value.length >= 3 && byOffset.keys.any((o) => inBand(o, e.key)))
+        .toList();
     if (majorityCandidates.isEmpty) return null;
 
-    for (var attempt = 0; attempt < 60; attempt++) {
-      final majorityEntry = majorityCandidates[rng.nextInt(majorityCandidates.length)];
-      final majorityOffset = majorityEntry.key;
-      final majorityCities = List<_TzCity>.from(majorityEntry.value)..shuffle(rng);
-      final threeCities = majorityCities.take(3).toList();
-
-      final impostorCandidates = pool.where((c) {
-        final gap = (c.offsetMinutes - majorityOffset).abs();
-        return gap >= minGap && gap < maxGap && c.offsetMinutes != majorityOffset;
-      }).toList();
-      if (impostorCandidates.isEmpty) continue;
-
-      final impostor = impostorCandidates[rng.nextInt(impostorCandidates.length)];
-      final cities = [...threeCities, impostor]..shuffle(rng);
-      return _TzRound(cities: cities, impostor: impostor);
+    majorityCandidates.shuffle(rng);
+    _TzRound? fallback;
+    for (final majority in majorityCandidates) {
+      final others = pool.where((c) => inBand(c.offsetMinutes, majority.key)).toList()..shuffle(rng);
+      final impostor = history.draw(others, 1, (c) => c.name).first;
+      final candidates = majority.value.where((c) => c.name != impostor.name).toList()..shuffle(rng);
+      final three = {for (final c in candidates) c.name: c}.values.take(3);
+      if (three.length != 3) continue;
+      final round = _TzRound(cities: [...three, impostor]..shuffle(rng), impostor: impostor);
+      if (!history.contains(impostor.name)) return round;
+      fallback ??= round;
     }
-    return null; // caller should treat as "couldn't build a round in this band"
+    return fallback;
   }
 }
 
@@ -488,29 +529,28 @@ class TimezoneImpostorDifficultyScreen extends StatelessWidget {
                       ),
                     );
                   }
-                  return FutureBuilder<bool>(
+                  return ValueListenableBuilder<int>(
+                    valueListenable: GameInsaneTrialService.instance.revision,
+                    builder: (context, _, _) => FutureBuilder<bool>(
                     future: GameInsaneTrialService.instance.hasUsedTrial('timezone_impostor'),
                     builder: (context, snapshot) {
                       final trialUsed = snapshot.data ?? false;
                       return _DifficultyCard(
                         difficulty: _TzDifficulty.insane,
                         locked: trialUsed,
-                        onTap: () async {
+                        onTap: () {
                           if (trialUsed) {
                             SubscriptionSheet.show(context, triggerContext: 'timezone_impostor_insane');
                           } else {
-                            await GameInsaneTrialService.instance.markTrialUsed('timezone_impostor');
-                            if (context.mounted) {
-                              Navigator.push(
-                                context,
-                                MaterialPageRoute(builder: (_) => AnalyticsScreen(name: 'timezone_impostor_lobby', child: _LobbyScreen(difficulty: _TzDifficulty.insane))),
-                              );
-                            }
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(builder: (_) => AnalyticsScreen(name: 'timezone_impostor_lobby', child: _LobbyScreen(difficulty: _TzDifficulty.insane))),
+                            );
                           }
                         },
                       );
                     },
-                  );
+                  ));
                 },
               ),
             ],
@@ -682,13 +722,28 @@ class _LobbyScreenState extends State<_LobbyScreen> {
     });
   }
 
+  bool _starting = false;
+
   Future<void> _startGame() async {
-    await GameAdService.instance.requestStartGame();
+    if (_starting) return;
+    _starting = true;
+    try {
+      await GameAdService.instance.requestStartGame();
+      if (!mounted) return;
+      if (widget.difficulty == _TzDifficulty.insane &&
+          !await GameInsaneTrialService.instance.claimRun('timezone_impostor')) {
+        if (mounted) SubscriptionSheet.show(context, triggerContext: 'timezone_impostor_insane');
+        return;
+      }
+    } finally {
+      _starting = false;
+    }
+    if (!mounted) return;
     await Navigator.push(
       context,
       MaterialPageRoute(builder: (_) => AnalyticsScreen(name: 'timezone_impostor_game', child: _GameScreen(difficulty: widget.difficulty))),
     );
-    _reload();
+    if (mounted) _reload();
   }
 
   @override
@@ -873,7 +928,7 @@ class _GameScreenState extends State<_GameScreen> {
   _RoundPhase _phase = _RoundPhase.loading;
   String? _loadError;
   double _remaining = _timeLimit;
-  DateTime? _roundStart;
+  final _roundClock = Stopwatch();
 
   _TzRound? _round;
   _TzCity? _selected;
@@ -892,6 +947,8 @@ class _GameScreenState extends State<_GameScreen> {
       _phase = _RoundPhase.loading;
       _loadError = null;
     });
+    await QuestionHistory.prepare();
+    if (!mounted) return;
     try {
       final all = await _TzBank.load();
       if (!mounted) return;
@@ -913,8 +970,10 @@ class _GameScreenState extends State<_GameScreen> {
     }
   }
 
+  late final _history = QuestionHistory('tz_${widget.difficulty.name}');
+
   void _startRound() {
-    final round = _TzRound.generate(_pool, widget.difficulty, _rng);
+    final round = _TzRound.generate(_pool, widget.difficulty, _rng, _history);
     if (round == null) {
       setState(() {
         _phase = _RoundPhase.error;
@@ -924,13 +983,14 @@ class _GameScreenState extends State<_GameScreen> {
       });
       return;
     }
+    _history.record(round.impostor.name, limit: 30);
     setState(() {
       _round = round;
       _selected = null;
       _lastRoundScore = null;
       _remaining = _timeLimit;
       _phase = _RoundPhase.playing;
-      _roundStart = DateTime.now();
+      _roundClock..reset()..start();
     });
     _tick();
   }
@@ -938,7 +998,7 @@ class _GameScreenState extends State<_GameScreen> {
   void _tick() {
     Future.delayed(const Duration(milliseconds: 100), () {
       if (!mounted || _phase != _RoundPhase.playing) return;
-      final elapsed = DateTime.now().difference(_roundStart!).inMilliseconds / 1000.0;
+      final elapsed = _roundClock.elapsedMilliseconds / 1000.0;
       final remaining = _timeLimit - elapsed;
       if (remaining <= 0) {
         setState(() => _remaining = 0);
@@ -952,8 +1012,13 @@ class _GameScreenState extends State<_GameScreen> {
 
   void _onSelect(_TzCity city) {
     if (_phase != _RoundPhase.playing) return;
-    final elapsed = DateTime.now().difference(_roundStart!).inMilliseconds / 1000.0;
-    final correct = city.name == _round!.impostor.name;
+    final elapsed = _roundClock.elapsedMilliseconds / 1000.0;
+    if (elapsed >= _timeLimit) {
+      setState(() => _remaining = 0);
+      _reveal(correct: false);
+      return;
+    }
+    final correct = identical(city, _round!.impostor);
 
     int? score;
     if (correct) {
@@ -976,6 +1041,8 @@ class _GameScreenState extends State<_GameScreen> {
 
   void _reveal({required bool correct}) {
     setState(() => _phase = _RoundPhase.revealed);
+    // Saved at once: leaving during the reveal must not lose the run.
+    if (!correct || _roundIndex + 1 >= _maxRounds) _save();
     Future.delayed(Duration(milliseconds: correct ? 1400 : 2400), () {
       if (!mounted) return;
       if (!correct) {
@@ -1013,9 +1080,27 @@ class _GameScreenState extends State<_GameScreen> {
         ),
       );
     } catch (_) {}
+    unawaited(GameScoresSyncService.instance.uploadLocalToFirestore());
   }
 
-  void _retry() {
+  bool _starting = false;
+
+  /// Shows an ad that is still due first, so it can't open mid-round.
+  Future<void> _retry() async {
+    if (_starting) return;
+    _starting = true;
+    try {
+      await GameAdService.instance.requestStartGame();
+      if (!mounted) return;
+      if (widget.difficulty == _TzDifficulty.insane &&
+          !await GameInsaneTrialService.instance.claimRun('timezone_impostor')) {
+        if (mounted) SubscriptionSheet.show(context, triggerContext: 'timezone_impostor_insane');
+        return;
+      }
+    } finally {
+      _starting = false;
+    }
+    if (!mounted) return;
     BannerAds.resultShowing.value = false;
     setState(() {
       _roundIndex = 0;
@@ -1024,7 +1109,7 @@ class _GameScreenState extends State<_GameScreen> {
       _combo = 0;
       _recorded = false;
     });
-    _startRound();
+    await _init();
   }
 
   @override
@@ -1165,7 +1250,7 @@ class _GameScreenState extends State<_GameScreen> {
   }
 
   Widget _buildResultBanner() {
-    final correct = _selected != null && _selected!.name == _round!.impostor.name;
+    final correct = _selected != null && identical(_selected, _round!.impostor);
     final timedOut = _selected == null;
     final color = correct ? const Color(0xFF2FBE73) : const Color(0xFFFF5A5F);
     return TweenAnimationBuilder<double>(
@@ -1207,8 +1292,8 @@ class _GameScreenState extends State<_GameScreen> {
 
   Widget _buildCityCard(_TzCity city) {
     final revealed = _phase == _RoundPhase.revealed;
-    final isImpostor = city.name == _round!.impostor.name;
-    final isSelected = _selected?.name == city.name;
+    final isImpostor = identical(city, _round!.impostor);
+    final isSelected = identical(_selected, city);
 
     Color bg = Colors.white;
     Color fg = _kInk;
@@ -1245,7 +1330,7 @@ class _GameScreenState extends State<_GameScreen> {
           children: [
             Text(tr(city.flagEmoji), style: const TextStyle(fontSize: 26)),
             const SizedBox(height: 4),
-            Text(city.name,
+            Text(cityLabel(city.name),
                 textAlign: TextAlign.center,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,

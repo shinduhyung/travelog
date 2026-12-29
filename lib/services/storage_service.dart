@@ -29,7 +29,7 @@ class StorageService {
 
     return await openDatabase(
       path,
-      version: 2, // ❗️ [수정] 버전 2로 설정 (이전에 rating으로 인한 충돌 방지)
+      version: 3,
       onCreate: (db, version) async {
         await db.execute('''
           CREATE TABLE trip_logs(
@@ -38,8 +38,8 @@ class StorageService {
             content TEXT,
             date TEXT,
             summary TEXT,
-            generatedItinerary TEXT 
-            -- ❗️ [제거] rating REAL
+            generatedItinerary TEXT,
+            extra TEXT
           )
         ''');
 
@@ -57,7 +57,9 @@ class StorageService {
         if (oldVersion < 2) {
           await db.execute('ALTER TABLE trip_logs ADD COLUMN generatedItinerary TEXT');
         }
-        // ❗️ [제거] rating 관련 onUpgrade 로직 전체 제거
+        if (oldVersion < 3) {
+          await db.execute('ALTER TABLE trip_logs ADD COLUMN extra TEXT');
+        }
       },
     );
   }
@@ -65,7 +67,8 @@ class StorageService {
   // --- TripLogEntry Methods ---
   Future<TripLogEntry> create(TripLogEntry entry) async {
     final db = await instance.database;
-    await db.insert('trip_logs', entry.toMap());
+    await db.insert('trip_logs', entry.toMap(),
+        conflictAlgorithm: ConflictAlgorithm.replace);
     return entry;
   }
 
@@ -74,7 +77,7 @@ class StorageService {
     // ❗️ [수정] select columns에서 'rating' 제거
     final maps = await db.query(
       'trip_logs',
-      columns: ['id', 'title', 'content', 'date', 'summary', 'generatedItinerary'],
+      columns: ['id', 'title', 'content', 'date', 'summary', 'generatedItinerary', 'extra'],
       where: 'id = ?',
       whereArgs: [id],
     );
@@ -155,6 +158,34 @@ class StorageService {
     final db = await instance.database;
     await db.delete('trip_logs');
     await db.delete('itineraries');
+  }
+
+  /// Deletes only rows in `trip_logs` whose `id` is NOT in [keepIds], so logs
+  /// belonging to another account on the same device are preserved.
+  Future<void> clearTripLogsExcept(Set<String> keepIds) async {
+    final db = await instance.database;
+    if (keepIds.isEmpty) {
+      await db.delete('trip_logs');
+      return;
+    }
+    if (keepIds.length <= 500) {
+      final placeholders = List.filled(keepIds.length, '?').join(', ');
+      await db.delete(
+        'trip_logs',
+        where: 'id NOT IN ($placeholders)',
+        whereArgs: keepIds.toList(),
+      );
+      return;
+    }
+    final rows = await db.query('trip_logs', columns: ['id']);
+    final batch = db.batch();
+    for (final row in rows) {
+      final id = row['id']?.toString();
+      if (id != null && !keepIds.contains(id)) {
+        batch.delete('trip_logs', where: 'id = ?', whereArgs: [id]);
+      }
+    }
+    await batch.commit(noResult: true);
   }
 
   // --- SharedPreferences Methods ---

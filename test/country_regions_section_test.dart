@@ -62,15 +62,12 @@ void main() {
         () => Future<void>.delayed(const Duration(milliseconds: 100)),
       );
       await tester.pumpAndSettle();
-      expect(find.text('Premium regions'), findsOneWidget);
+      expect(find.text('Unlock the regions of Nepal'), findsOneWidget);
       expect(find.textContaining('regions visited'), findsNothing);
       expect(find.byTooltip('Region list'), findsNothing);
       expect(find.byTooltip('Full screen'), findsNothing);
-      await tester.tap(find.text('Get Premium'));
-      await tester.pumpAndSettle();
-      expect(find.text('Unlock more regions'), findsOneWidget);
-      await tester.tap(find.text('Not now'));
-      await tester.pumpAndSettle();
+      // Opening the paywall from here is covered by country_region_access_test.
+      expect(find.text('Go Premium'), findsOneWidget);
       expect(find.text('Map data sources'), findsNothing);
       expect(tester.takeException(), isNull);
     },

@@ -39,7 +39,8 @@ class HomeWidgetService {
       await HomeWidget.saveWidgetData<String>(fileKey, file.path);
       await HomeWidget.updateWidget(
         name: widgetName,
-        androidName: widgetName,
+        // 클래스 패키지가 앱 ID(com.ahnlee.jidoapp)와 달라 전체 이름으로 찾아야 한다.
+        qualifiedAndroidName: 'com.example.jidoapp.$widgetName',
         iOSName: widgetName,
       );
     } catch (e) {
@@ -49,7 +50,9 @@ class HomeWidgetService {
 
   // iOS 위젯 확장은 앱 샌드박스를 못 읽으므로 App Group 컨테이너에 저장한다.
   static Future<String?> _imageDirectory() async {
-    if (!Platform.isIOS) return (await getTemporaryDirectory()).path;
+    // Not the cache folder: Android may clear it, and the widget would then
+    // fall back to the logo.
+    if (!Platform.isIOS) return (await getApplicationSupportDirectory()).path;
     await HomeWidget.setAppGroupId(iOSAppGroupId);
     return PathProviderFoundation().getContainerPath(
       appGroupIdentifier: iOSAppGroupId,

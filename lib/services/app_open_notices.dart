@@ -1,9 +1,11 @@
 import 'dart:convert';
 
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:jidoapp/main.dart' show isOnboardingActive, navigatorKey;
 import 'package:jidoapp/models/country_model.dart';
+import 'package:jidoapp/models/state_dex.dart' show StateDexRepository;
 import 'package:jidoapp/l10n/app_localizations.dart';
 import 'package:jidoapp/providers/landmarks_provider.dart';
 import 'package:jidoapp/providers/city_provider.dart';
@@ -13,14 +15,19 @@ import 'package:jidoapp/screens/top_picks_menu_screen.dart';
 import 'package:jidoapp/screens/unesco_sites_screen.dart';
 import 'package:jidoapp/widgets/direct_add_coach.dart';
 import 'package:jidoapp/widgets/notices/design_coach.dart';
+import 'package:jidoapp/widgets/notices/new_year_notices.dart';
 import 'package:jidoapp/widgets/notices/update_intro_dialog.dart';
+import 'package:jidoapp/screens/city_changes_screen.dart';
 import 'package:jidoapp/screens/new_cities_screen.dart';
 import 'package:jidoapp/screens/new_landmarks_screen.dart';
+import 'package:jidoapp/screens/state_art_screen.dart' show StateArt;
 import 'package:jidoapp/screens/top_landmarks_screen.dart';
 import 'package:jidoapp/services/ad_service.dart';
 import 'package:jidoapp/services/christmas_campaign.dart';
+import 'package:jidoapp/services/return_visit_signal.dart';
 import 'package:jidoapp/services/subscription_service.dart';
 import 'package:jidoapp/widgets/notices/app_open_notice_dialogs.dart';
+import 'package:jidoapp/utils/city_list_v2.dart';
 import 'package:jidoapp/widgets/subscription_sheet.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -85,8 +92,12 @@ class NewLandmarks {
   );
 }
 
-/// One-time popups for people who already had the app. First the Christmas
-/// update popup: "no thanks" drops everything after it, otherwise the [_tour] of
+/// One-time popups for people who already had the app. The New Year update goes
+/// first and takes the place of the Christmas one for anyone who missed it: Trip
+/// Logs, StateDex and Cities, each of which can simply be closed. Only the last
+/// asks for a yes, and only when the traveller's own cities change.
+///
+/// The Christmas update popup: "no thanks" drops everything after it, otherwise the [_tour] of
 /// what changed runs through, each popup waiting until the screen the one before
 /// it led to has been left. On later starts, the new landmarks or the Christmas
 /// sale popup, at most one. Each is shown only once per install, and anyone who
@@ -96,6 +107,12 @@ class AppOpenNotices {
 
   static const landmarksKey = 'notice_new_landmarks_2026_12_seen';
   static const christmasKey = 'notice_christmas_2026_seen';
+  static const newYearSaleKey = 'notice_newyear_sale_2027_seen';
+
+  /// Each sale's popup is shown once, so it has its own key.
+  static String get _saleKey => ChristmasCampaign.season == SaleSeason.newYear
+      ? newYearSaleKey
+      : christmasKey;
   static const topLandmarksKey = 'notice_top_landmarks_350_seen';
   static const citiesKey = 'notice_new_cities_2026_12_seen';
   static const topPicksKey = 'notice_top_picks_2026_12_seen';
@@ -103,6 +120,16 @@ class AppOpenNotices {
   static const flightsKey = 'notice_flights_2026_12_seen';
   static const unescoKey = 'notice_unesco_2026_12_seen';
   static const introKey = 'notice_update_intro_2026_12_seen';
+
+  /// The New Year 2027 update.
+  static const newYearKey = 'notice_update_2027_01_seen';
+  static const newYearTripsKey = 'notice_trip_logs_2027_01_seen';
+  static const newYearStatesKey = 'notice_statedex_2027_01_seen';
+  static const newYearCitiesKey = 'notice_city_list_2027_01_seen';
+  static const _newYearKeys = [newYearKey, newYearTripsKey, newYearStatesKey, newYearCitiesKey];
+
+  /// The New Year tour is for people who used the app before this day.
+  static final newYearDay = DateTime(2027);
   static bool _running = false;
 
   /// First rank added when Top Landmarks grew from 250 to 350.
@@ -111,7 +138,7 @@ class AppOpenNotices {
 
   static Future<void> skipForNewUser() async {
     final prefs = await SharedPreferences.getInstance();
-    for (final key in [introKey, landmarksKey, christmasKey, ..._tour.keys]) {
+    for (final key in [..._newYearKeys, introKey, landmarksKey, _saleKey, ..._tour.keys]) {
       await prefs.setBool(key, true);
     }
     await NewLandmarks.markOpened();
@@ -154,8 +181,14 @@ class AppOpenNotices {
     final preview = ChristmasCampaign.preview;
     if (preview == 'top_popup') return _showTopLandmarks(prefs);
     if (preview == 'cities_popup') return _showCities(prefs);
+    if (preview == 'city_changes_popup') return _showCityUpdate(prefs);
+    if (preview == 'newyear_update_popup') return _showNewYear(prefs);
     if (preview == 'landmarks_popup') return _showLandmarks(prefs);
-    if (preview == 'sale_popup') return _showChristmas(prefs);
+    if (preview == 'sale_popup' || preview == 'newyear_popup') {
+      return _showChristmas(prefs);
+    }
+
+    if (await _showNewYear(prefs)) return true;
 
     var shown = false;
     if (prefs.getBool(introKey) != true) {
@@ -185,7 +218,7 @@ class AppOpenNotices {
     if (shown) return true;
 
     if (prefs.getBool(landmarksKey) != true) return _showLandmarks(prefs);
-    if (prefs.getBool(christmasKey) != true) return _showChristmas(prefs);
+    if (prefs.getBool(_saleKey) != true) return _showChristmas(prefs);
     return false;
   }
 
@@ -258,6 +291,126 @@ class AppOpenNotices {
     return true;
   }
 
+  static bool _wasHereBeforeNewYear(SharedPreferences prefs) {
+    DateTime? created;
+    try {
+      created = FirebaseAuth.instance.currentUser?.metadata.creationTime;
+    } catch (_) {} // no Firebase: the first launch on this device decides
+    return ReturnVisitSignal.openedBefore(newYearDay, prefs, accountCreated: created);
+  }
+
+  /// The New Year tour, for people who had the app before the New Year, on one
+  /// start only: closing the app in the middle of it drops the rest too. The
+  /// city list is the exception: everyone gets it, even after a skip, and it
+  /// comes back on the next start until it has been on the screen.
+  static Future<bool> _showNewYear(SharedPreferences prefs) async {
+    final preview = ChristmasCampaign.preview == 'newyear_update_popup';
+    if (StateDexRepository.enabled) StateArt.countries(); // 뒤에 뜰 알림창의 Art Map 나라 수(기다리지 않는다)
+    final seen = prefs.getBool(newYearKey) == true;
+    if (!preview && (seen || !_wasHereBeforeNewYear(prefs))) {
+      // Skipped, or the app was closed, before the cities came up.
+      final owed = seen && prefs.getBool(newYearCitiesKey) != true;
+      return _showCityUpdate(prefs, askOnly: !owed);
+    }
+    if (_home() == null) return false;
+    // All of it but the cities counts as seen before anything opens, so it can
+    // never come back.
+    for (final key in [..._newYearKeys, introKey, landmarksKey, ..._tour.keys]) {
+      if (key == newYearCitiesKey) continue;
+      await _markSeen(prefs, key);
+    }
+    for (final dialog in <Widget>[
+      NewYearIntroDialog(states: StateDexRepository.enabled, cities: cityListV2Enabled || cityListV2Active),
+      const TripLogsNoticeDialog(),
+      const TripVideoNoticeDialog(),
+      if (StateDexRepository.enabled) const StateDexNoticeDialog(),
+    ]) {
+      if (_home() == null) await _waitForHome();
+      final context = _home();
+      if (context == null || !context.mounted) return true;
+      if (await _choose(context, dialog) == NoticeChoice.next) continue;
+      break; // skipped: the cities still follow
+    }
+    await _waitForHome();
+    await _showCityUpdate(prefs);
+    return true;
+  }
+
+  static Future<NoticeChoice> _choose(BuildContext context, Widget dialog) async {
+    AdService.instance.setUiOverlayActive();
+    try {
+      return await showDialog<NoticeChoice>(
+            context: context,
+            barrierDismissible: false,
+            builder: (_) => dialog,
+          ) ??
+          NoticeChoice.close;
+    } finally {
+      AdService.instance.clearUiOverlayActive();
+    }
+  }
+
+  /// Two pages: what is new in the city list, then, for those with such cities
+  /// in their record, what it changes for them. The second needs their yes, which is kept
+  /// with the account; until then both come back on the next start. With
+  /// [askOnly], nothing is shown to those it changes nothing for.
+  static Future<bool> _showCityUpdate(SharedPreferences prefs, {bool askOnly = false}) async {
+    if (!cityListV2Enabled && CityListV2.current == null) return false;
+    final context = _home();
+    if (context == null) return false;
+    final cities = context.read<CityProvider>();
+    // A long record on a slow line still has to be asked about today.
+    for (var i = 0; i < 200 && cities.isLoading; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+    }
+    if (cities.isLoading) return false;
+    final list = CityListV2.current;
+    if (list == null) return false;
+    final preview = ChristmasCampaign.preview.endsWith('_popup');
+    final changes = cities.cityChanges;
+    final ask = changes != null && (preview || !changes.seen);
+    if (!ask && askOnly) return false;
+
+    // Wherever they went while it loaded, they still see it.
+    if (_home() == null) await _waitForHome();
+    var home = _home();
+    if (home == null) return false;
+    await _markSeen(prefs, newYearCitiesKey);
+    if (!home.mounted) return false;
+    await _choose(
+      home,
+      CityListNoticeDialog(
+        cities: list.cities.length,
+        places: {for (final c in list.cities) c.iso}.length,
+        more: ask,
+      ),
+    );
+    if (!ask) return true;
+
+    home = navigatorKey.currentContext;
+    if (home == null || !home.mounted) return true;
+    final bool agreed;
+    if (cityChangesNeedConsent(changes)) {
+      agreed = await agreeToCityChanges(home, changes);
+    } else {
+      // Only names: nothing to agree to.
+      agreed = !await _dialog(
+        home,
+        CityChangesDialog(
+          changes: changes,
+          now: cities.totalVisitedCount,
+          isoOf: (key) => cities.getCityDetail(key)?.countryIsoA2,
+        ),
+      );
+    }
+    if (agreed) {
+      if (!preview) await cities.markCityChangesSeen();
+    } else {
+      await _push(const CityChangesScreen());
+    }
+    return true;
+  }
+
   static Future<bool> _showChristmas(SharedPreferences prefs) async {
     final sub = SubscriptionService.instance;
     // The offer needs the store and the server; it stays null for Lifetime
@@ -274,7 +427,10 @@ class AppOpenNotices {
     final context = _home();
     final offer = sub.christmasOffer;
     if (context == null || offer == null) return false;
-    await _markSeen(prefs, christmasKey);
+    await _markSeen(
+      prefs,
+      offer.season == SaleSeason.newYear ? newYearSaleKey : christmasKey,
+    );
     if (!context.mounted) return false;
     final open = await _dialog(context, ChristmasSaleDialog(offer: offer));
     final home = navigatorKey.currentContext;

@@ -23,6 +23,9 @@ import 'package:jidoapp/widgets/country_region_dropdown.dart';
 import 'package:jidoapp/widgets/visited_world_map_layer.dart';
 import 'package:latlong2/latlong.dart';
 
+/// 세계 지도 화면이 북미에 쓰는 기본 색(화면의 색 설정에서 온다).
+final _northAmerica = Colors.blue.shade400;
+
 class _FontManifest implements AssetManifest {
   @override
   List<String> listAssets() => [
@@ -366,7 +369,7 @@ void main() {
             .polygons
             .single
             .color,
-        isNot(Colors.blue),
+        isNot(_northAmerica),
       );
       await tester.tap(change);
       await _settleData(tester);
@@ -375,7 +378,7 @@ void main() {
         tester
             .widget<PolygonLayer>(find.byType(PolygonLayer))
             .polygons
-            .where((p) => p.color == Colors.blue)
+            .where((p) => p.color == _northAmerica)
             .length,
         california.polygonsData.length,
       );
@@ -434,7 +437,7 @@ void main() {
       tester
           .widget<PolygonLayer>(find.byType(PolygonLayer))
           .polygons
-          .where((p) => p.color == Colors.blue)
+          .where((p) => p.color == _northAmerica)
           .length,
       california.polygonsData.length,
     );

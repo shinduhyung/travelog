@@ -6,6 +6,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:in_app_purchase/in_app_purchase.dart';
+import 'package:in_app_purchase_android/billing_client_wrappers.dart';
 import 'package:in_app_purchase_android/in_app_purchase_android.dart';
 import 'package:in_app_purchase_storekit/in_app_purchase_storekit.dart';
 import 'package:in_app_purchase_storekit/store_kit_2_wrappers.dart';
@@ -22,10 +23,23 @@ enum PremiumPlanKind { none, monthly, yearly, lifetime }
 /// The Christmas Lifetime deal: the half-price product and the regular one it
 /// is compared with. Both prices come from the store.
 class ChristmasOffer {
-  const ChristmasOffer({required this.sale, required this.regular});
+  const ChristmasOffer({
+    required this.sale,
+    required this.regular,
+    this.season = SaleSeason.christmas,
+  });
+
+  final SaleSeason season;
 
   final ProductDetails sale;
   final ProductDetails regular;
+
+  String get untilLabel =>
+      season == SaleSeason.newYear ? 'Until Jan 31' : 'Until Dec 31';
+
+  String get disclosure => season == SaleSeason.newYear
+      ? 'One-time payment. No recurring charges. New Year price ends Jan 31, 23:59 UTC.'
+      : 'One-time payment. No recurring charges. Christmas price ends Dec 31, 23:59 UTC.';
 
   int get percentOff =>
       ((1 - sale.rawPrice / regular.rawPrice) * 100).round();
@@ -49,7 +63,14 @@ class SubscriptionService extends ChangeNotifier {
   /// Christmas sale. Keep recognising it forever: buyers own it.
   static const String kLifetimeChristmasId = 'travelog_lifetime_christmas';
 
-  static const Set<String> lifetimeIds = {kLifetimeId, kLifetimeChristmasId};
+  /// The New Year sale's product; same rule, recognised forever.
+  static const String kLifetimeNewYearId = 'travelog_lifetime_newyear';
+
+  static const Set<String> lifetimeIds = {
+    kLifetimeId,
+    kLifetimeChristmasId,
+    kLifetimeNewYearId,
+  };
 
   static const String _prefKeyIsPremium = 'is_premium';
   static const String _prefKeyHasEverBeenPremium = 'has_ever_been_premium';
@@ -75,6 +96,7 @@ class SubscriptionService extends ChangeNotifier {
   StreamSubscription<List<PurchaseDetails>>? _purchaseSubscription;
   StreamSubscription<User?>? _saleAuthSubscription;
   String? _saleCheckedUid;
+  SaleSeason? _saleCheckedSeason;
 
   bool _isPremium = false;
   bool _hasEverBeenPremium = false;
@@ -88,12 +110,12 @@ class SubscriptionService extends ChangeNotifier {
   /// products visible to any one user (yearly-or-legacy, monthly, lifetime).
   final Map<String, ProductDetails> _productDetailsById = {};
 
-  bool get isPremium => ChristmasCampaign.preview != 'free' && _isPremium;
+  bool get isPremium => !ChristmasCampaign.previewAsFree && _isPremium;
 
   bool get hasEverBeenPremium =>
-      ChristmasCampaign.preview != 'free' && _hasEverBeenPremium;
+      !ChristmasCampaign.previewAsFree && _hasEverBeenPremium;
 
-  bool get isLifetime => _isLifetime;
+  bool get isLifetime => !ChristmasCampaign.previewAsFree && _isLifetime;
 
   bool _everOwnedLifetime = false;
 
@@ -110,13 +132,29 @@ class SubscriptionService extends ChangeNotifier {
       _storeSaysLifetimeOwned == true ||
       _serverSaysSaleEligible == false;
 
-  /// The Christmas deal, or null when it must not be shown. This is the ONLY
+  /// The seasonal deal, or null when it must not be shown. This is the ONLY
   /// gate for sale UI: it needs a confirmed "no Lifetime" from this device,
   /// the store and the server, so owners never see it, even for a moment
   /// after a reinstall or while offline.
   ChristmasOffer? get christmasOffer {
-    if (_isLifetime) return null;
-    if (const {'sale', 'sale_popup', 'landmarks_popup', 'free'}.contains(ChristmasCampaign.preview)) return _previewChristmasOffer;
+    if (isLifetime) return null;
+    if (const {'sale', 'sale_popup', 'landmarks_popup', 'free'}.contains(ChristmasCampaign.preview)) {
+      return _previewOffer(SaleSeason.christmas, 34.99);
+    }
+    if (const {'newyear_sale', 'newyear_popup', 'newyear_free'}.contains(ChristmasCampaign.preview)) {
+      return _previewOffer(SaleSeason.newYear, 48.99);
+    }
+    if (ChristmasCampaign.saleActive) {
+      final activeSeason = ChristmasCampaign.season;
+      if (activeSeason != null &&
+          (!_productDetailsById.containsKey(activeSeason.productId) ||
+              _saleCheckedSeason != activeSeason) &&
+          !_saleCheckRunning) {
+        unawaited(
+          ensureStoreLoaded().then((_) => refreshChristmasEligibility()),
+        );
+      }
+    }
     if (!ChristmasCampaign.mayOffer(
       saleActive: ChristmasCampaign.saleActive,
       everOwnedLifetime: _everOwnedLifetime,
@@ -125,32 +163,34 @@ class SubscriptionService extends ChangeNotifier {
     )) {
       return null;
     }
-    final sale = _productDetailsById[kLifetimeChristmasId];
+    final season = ChristmasCampaign.season!;
+    final sale = _productDetailsById[season.productId];
     final regular = _productDetailsById[kLifetimeId];
     if (sale == null || regular == null) return null;
     if (sale.currencyCode != regular.currencyCode ||
         sale.rawPrice >= regular.rawPrice) {
       return null;
     }
-    return ChristmasOffer(sale: sale, regular: regular);
+    return ChristmasOffer(sale: sale, regular: regular, season: season);
   }
 
   // Placeholder prices for screenshots, debug builds only.
-  static final ChristmasOffer _previewChristmasOffer = ChristmasOffer(
+  static ChristmasOffer _previewOffer(SaleSeason season, double price) => ChristmasOffer(
+    season: season,
     sale: ProductDetails(
-      id: kLifetimeChristmasId,
+      id: season.productId,
       title: '',
       description: '',
-      price: r'$24.99',
-      rawPrice: 24.99,
+      price: '\$$price',
+      rawPrice: price,
       currencyCode: 'USD',
     ),
     regular: ProductDetails(
       id: kLifetimeId,
       title: '',
       description: '',
-      price: r'$49.99',
-      rawPrice: 49.99,
+      price: r'$69.99',
+      rawPrice: 69.99,
       currencyCode: 'USD',
     ),
   );
@@ -197,6 +237,7 @@ class SubscriptionService extends ChangeNotifier {
         );
       } while (uid != FirebaseAuth.instance.currentUser?.uid);
       _saleCheckedUid = uid;
+      _saleCheckedSeason = ChristmasCampaign.season;
       _serverSaysSaleEligible = eligible;
     } catch (e) {
       debugPrint('[SubscriptionService] sale check failed: $e — no sale');
@@ -298,7 +339,31 @@ class SubscriptionService extends ChangeNotifier {
     await _loadStoreData();
   }
 
-  Future<void> _loadStoreData() async {
+  /// 시작 때와 구독 화면을 열 때 겹쳐 불리면 한 번만 돌고, 나중 호출은 그 결과를 기다린다.
+  Future<void> _loadStoreData() =>
+      _storeLoad ??= _loadStoreDataOnce().whenComplete(() {
+        _storeLoad = null;
+      });
+
+  Future<void>? _storeLoad;
+
+  /// 시작할 때 스토어에 연결되지 않았으면(오프라인 등) 상품을 다시 불러온다.
+  /// 이미 불러왔으면 아무 것도 하지 않는다.
+  Future<void> ensureStoreLoaded() async {
+    final seasonId = ChristmasCampaign.season?.productId;
+    if (_isAvailable &&
+        _productDetailsById.containsKey(kLifetimeId) &&
+        (seasonId == null || _productDetailsById.containsKey(seasonId))) {
+      return;
+    }
+    try {
+      await _loadStoreData();
+    } catch (e) {
+      debugPrint('[SubscriptionService] store reload failed: $e');
+    }
+  }
+
+  Future<void> _loadStoreDataOnce() async {
     _isAvailable = await _iap.isAvailable();
 
     if (!_isAvailable) return;
@@ -310,7 +375,7 @@ class SubscriptionService extends ChangeNotifier {
       yearlyProductIdToOffer,
       kMonthlyId,
       kLifetimeId,
-      if (ChristmasCampaign.saleActive) kLifetimeChristmasId,
+      if (ChristmasCampaign.season case final season?) season.productId,
     };
 
     final response = await _iap.queryProductDetails(idsToQuery);
@@ -432,7 +497,8 @@ class SubscriptionService extends ChangeNotifier {
     }
 
     for (final p in response.pastPurchases) {
-      // 보류(pending) 결제도 일단 보유로 본다 — 내리는 쪽으로는 보수적으로.
+      // 아직 돈을 내지 않은 보류(pending) 주문은 권한이 아니다.
+      if (_isAndroidPending(p)) continue;
       if (lifetimeIds.contains(p.productID) || _subscriptionIds.contains(p.productID)) {
         return _EntitlementCheck(_EntitlementState.entitled, p.productID);
       }
@@ -517,12 +583,33 @@ class SubscriptionService extends ChangeNotifier {
     return _productDetailsById[productId];
   }
 
+  /// Android: ordered with a slow payment method (cash, convenience store) and
+  /// not paid yet. The plugin's restorePurchases() relabels every purchase as
+  /// "restored", so the status alone can't tell.
+  static bool _isAndroidPending(PurchaseDetails purchase) =>
+      purchase is GooglePlayPurchaseDetails &&
+      purchase.billingClientPurchase.purchaseState ==
+          PurchaseStateWrapper.pending;
+
   void _onPurchaseUpdate(List<PurchaseDetails> purchases) {
     for (final purchase in purchases) {
+      if (_isAndroidPending(purchase)) {
+        // No premium and no acknowledge until it is paid; it only hides the sale.
+        if (lifetimeIds.contains(purchase.productID)) {
+          _storeSaysLifetimeOwned = true;
+          notifyListeners();
+        }
+        if (purchase.status == PurchaseStatus.pending) _setLoading(false);
+        continue;
+      }
       if (lifetimeIds.contains(purchase.productID)) _noteLifetime(purchase);
       switch (purchase.status) {
         case PurchaseStatus.pending:
-          _setLoading(true);
+          // Waiting for approval can take days, so the buttons must not stay
+          // locked. (StoreKit 1 reports this when the payment sheet opens.)
+          _setLoading(
+            Platform.isIOS && !InAppPurchaseStoreKitPlatform.isStoreKit2Enabled,
+          );
           break;
 
         case PurchaseStatus.purchased:
@@ -561,15 +648,6 @@ class SubscriptionService extends ChangeNotifier {
   /// not be on screen in the meantime.
   void _noteLifetime(PurchaseDetails purchase) {
     if (_debugForceNonPremium) return;
-    if (purchase.status == PurchaseStatus.pending) {
-      // Android: paid by a slow method and not confirmed yet. (iOS reports
-      // "pending" as soon as the payment sheet opens, which means nothing.)
-      if (Platform.isAndroid) {
-        _storeSaysLifetimeOwned = true;
-        notifyListeners();
-      }
-      return;
-    }
     if (purchase.status != PurchaseStatus.purchased &&
         purchase.status != PurchaseStatus.restored) {
       return;
@@ -660,6 +738,23 @@ class SubscriptionService extends ChangeNotifier {
     final String productId = purchase.productID;
     final bool isLifetimePurchase = lifetimeIds.contains(productId);
 
+    // --------------------------------------------------
+    // 실제 프리미엄 활성화 — 스토어가 결제를 확인했으므로 가장 먼저 켠다.
+    // 아래의 가격 조회·광고 이벤트·Firestore 저장은 서버에 못 닿으면 끝나지
+    // 않을 수 있어서, 이것들을 기다리면 결제하고도 구독이 켜지지 않는다.
+    // --------------------------------------------------
+    await _setPremium(
+      true,
+      productId: productId,
+      isLifetime: isLifetimePurchase,
+    );
+
+    _setLoading(false);
+
+    debugPrint(
+      '[SubscriptionService] premium activated ($productId, restore=$isRestore)',
+    );
+
     // 실제 스토어 가격 및 통화
     // 스토어 상품 정보가 아직 안 불러와졌거나 이 상품이 목록에 없으면 가격이 0으로
     // 기록되어 광고 전환 금액과 주문 금액이 모두 0이 된다(2026-09-02 주문 실제 사례).
@@ -695,43 +790,65 @@ class SubscriptionService extends ChangeNotifier {
         final docRef = FirebaseFirestore.instance
             .collection('orders')
             .doc(orderId);
-        var orderLinked = false;
 
-        try {
-          // 로그인 상태면 이미 기록된 주문에 내 uid를 붙인다 (로그인 전에 산 주문은 uid가 비어 있어서
-          // 서버가 누구 구독인지 모름 → 소셜 프로필 등급이 안 뜸). 규칙상 uid가 비었거나 내 것일 때만 된다.
-          // 문서가 없으면 not-found → 아래에서 새로 기록한다.
-          // 서버(RTDN)가 먼저 만든 주문에도 이 기기 ID를 붙인다. 그래야 설치 출처
-          // (install_referrers/{deviceId})와 주문을 이어 광고별 구독을 셀 수 있다.
-          // 게스트(uid 없음)도 붙인다. 기기 ID는 처음 붙은 값만 유지된다(규칙).
+        // 로그인 상태면 이미 기록된 주문에 내 uid를 붙인다 (로그인 전에 산 주문은 uid가 비어 있어서
+        // 서버가 누구 구독인지 모름 → 소셜 프로필 등급이 안 뜸). 규칙상 uid가 비었거나 내 것일 때만 된다.
+        // 서버(RTDN)가 먼저 만든 주문에도 이 기기 ID를 붙인다. 그래야 설치 출처
+        // (install_referrers/{deviceId})와 주문을 이어 광고별 구독을 셀 수 있다.
+        // 게스트(uid 없음)도 붙인다. 기기 ID는 처음 붙은 값만 유지된다(규칙).
+        // 문서가 없다는 답(not-found)을 받으면 false.
+        Future<bool> linkRecordedOrder() async {
           final uid = FirebaseAuth.instance.currentUser?.uid;
           final deviceId = AdService.instance.deviceId;
           final link = <String, dynamic>{
             if (uid != null) 'uid': uid,
             if (deviceId != null && deviceId.isNotEmpty) 'deviceId': deviceId,
           };
-          if (link.isNotEmpty) {
-            try {
-              await docRef.update(link);
-              debugPrint('[SubscriptionService] order $orderId linked (uid=${uid != null}, device=${link.containsKey('deviceId')}, isRestore=$isRestore)');
-              orderLinked = true;
-            } on FirebaseException catch (e) {
-              if (e.code == 'permission-denied' && uid != null && link.length > 1) {
-                // 다른 기기 ID가 이미 붙은 주문(기기 변경 후 복원) → uid만 붙인다.
-                try {
-                  await docRef.update({'uid': uid});
-                } on FirebaseException catch (_) {}
-                orderLinked = true;
-              } else if (e.code != 'not-found') {
-                debugPrint('[SubscriptionService] order $orderId not linked: ${e.code}');
-                orderLinked = true; // 다른 계정의 주문이면 건드리지 않는다
-              }
+          if (link.isEmpty) return true;
+          try {
+            await docRef.update(link);
+            debugPrint('[SubscriptionService] order $orderId linked (uid=${uid != null}, device=${link.containsKey('deviceId')}, isRestore=$isRestore)');
+          } on FirebaseException catch (e) {
+            if (e.code == 'not-found') return false;
+            debugPrint('[SubscriptionService] order $orderId not linked: ${e.code}');
+            if (e.code == 'permission-denied' && uid != null && link.length > 1) {
+              // 다른 기기 ID가 이미 붙은 주문(기기 변경 후 복원) → uid만 붙인다.
+              // 다른 계정의 주문이면 이것도 거부되고, 건드리지 않는다.
+              try {
+                await docRef.update({'uid': uid});
+              } on FirebaseException catch (_) {}
             }
           }
+          return true;
+        }
 
-          final existing = orderLinked ? null : await docRef.get();
+        try {
+          // 주문이 이미 있는지는 서버에 직접 읽어서 확인한다. 없는 문서에 update를
+          // 했을 때의 오류 코드로 짐작하면 새 주문을 '기록됨'으로 볼 수 있다.
+          // 규칙상 없는 문서는 누구나 읽을 수 있으므로, 읽기 거부는 문서가 있다는 뜻
+          // (남의 주문이거나 uid가 아직 빈 주문)이다.
+          bool recorded;
+          try {
+            final existing = await docRef.get(
+              const GetOptions(source: Source.server),
+            );
+            recorded = existing.exists;
+          } on FirebaseException catch (e) {
+            debugPrint('[SubscriptionService] order $orderId not read: ${e.code}');
+            if (e.code == 'permission-denied') {
+              recorded = true;
+            } else if (isRestore) {
+              // 오프라인 등으로 알 수 없음 → 다음 앱 실행의 복원 때 다시 확인한다.
+              return;
+            } else {
+              // 방금 산 주문은 저장을 걸어 둔다(연결되면 전송). 그 사이 서버가 먼저
+              // 만들었으면 규칙이 덮어쓰기를 거부한다.
+              recorded = false;
+            }
+          }
+          if (recorded) recorded = await linkRecordedOrder();
 
-          if (orderLinked || existing!.exists) {
+          if (recorded) {
             debugPrint(
               '[SubscriptionService] order $orderId already recorded, skip (isRestore=$isRestore)',
             );
@@ -760,26 +877,31 @@ class SubscriptionService extends ChangeNotifier {
                 ? Timestamp.fromMillisecondsSinceEpoch(billingMillis)
                 : FieldValue.serverTimestamp();
 
-            await docRef.set({
-              'orderId': orderId,
-              'originalOrderId': originalOrderId,
-              'purchaseToken': purchase.billingClientPurchase.purchaseToken,
-              'productId': productId,
-              'isLifetime': isLifetimePurchase,
-              'isRenewal': isRenewal,
-              'purchaseTime': purchaseTimeValue,
-              'platform': 'android',
-              'status': 'purchased',
-              'priceAmountMicros': priceAmountMicros,
-              'priceCurrencyCode': currencyCode,
-              'uid': FirebaseAuth.instance.currentUser?.uid,
-              'adExperimentGroup': AdService.instance.experimentGroup,
-              'deviceId': AdService.instance.deviceId,
-              'userAssignedAt': AdService.instance.assignedAt != null
-                  ? Timestamp.fromDate(AdService.instance.assignedAt!)
-                  : null,
-            });
-
+            try {
+              await docRef.set({
+                'orderId': orderId,
+                'originalOrderId': originalOrderId,
+                'purchaseToken': purchase.billingClientPurchase.purchaseToken,
+                'productId': productId,
+                'isLifetime': isLifetimePurchase,
+                'isRenewal': isRenewal,
+                'purchaseTime': purchaseTimeValue,
+                'platform': 'android',
+                'status': 'purchased',
+                'priceAmountMicros': priceAmountMicros,
+                'priceCurrencyCode': currencyCode,
+                'uid': FirebaseAuth.instance.currentUser?.uid,
+                'adExperimentGroup': AdService.instance.experimentGroup,
+                'deviceId': AdService.instance.deviceId,
+                'userAssignedAt': AdService.instance.assignedAt != null
+                    ? Timestamp.fromDate(AdService.instance.assignedAt!)
+                    : null,
+              });
+            } on FirebaseException catch (e) {
+              if (e.code != 'permission-denied') rethrow;
+              // 확인과 저장 사이에 서버가 먼저 만든 주문 → 연결만 한다.
+              await linkRecordedOrder();
+            }
           }
         } catch (e) {
           debugPrint('[SubscriptionService] Firestore save error: $e');
@@ -820,10 +942,21 @@ class SubscriptionService extends ChangeNotifier {
         }
 
         try {
-          await FirebaseFirestore.instance
+          final docRef = FirebaseFirestore.instance
               .collection('orders')
-              .doc(transactionId)
-              .set({
+              .doc(transactionId);
+          // 복원은 앱을 켤 때마다 들어온다. 이미 기록된 결제 금액을 지금의
+          // 스토어 가격으로 덮어쓰지 않도록, 금액이 비어 있는 게 확인됐을 때만
+          // 쓴다. 못 읽었으면(오프라인, 다른 계정의 주문) 금액은 빼고 저장하고
+          // 다음 복원 때 채운다.
+          var priceMissing = false;
+          try {
+            final existing = await docRef.get();
+            priceMissing = existing.data()?['priceAmountMicros'] == null;
+          } on FirebaseException catch (e) {
+            debugPrint('[SubscriptionService] order $transactionId not read: ${e.code}');
+          }
+          await docRef.set({
                 'orderId': transactionId,
                 'originalTransactionId': originalTransactionId,
                 'productId': productId,
@@ -831,8 +964,10 @@ class SubscriptionService extends ChangeNotifier {
                 'purchaseTime': purchaseTimestamp,
                 'platform': 'ios',
                 'status': 'purchased',
-                'priceAmountMicros': priceAmountMicros,
-                'priceCurrencyCode': currencyCode,
+                if (priceMissing && details != null) ...{
+                  'priceAmountMicros': priceAmountMicros,
+                  'priceCurrencyCode': currencyCode,
+                },
                 'uid': FirebaseAuth.instance.currentUser?.uid,
               }, SetOptions(merge: true));
           // 설치 출처(Apple Ads 귀속 adservices_attribution.deviceId)와 잇기 위한 기기 ID.
@@ -840,10 +975,7 @@ class SubscriptionService extends ChangeNotifier {
           final deviceId = AdService.instance.deviceId;
           if (deviceId != null && deviceId.isNotEmpty) {
             try {
-              await FirebaseFirestore.instance
-                  .collection('orders')
-                  .doc(transactionId)
-                  .update({'deviceId': deviceId});
+              await docRef.update({'deviceId': deviceId});
             } on FirebaseException catch (_) {}
           }
         } catch (e) {
@@ -855,21 +987,6 @@ class SubscriptionService extends ChangeNotifier {
         );
       }
     }
-
-    // --------------------------------------------------
-    // 실제 프리미엄 활성화
-    // --------------------------------------------------
-    await _setPremium(
-      true,
-      productId: productId,
-      isLifetime: isLifetimePurchase,
-    );
-
-    _setLoading(false);
-
-    debugPrint(
-      '[SubscriptionService] premium activated ($productId, restore=$isRestore)',
-    );
   }
 
   static const _prefKeyAdEventIds = 'ad_purchase_event_ids';
@@ -1047,7 +1164,9 @@ class SubscriptionService extends ChangeNotifier {
       return false;
     }
     // Sale ended (or Lifetime turned up) while the sheet was open.
-    if (productId == kLifetimeChristmasId && christmasOffer == null) {
+    if (productId != kLifetimeId &&
+        lifetimeIds.contains(productId) &&
+        christmasOffer?.sale.id != productId) {
       notifyListeners();
       return false;
     }
@@ -1111,15 +1230,20 @@ class SubscriptionService extends ChangeNotifier {
     }
   }
 
-  Future<void> restorePurchases() async {
-    if (!_isAvailable) return;
-
+  /// False when the store could not be asked. True only means the store
+  /// answered; whatever it found arrives through the purchase stream.
+  Future<bool> restorePurchases() async {
+    if (_isLoading) return true;
     _setLoading(true);
 
     try {
+      await ensureStoreLoaded();
+      if (!_isAvailable) return false;
       await _iap.restorePurchases();
+      return true;
     } catch (e) {
       debugPrint('[SubscriptionService] restore error: $e');
+      return false;
     } finally {
       _setLoading(false);
     }

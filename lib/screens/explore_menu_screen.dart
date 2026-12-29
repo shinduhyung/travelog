@@ -58,7 +58,7 @@ class ExploreMenuScreen extends StatelessWidget {
             child: Opacity(
               opacity: 0.3,
               child: Image.asset(
-                'assets/icons/app_wallpaper.png',
+                'assets/icons/app_wallpaper.webp',
                 fit: BoxFit.cover,
                 errorBuilder: (context, error, stackTrace) => const SizedBox.shrink(),
               ),

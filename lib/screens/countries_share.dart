@@ -7,6 +7,8 @@ import 'package:share_plus/share_plus.dart';
 import 'package:screenshot/screenshot.dart';
 import 'package:country_flags/country_flags.dart';
 import 'package:jidoapp/models/country_model.dart';
+import 'package:jidoapp/providers/country_provider.dart';
+import 'package:provider/provider.dart';
 
 class CountriesShare {
   static Future<void> share({
@@ -15,6 +17,7 @@ class CountriesShare {
     required List<Country> visitedCountries,
   }) async {
     final compositeController = ScreenshotController();
+    final allCountries = context.read<CountryProvider>().allCountries;
 
     try {
       final directory = await getTemporaryDirectory();
@@ -22,7 +25,7 @@ class CountriesShare {
 
       // 대륙별 통계 계산
       final continentStats = _calculateContinentStats(visitedCountries);
-      final continentTotals = _calculateContinentTotals(visitedCountries);
+      final continentTotals = _calculateContinentStats(allCountries);
 
       // 1페이지: 지도 + 통계
       final Uint8List statsImage = await compositeController.captureFromWidget(
@@ -87,18 +90,6 @@ class CountriesShare {
       }
     }
     return stats;
-  }
-
-  // 대륙별 전체 국가 수 (대략적인 값)
-  static Map<String, int> _calculateContinentTotals(List<Country> countries) {
-    return {
-      'Asia': 51,
-      'Europe': 51,
-      'Africa': 56,
-      'North America': 38,
-      'South America': 13,
-      'Oceania': 24,
-    };
   }
 
   // 대륙별 색상
@@ -168,7 +159,7 @@ class CountriesShare {
               Row(
                 children: [
                   Image.asset(
-                    'assets/icons/app_logo_large.png',
+                    'assets/icons/app_logo_large.webp',
                     width: 32,
                     height: 32,
                     errorBuilder: (_, __, ___) => const Icon(Icons.public, size: 32),

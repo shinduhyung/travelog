@@ -10,6 +10,7 @@ import 'package:jidoapp/screens/landmark_cities_screen.dart';
 import 'package:jidoapp/screens/cities_screen.dart'
     hide showExternalCityDetailsModal;
 import 'package:jidoapp/widgets/city_detail_modal.dart';
+import 'package:jidoapp/utils/city_content_name.dart';
 import 'package:collection/collection.dart';
 import 'dart:math';
 import 'package:country_flags/country_flags.dart';
@@ -17,6 +18,26 @@ import 'package:cached_network_image/cached_network_image.dart';
 
 class TopCitiesScreen extends StatefulWidget {
   const TopCitiesScreen({super.key});
+
+  /// 순위 자료의 George Town(말레이시아)은 앱에서 "George Town(1)"이다(번호 없는 쪽은 케이맨 제도).
+  /// 방문 기록이 맞는 도시에 붙도록 나라가 같은 앱 도시의 이름으로 바꾼다.
+  static List<City> withAppNames(List<City> ranked, List<City> allCities) {
+    final country = {for (final c in ranked) c.name: c.countryIsoA2};
+    final matched = <String>{};
+    final numbered = <String, String>{};
+    for (final c in allCities) {
+      if (country[c.name] == c.countryIsoA2) {
+        matched.add(c.name);
+      } else if (c.name.endsWith(')')) {
+        final plain = plainCityName(c.name);
+        if (country[plain] == c.countryIsoA2) numbered.putIfAbsent(plain, () => c.name);
+      }
+    }
+    return [
+      for (final c in ranked)
+        if (!matched.contains(c.name) && numbered[c.name] != null) c.copyWith(name: numbered[c.name]) else c,
+    ];
+  }
 
   @override
   State<TopCitiesScreen> createState() => _TopCitiesScreenState();
@@ -63,6 +84,14 @@ class _TopCitiesScreenState extends State<TopCitiesScreen> {
 
       if (_isLargestMode) {
         targetCityName = cityProvider.getLargestCityName(country.name);
+        // largest.json의 나라 이름이 앱 표기(UAE, Trinidad & Tob.)와 다른 곳
+        final sourceName = const {
+          'AE': 'United Arab Emirates',
+          'TT': 'Trinidad and Tobago',
+        }[country.isoA2.toUpperCase()];
+        if (targetCityName.isEmpty && sourceName != null) {
+          targetCityName = cityProvider.getLargestCityName(sourceName);
+        }
       }
 
       if (targetCityName.isEmpty) {
@@ -384,8 +413,9 @@ class _TopCitiesScreenState extends State<TopCitiesScreen> {
                 return const Center(child: CircularProgressIndicator());
               }
 
-              final allGaWCData = cityProvider.gawcCities.where((c) => c.gawcTier != 'N/A').toList();
-              final visitedCityNames = cityProvider.visitedCities;
+              final allGaWCData = TopCitiesScreen.withAppNames(
+                  cityProvider.gawcCities.where((c) => c.gawcTier != 'N/A').toList(), cityProvider.allCities);
+              final visitedCityNames = cityProvider.visitedCities.where(cityProvider.isVisited).toSet();
 
               final totalGawcCount = allGaWCData.length;
               final visitedGawcCount = visitedCityNames.where((n) => allGaWCData.any((c) => c.name == n)).length;
@@ -701,7 +731,7 @@ class _GaWCRankingListState extends State<_GaWCRankingList> {
   }
 
   String _getCityImageUrl(String name) {
-    final snake = name
+    final snake = plainCityName(name)
         .toLowerCase()
         .replaceAll(RegExp(r"[''`]"), '')
         .replaceAll(RegExp(r'[^a-z0-9\s]'), '')

@@ -7,12 +7,23 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:jidoapp/widgets/themed_map_view.dart';
 
 /// 모든 테마의 에셋이 있고, 실제로 그려지는지 확인한다.
+/// 3D 지구본(globe)은 그림 파일 없이 VisitedGlobe가 그리므로 country_maps_audit_test 에서 본다.
 /// MAP_THEME_SHOTS=<폴더> 를 주면 화면을 PNG로 남긴다.
 void main() {
+  final drawn = [...MapTheme.modern, ...MapTheme.historic].where((t) => !t.isLive).toList();
+
+  test('every map id is there once', () {
+    final ids = [for (final t in [...MapTheme.globes, ...MapTheme.modern, ...MapTheme.historic]) t.id];
+    expect(ids.toSet().length, ids.length);
+    for (final id in ids) {
+      expect(MapTheme.byId(id)?.id, id);
+    }
+  });
+
   testWidgets('map still appears when the parent rebuilds while it is drawing', (tester) async {
     await tester.runAsync(() async {
       // 실제 화면처럼 빌드할 때마다 새 Set을 넘긴다.
-      Widget build() => MaterialApp(home: ThemedMapView(theme: MapTheme.modern.first, visited: {'KOR', 'JPN'}));
+      Widget build() => MaterialApp(home: ThemedMapView(theme: drawn.first, visited: {'KOR', 'JPN'}));
       for (var i = 0; i < 200 && !(tester.any(find.byType(ThemedMapView)) && tester.state<ThemedMapViewState>(find.byType(ThemedMapView)).isReady); i++) {
         await tester.pumpWidget(build());
         await Future<void>.delayed(const Duration(milliseconds: 50));
@@ -21,7 +32,7 @@ void main() {
     });
   });
 
-  for (final theme in [...MapTheme.modern, ...MapTheme.historic]) {
+  for (final theme in drawn) {
     testWidgets('map theme ${theme.id} renders', (tester) async {
       tester.view.physicalSize = const Size(1080, 2000);
       tester.view.devicePixelRatio = 2.5;

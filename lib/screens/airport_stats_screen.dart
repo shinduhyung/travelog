@@ -564,12 +564,14 @@ class _MostVisitedState extends State<_MostVisited> {
     final picked = await showAppDateRangePicker(
       context: context,
       firstDate: DateTime(2000),
-      lastDate: now,
+      lastDate: DateTime(now.year + 10, 12, 31),
       initialDateRange:
           _custom ??
           DateTimeRange(
-            start: now.subtract(const Duration(days: 365)),
-            end: now,
+            start: DateTime(now.year, now.month, now.day).subtract(
+              const Duration(days: 365),
+            ),
+            end: DateTime(now.year, now.month, now.day),
           ),
     );
     if (picked != null && mounted) {
@@ -582,11 +584,36 @@ class _MostVisitedState extends State<_MostVisited> {
 
   List<(Airport, int)> _ranked() {
     final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final endOfToday = DateTime(now.year, now.month, now.day, 23, 59, 59);
     final (DateTime? start, DateTime? end) = switch (_period) {
-      'Year' => (DateTime(_year), DateTime(_year, 12, 31, 23, 59, 59)),
-      '365 Days' => (now.subtract(const Duration(days: 365)), now),
-      '30 Days' => (now.subtract(const Duration(days: 30)), now),
-      'Custom' => (_custom?.start, _custom?.end),
+      'Year' => (
+        DateTime(_year),
+        DateTime(_year, 12, 31, 23, 59, 59).isAfter(endOfToday)
+            ? endOfToday
+            : DateTime(_year, 12, 31, 23, 59, 59),
+      ),
+      '365 Days' => (today.subtract(const Duration(days: 365)), endOfToday),
+      '30 Days' => (today.subtract(const Duration(days: 30)), endOfToday),
+      'Custom' => (
+        _custom == null
+            ? null
+            : DateTime(
+                _custom!.start.year,
+                _custom!.start.month,
+                _custom!.start.day,
+              ),
+        _custom == null
+            ? null
+            : DateTime(
+                _custom!.end.year,
+                _custom!.end.month,
+                _custom!.end.day,
+                23,
+                59,
+                59,
+              ),
+      ),
       _ => (null, null),
     };
     final byCode = {for (final a in widget.airports.allAirports) a.iataCode: a};
@@ -597,10 +624,12 @@ class _MostVisitedState extends State<_MostVisited> {
       var uses = 0;
       for (final entry in widget.airports.getVisitEntries(iata)) {
         final date = entry.date;
+        if (_period == 'All Time' && date != null && date.isAfter(endOfToday)) {
+          continue;
+        }
         // Visits without a date count only towards all time.
-        if (date == null) continue;
-        if (start != null && date.isBefore(start)) continue;
-        if (end != null && date.isAfter(end)) continue;
+        if (start != null && (date == null || date.isBefore(start))) continue;
+        if (end != null && (date == null || date.isAfter(end))) continue;
         uses++;
       }
       if (uses > 0) ranked.add((airport, uses));
@@ -750,7 +779,9 @@ class _Trend extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final first = DateTime.now().year - 9;
+    final now = DateTime.now();
+    final endOfToday = DateTime(now.year, now.month, now.day, 23, 59, 59);
+    final first = now.year - 9;
     final continents = {
       for (final c in countries.allCountries)
         c.isoA2.toUpperCase(): c.continent,
@@ -762,11 +793,12 @@ class _Trend extends StatelessWidget {
     };
     for (final iata in airports.visitedAirports) {
       final line = lines[continents[byCode[iata]?.country.toUpperCase()]];
-      if (line == null) continue;
       for (final entry in airports.getVisitEntries(iata)) {
-        final year = entry.year;
-        if (year == null || year < first || year > first + 9) continue;
-        line[year - first]++;
+        final d = entry.date;
+        if (d == null || d.isAfter(endOfToday)) continue;
+        final year = d.year;
+        if (year < first || year > first + 9) continue;
+        if (line != null) line[year - first]++;
         total[year - first]++;
       }
     }

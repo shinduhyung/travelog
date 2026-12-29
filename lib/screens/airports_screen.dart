@@ -2,8 +2,8 @@
 
 import 'package:flutter/material.dart';
 import 'package:jidoapp/l10n/app_localizations.dart';
+import 'package:jidoapp/widgets/airport_visit_parts.dart';
 import 'package:jidoapp/widgets/region_filter_bar.dart';
-import 'package:flutter/services.dart';
 import 'package:jidoapp/models/airport_model.dart';
 import 'package:jidoapp/models/airport_visit_entry.dart';
 import 'package:jidoapp/providers/airport_provider.dart';
@@ -18,8 +18,8 @@ import 'package:flutter_rating_bar/flutter_rating_bar.dart';
 import 'package:flutter_colorpicker/flutter_colorpicker.dart';
 import 'dart:math';
 import 'package:image_picker/image_picker.dart';
-import 'dart:io';
 import 'package:collection/collection.dart';
+import 'package:jidoapp/utils/visit_photos.dart';
 
 // Map color mode enum
 enum AirportColorMode { singleColor, byUseCount, byRating }
@@ -135,10 +135,11 @@ class _AirportsScreenState extends State<AirportsScreen> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (widget.initialAirportIata != null && !_initialModalShown) {
-      final provider = Provider.of<AirportProvider>(context, listen: false);
+      // Listens until the airports are loaded.
+      final provider = Provider.of<AirportProvider>(context);
       if (!provider.isLoading) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) {
+          if (mounted && !_initialModalShown) {
             final airport = provider.allAirports.firstWhereOrNull(
                     (a) => a.iataCode == widget.initialAirportIata
             );
@@ -306,8 +307,9 @@ class _AirportsScreenState extends State<AirportsScreen> {
       initialMemo = visitEntry.loungeMemo ?? '';
       initialPhotos = visitEntry.loungePhotos;
     } else if (isPerUseMemo) {
-      initialMemo = '';
-      initialPhotos = [];
+      final visit = provider.getVisitEntries(iataCode)[useIndex - 1];
+      initialMemo = visit.memo ?? '';
+      initialPhotos = visit.photos;
     } else {
       initialMemo = provider.getMemo(iataCode);
       initialPhotos = provider.getPhotos(iataCode);
@@ -324,7 +326,8 @@ class _AirportsScreenState extends State<AirportsScreen> {
           builder: (context, setStateDialog) {
             void _pickImage(ImageSource source) async {
               final picker = ImagePicker();
-              final pickedFile = await picker.pickImage(source: source);
+              final pickedFile = await keepPhoto(await picker.pickImage(source: source));
+              if (!dialogContext.mounted) return;
 
               if (pickedFile != null) {
                 setStateDialog(() {
@@ -334,7 +337,7 @@ class _AirportsScreenState extends State<AirportsScreen> {
             }
 
             Widget _buildPhotoPreview(String photoPath, int index) {
-              final file = File(photoPath);
+              final file = photoFile(photoPath);
               bool fileExists = file.existsSync();
 
               return Stack(
@@ -475,7 +478,15 @@ class _AirportsScreenState extends State<AirportsScreen> {
                         loungeMemo: memoController.text,
                         loungePhotos: currentPhotos,
                       );
-                    } else if (!isPerUseMemo) {
+                    } else if (isPerUseMemo) {
+                      saveAirportVisitMemo(
+                        provider,
+                        iataCode,
+                        useIndex - 1,
+                        memoController.text,
+                        currentPhotos,
+                      );
+                    } else {
                       provider.updateMemoAndPhotos(
                           iataCode,
                           memoController.text,
@@ -496,12 +507,13 @@ class _AirportsScreenState extends State<AirportsScreen> {
   Widget _buildDropdown<T>(
       String hint, T? value, List<T?> items, ValueChanged<T?> onChanged) {
     return DropdownButtonFormField<T>(
+      borderRadius: BorderRadius.circular(16),
       isExpanded: true,
       value: value,
       isDense: true,
       decoration: InputDecoration(
           labelText: tr(hint),
-          border: const OutlineInputBorder(),
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
           contentPadding:
           const EdgeInsets.symmetric(horizontal: 10, vertical: 12)),
       items: items
@@ -522,19 +534,19 @@ class _AirportsScreenState extends State<AirportsScreen> {
     );
   }
 
-  Widget _buildDateSection(BuildContext context, AirportVisitEntry use, int index, AirportProvider provider) {
+  Widget _buildDateSection(BuildContext context, AirportVisitEntry use, int index, AirportProvider provider, String iataCode) {
     int? year = use.year;
     int? month = use.month;
     int? day = use.day;
 
-    final years = [
-      null,
-      ...List.generate(80, (i) => DateTime.now().year - i)
-    ];
+    final years = airportVisitYears(year);
     final months = [null, ...List.generate(12, (i) => i + 1)];
-    final days = [null, ...List.generate(31, (i) => i + 1)];
+    final maxDays = month == null
+        ? 31
+        : DateUtils.getDaysInMonth(year ?? 2024, month.clamp(1, 12));
+    final clampedDay = (day != null && day > maxDays) ? maxDays : day;
+    final days = [null, ...List.generate(maxDays, (i) => i + 1)];
 
-    final iataCode = provider.allAirports.firstWhere((a) => provider.getVisitEntries(a.iataCode).contains(use)).iataCode;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -566,7 +578,7 @@ class _AirportsScreenState extends State<AirportsScreen> {
                 child: _buildDropdown<int>(
                     'Year',
                     year,
-                    years.cast<int?>(),
+                    years,
                         (val) {
                       provider.updateVisitEntry(
                         iataCode,
@@ -595,7 +607,7 @@ class _AirportsScreenState extends State<AirportsScreen> {
             Expanded(
                 child: _buildDropdown<int>(
                     'Day',
-                    day,
+                    clampedDay,
                     days.cast<int?>(),
                         (val) {
                       provider.updateVisitEntry(
@@ -636,49 +648,7 @@ class _AirportsScreenState extends State<AirportsScreen> {
                    Flexible(child: Text(tr('My Hub'), maxLines: 1, overflow: TextOverflow.ellipsis)),
                   Checkbox(
                     value: isHub,
-                    onChanged: (bool? value) async {
-                      final wantsToEnable = value ?? false;
-
-                      if (wantsToEnable) {
-                        // 이미 다른 공항이 Hub로 지정되어 있는 경우 확인
-                        final currentHubIata = provider.currentHubIata;
-
-                        if (currentHubIata != null && currentHubIata != airport.iataCode) {
-                          String currentHubName = currentHubIata;
-                          try {
-                            currentHubName = provider.allAirports
-                                .firstWhere((a) => a.iataCode == currentHubIata)
-                                .name;
-                          } catch (_) {}
-
-                          final confirmed = await showDialog<bool>(
-                            context: context,
-                            builder: (dialogContext) {
-                              return AlertDialog(
-                                title:  Text(tr('Change Hub Airport')),
-                                content: Text(
-                                  tr('Currently "$currentHubName" is set as your Hub. Do you want to change it to "${airport.name}"?'),
-                                ),
-                                actions: [
-                                  TextButton(
-                                    onPressed: () => Navigator.of(dialogContext).pop(false),
-                                    child:  Text(tr('No')),
-                                  ),
-                                  TextButton(
-                                    onPressed: () => Navigator.of(dialogContext).pop(true),
-                                    child:  Text(tr('Yes')),
-                                  ),
-                                ],
-                              );
-                            },
-                          );
-
-                          if (confirmed != true) return;
-                        }
-                      }
-
-                      provider.updateHubStatus(airport.iataCode, wantsToEnable);
-                    },
+                    onChanged: (bool? value) => changeAirportHub(context, provider, airport, value ?? false),
                   ),
                 ],
               ),
@@ -708,7 +678,7 @@ class _AirportsScreenState extends State<AirportsScreen> {
                   padding: const EdgeInsets.only(left: 16.0, right: 16.0, top: 4.0, bottom: 8.0),
                   child: Row(
                     children: [
-                      Flexible(child: Text(tr('Average Rating: '), maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.bodySmall)),
+                      Flexible(child: Text('${tr('Average Rating')}: ', maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.bodySmall)),
                       Icon(Icons.wine_bar, color: _wineColor, size: 20),
                       Text(
                         tr(' (${averageLoungeRating.toStringAsFixed(1)})'),
@@ -797,7 +767,7 @@ class _AirportsScreenState extends State<AirportsScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      _buildDateSection(context, use, index, provider),
+                      _buildDateSection(context, use, index, provider, airport.iataCode),
                       const SizedBox(height: 8),
 
                       Row(
@@ -967,61 +937,15 @@ class _AirportsScreenState extends State<AirportsScreen> {
                                           ],
                                         ),
                                         const SizedBox(height: 8),
-                                        Builder(
-                                            builder: (context) {
-                                              final totalMinutes = use.loungeDurationInMinutes ?? 0;
-                                              final hours = totalMinutes ~/ 60;
-                                              final minutes = totalMinutes % 60;
-
-                                              final hourController = TextEditingController(text: hours == 0 ? '' : hours.toString());
-                                              final minuteController = TextEditingController(text: minutes == 0 ? '' : minutes.toString());
-
-                                              hourController.selection = TextSelection.fromPosition(TextPosition(offset: hourController.text.length));
-                                              minuteController.selection = TextSelection.fromPosition(TextPosition(offset: minuteController.text.length));
-
-                                              void updateDuration() {
-                                                final h = int.tryParse(hourController.text) ?? 0;
-                                                final m = int.tryParse(minuteController.text) ?? 0;
-                                                final newTotalMinutes = (h * 60) + m;
-
-                                                if (use.loungeDurationInMinutes != newTotalMinutes) {
-                                                  provider.updateVisitEntry(
-                                                    airport.iataCode,
-                                                    index,
-                                                    loungeDurationInMinutes: newTotalMinutes > 0 ? newTotalMinutes : null,
-                                                  );
-                                                }
-                                              }
-
-                                              return Row(
-                                                children: [
-                                                  Expanded(
-                                                    child: TextFormField(
-                                                      controller: hourController,
-                                                      textAlign: TextAlign.center,
-                                                      keyboardType: TextInputType.number,
-                                                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                                                      decoration:  InputDecoration(labelText: tr('H'), isDense: true, border: OutlineInputBorder()),
-                                                      onChanged: (_) => updateDuration(),
-                                                    ),
-                                                  ),
-                                                   Padding(
-                                                    padding: EdgeInsets.symmetric(horizontal: 4.0),
-                                                    child: Text(tr(':'), style: TextStyle(fontWeight: FontWeight.bold)),
-                                                  ),
-                                                  Expanded(
-                                                    child: TextFormField(
-                                                      controller: minuteController,
-                                                      textAlign: TextAlign.center,
-                                                      keyboardType: TextInputType.number,
-                                                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                                                      decoration:  InputDecoration(labelText: tr('M'), isDense: true, border: OutlineInputBorder()),
-                                                      onChanged: (_) => updateDuration(),
-                                                    ),
-                                                  ),
-                                                ],
-                                              );
-                                            }
+                                        LoungeDurationFields(
+                                          key: ObjectKey(use),
+                                          minutes: use.loungeDurationInMinutes,
+                                          onChanged: (minutes) =>
+                                              provider.updateVisitEntry(
+                                                airport.iataCode,
+                                                index,
+                                                loungeDurationInMinutes: minutes,
+                                              ),
                                         ),
                                       ],
                                     ),
@@ -1082,16 +1006,8 @@ class _AirportsScreenState extends State<AirportsScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          mainAxisAlignment: MainAxisAlignment.end,
                           children: [
-                            Flexible(
-                              child: TextButton(
-                                onPressed: () {
-                                  Navigator.pop(sheetContext);
-                                },
-                                child:  Text(tr('Cancel'), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-                              ),
-                            ),
                             Flexible(
                               child: ElevatedButton(
                                 onPressed: () {

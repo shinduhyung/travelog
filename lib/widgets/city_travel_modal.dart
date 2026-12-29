@@ -30,7 +30,7 @@ import 'package:jidoapp/widgets/city_tour_navigation.dart';
 
 import 'dart:convert';
 import 'package:jidoapp/widgets/city_report_screen.dart';
-import 'package:jidoapp/utils/storage_name.dart';
+import 'package:jidoapp/utils/city_content_name.dart';
 import 'package:flutter/material.dart';
 import 'package:jidoapp/utils/app_date_picker.dart';
 import 'package:jidoapp/l10n/app_localizations.dart';
@@ -49,9 +49,11 @@ import 'package:jidoapp/widgets/landmark_photo.dart';
 import 'package:jidoapp/providers/country_provider.dart';
 import 'package:jidoapp/providers/airport_provider.dart';
 import 'package:jidoapp/providers/landmarks_provider.dart';
-import 'package:jidoapp/widgets/landmark_info_card.dart';
 import 'package:jidoapp/services/affiliate_click.dart';
+import 'package:jidoapp/widgets/affiliate_seen.dart';
 import 'package:jidoapp/services/flight_price_service.dart';
+import 'package:jidoapp/widgets/landmark_detail_sheet.dart';
+import 'package:jidoapp/utils/city_list_v2.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Trip.com affiliate flight links.
@@ -108,7 +110,7 @@ class _BounceCityPages {
 }
 
 // "city name -> published trip guide page" from assets/city_trip_pages.json
-// (built from tool/city_travel/logs/_pub_map.txt).
+// (addresses on our own site; the app itself opens the bundled guide).
 class _TripGuidePages {
   static Map<String, String>? _cache;
 
@@ -337,7 +339,11 @@ void showCityTravelModal(BuildContext context, City city) {
       minChildSize: 0.5,
       maxChildSize: 0.95,
       expand: false,
-      builder: (_, sc) => _CityTravelSheet(city: city, themeColor: themeColor, scrollController: sc),
+      builder: (_, sc) => AffiliateSeenScope(
+        city: city.name,
+        source: 'city_travel_modal',
+        child: _CityTravelSheet(city: city, themeColor: themeColor, scrollController: sc),
+      ),
     ),
   );
 }
@@ -358,7 +364,7 @@ class _CityTravelSheet extends StatelessWidget {
 
   // Same rule as city_detail_modal.dart's _heroUrl (reuses the hero image)
   String get _heroUrl {
-    final filename = city.name == 'San José' ? 'san_jose_cr' : foldedSnake(city.name);
+    final filename = cityPhotoFile(city);
     return 'https://firebasestorage.googleapis.com/v0/b/proboscis-2025.firebasestorage.app/o/ranked_cities%2F$filename.jpg.jpg?alt=media';
   }
 
@@ -383,7 +389,7 @@ class _CityTravelSheet extends StatelessWidget {
       'https://www.getyourguide.com$page?partner_id=EMZVISH&utm_medium=online_publisher';
 
   Future<void> _openBounce() async {
-    final slug = (await _BounceCityPages.load())[city.name];
+    final slug = (await _BounceCityPages.load())[cityContentName(city)];
     await _openUrl(slug == null
         ? 'https://go.bounce.com/$_bounceRef'
         : 'https://bounce.com/luggage-storage/$slug?ref=$_bounceRef&utm_source=affiliates&utm_medium=link');
@@ -636,12 +642,12 @@ class _CityTravelSheet extends StatelessWidget {
               'Looking up city.name="${city.name}" -> found=${snapshot.data?[city.name]}');
         }
 
-        final destIata = snapshot.data?[city.name];
+        final destIata = snapshot.data?[cityContentName(city)];
 
         if (destIata == null) {
           debugPrint('[FlightCard DEBUG] BRANCH B: no destIata match for "${city.name}" -> name-based fallback card');
           // No destination IATA mapping -> can't fetch a real price, fall back to the search link
-          return GestureDetector(
+          return AffiliateSeen(url: _flightSearchUrl, child: GestureDetector(
             onTap: () => _openUrl(_flightSearchUrl),
             child: Container(
               padding: const EdgeInsets.all(16),
@@ -656,7 +662,7 @@ class _CityTravelSheet extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('${hubAirport.iataCode} → ${city.name}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: Color(0xFF111827))),
+                        Text('${hubAirport.iataCode} → ${cityLabel(city.name)}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: Color(0xFF111827))),
                         const SizedBox(height: 4),
                         Text(tr('Search flights'), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: Colors.grey.shade500)),
                       ],
@@ -666,17 +672,17 @@ class _CityTravelSheet extends StatelessWidget {
                 ],
               ),
             ),
-          );
+          ));
         }
 
         debugPrint('[FlightCard DEBUG] BRANCH C: rendering _FlightSearchCard origin=${hubAirport.iataCode} dest=$destIata');
-        return _FlightSearchCard(
+        return AffiliateSeen(url: _tripComHomeUrl, child: _FlightSearchCard(
           initialOriginIata: hubAirport.iataCode,
           initialDestinationIata: destIata,
           airportProvider: airportProvider,
           themeColor: themeColor,
           onOpenUrl: _openUrl,
-        );
+        ));
       },
     );
   }
@@ -691,7 +697,7 @@ class _CityTravelSheet extends StatelessWidget {
         separatorBuilder: (_, __) => const SizedBox(width: 12),
         itemBuilder: (context, index) {
           final type = _stayTypes[index];
-          return GestureDetector(
+          return AffiliateSeen(url: type['query'] == 'apartment' ? _rentalSearchUrl : _hotelSearchUrl, child: GestureDetector(
             onTap: () => _openUrl(type['query'] == 'apartment' ? _rentalSearchUrl : _hotelSearchUrl),
             child: Container(
               width: 108,
@@ -723,7 +729,7 @@ class _CityTravelSheet extends StatelessWidget {
                 ],
               ),
             ),
-          );
+          ));
         },
       ),
     );
@@ -743,7 +749,7 @@ class _CityTravelSheet extends StatelessWidget {
               'Looking up city.name="${city.name}" -> found=${snapshot.data?.containsKey(city.name)}');
         }
 
-        final curated = snapshot.data?[city.name] ?? const [];
+        final curated = snapshot.data?[cityContentName(city)] ?? const [];
         debugPrint('[ToursDEBUG] curated.length=${curated.length} for city="${city.name}"');
 
         if (curated.isNotEmpty) {
@@ -753,18 +759,18 @@ class _CityTravelSheet extends StatelessWidget {
         }
         // No known page for this city, or no tours there. Never link to GetYourGuide's search
         // (/s/?q=...): it ignores the city and shows tours from anywhere.
-        final gygPage = _CityTourLinks.gygPages[city.name] ?? '';
+        final gygPage = _CityTourLinks.gygPages[cityContentName(city)] ?? '';
         if (gygPage.isEmpty) return const SizedBox.shrink();
 
         debugPrint('[ToursDEBUG] falling back to GetYourGuide');
         return _toursBlock(SizedBox(
           width: double.infinity,
-          child: _providerCard(
+          child: AffiliateSeen(url: _gygUrl(gygPage), child: _providerCard(
             label: 'GetYourGuide',
             subtitle: 'Tours & activities',
             icon: Icons.tour_rounded,
             onTap: () => _openUrl(_gygUrl(gygPage)),
-          ),
+          )),
         ));
       },
     );
@@ -800,115 +806,7 @@ class _CityTravelSheet extends StatelessWidget {
   // button on a tour's landmark chip. Reuses the app's existing
   // LandmarkInfoCard content widget rather than duplicating copy/formatting.
   void _showTourLandmarkModal(BuildContext context, Landmark landmark) {
-    final lp = _tryWatchLandmarks(context);
-    final isVisited = lp?.visitedLandmarks.contains(landmark.name) ?? false;
-
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (sheetContext) {
-        return DraggableScrollableSheet(
-          initialChildSize: 0.62,
-          minChildSize: 0.4,
-          maxChildSize: 0.92,
-          expand: false,
-          builder: (context, scrollController) {
-            return Container(
-              decoration: const BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-              ),
-              child: ListView(
-                controller: scrollController,
-                padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom),
-                children: [
-                  ClipRRect(
-                    borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-                    child: AspectRatio(
-                      aspectRatio: 16 / 9,
-                      child: Stack(
-                        children: [
-                          Positioned.fill(
-                            child: LandmarkPhoto(
-                              urls: landmarkCardImageUrls(landmark),
-                              placeholder: Container(color: themeColor.withOpacity(0.1)),
-                              fallback: Container(
-                                color: themeColor.withOpacity(0.15),
-                                child: Icon(Icons.landscape_outlined, color: themeColor.withOpacity(0.5), size: 40),
-                              ),
-                            ),
-                          ),
-                          Positioned.fill(
-                            child: DecoratedBox(
-                              decoration: BoxDecoration(
-                                gradient: LinearGradient(
-                                  begin: Alignment.topCenter,
-                                  end: Alignment.bottomCenter,
-                                  colors: [Colors.black.withOpacity(0.0), Colors.black.withOpacity(0.6)],
-                                  stops: const [0.4, 1.0],
-                                ),
-                              ),
-                            ),
-                          ),
-                          Positioned(
-                            top: 12, right: 12,
-                            child: GestureDetector(
-                              onTap: () => Navigator.pop(sheetContext),
-                              child: const CircleAvatar(
-                                radius: 15, backgroundColor: Colors.black38,
-                                child: Icon(Icons.close, color: Colors.white, size: 17),
-                              ),
-                            ),
-                          ),
-                          Positioned(
-                            left: 16, right: 16, bottom: 14,
-                            child: Row(
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    landmark.name,
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w800),
-                                  ),
-                                ),
-                                if (isVisited)
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                                    decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(20)),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Icon(Icons.check_circle, size: 13, color: themeColor),
-                                        const SizedBox(width: 4),
-                                        Text(tr('Visited'), maxLines: 1, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: themeColor)),
-                                      ],
-                                    ),
-                                  ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.all(20),
-                    child: LandmarkInfoCard(
-                      overview: landmark.overview,
-                      historySignificance: landmark.history_significance,
-                      highlights: landmark.highlights,
-                      themeColor: themeColor,
-                    ),
-                  ),
-                ],
-              ),
-            );
-          },
-        );
-      },
-    );
+    showLandmarkDetailSheet(context, landmark, themeColor);
   }
 
   Widget _curatedTourCard(BuildContext context, _CityTour tour) {
@@ -982,7 +880,7 @@ class _CityTravelSheet extends StatelessWidget {
                               ClipRRect(
                                 borderRadius: BorderRadius.circular(12),
                                 child: LandmarkPhoto(
-                                  urls: landmarkCardImageUrls(lm),
+                                  urls: landmarkImageUrlCandidates(lm),
                                   width: 84, height: 64,
                                   placeholder: Container(width: 84, height: 64, color: themeColor.withOpacity(0.12)),
                                   fallback: Container(
@@ -1032,7 +930,7 @@ class _CityTravelSheet extends StatelessWidget {
           ],
 
           // ── everything below here opens the booking link when tapped ──
-          GestureDetector(
+          AffiliateSeen(url: tour.url, child: GestureDetector(
             onTap: () => _openUrl(tour.url),
             behavior: HitTestBehavior.opaque,
             child: Column(
@@ -1147,7 +1045,7 @@ class _CityTravelSheet extends StatelessWidget {
                 ),
               ],
             ),
-          ),
+          )),
         ],
       ),
     );
@@ -1184,7 +1082,7 @@ class _CityTravelSheet extends StatelessWidget {
 
   // ── SIMs ─────────────────────────────────────────────────────────────────
   Widget _buildEsimBanner(BuildContext context, String esimUrl) {
-    return GestureDetector(
+    return AffiliateSeen(url: esimUrl, child: GestureDetector(
       onTap: () => _openUrl(esimUrl),
       child: Container(
         padding: const EdgeInsets.all(16),
@@ -1208,7 +1106,7 @@ class _CityTravelSheet extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(tr('Get an eSIM for ${city.name}', entities: [city.name]),
+                  Text(tr('Get an eSIM for ${cityLabel(city.name)}', entities: [cityLabel(city.name)]),
                       maxLines: 1, overflow: TextOverflow.ellipsis,
                       style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: Colors.white)),
                   Text(tr('Stay connected in ${city.country} from day one'),
@@ -1221,7 +1119,7 @@ class _CityTravelSheet extends StatelessWidget {
           ],
         ),
       ),
-    );
+    ));
   }
 
   // -- More (lower priority on the roadmap -- Coming soon) ------------------
@@ -1272,12 +1170,13 @@ class _CityTravelSheet extends StatelessWidget {
     return FutureBuilder<Map<String, String>>(
       future: _TripGuidePages.load(),
       builder: (context, snap) {
-        final url = snap.data?[city.name];
-        if (url == null) return const SizedBox.shrink();
+        final guideCity = cityContentName(city);
+        final url = snap.data?[guideCity];
+        if (guideCity == null || url == null) return const SizedBox.shrink();
         return Padding(
           padding: const EdgeInsets.only(bottom: 28),
           child: GestureDetector(
-            onTap: () => openCityReport(context, city.name),
+            onTap: () => openCityReport(context, guideCity),
             child: Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
@@ -1293,7 +1192,7 @@ class _CityTravelSheet extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(tr('${city.name} trip guide', entities: [city.name]),
+                        Text(tr('${cityLabel(city.name)} trip guide', entities: [cityLabel(city.name)]),
                             maxLines: 1, overflow: TextOverflow.ellipsis,
                             style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: Color(0xFF111827))),
                         const SizedBox(height: 2),
@@ -1315,7 +1214,7 @@ class _CityTravelSheet extends StatelessWidget {
 
   // ── Luggage Storage (Bounce) ──────────────────────────────────────────
   Widget _buildBounceCard() {
-    return GestureDetector(
+    return AffiliateSeen(url: 'https://bounce.com/', child: GestureDetector(
       onTap: _openBounce,
       child: Container(
         padding: const EdgeInsets.all(16),
@@ -1337,7 +1236,7 @@ class _CityTravelSheet extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(tr('Store your bags in ${city.name}', entities: [city.name]),
+                  Text(tr('Store your bags in ${cityLabel(city.name)}', entities: [cityLabel(city.name)]),
                       maxLines: 1, overflow: TextOverflow.ellipsis,
                       style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: Color(0xFF111827))),
                   const SizedBox(height: 2),
@@ -1351,7 +1250,7 @@ class _CityTravelSheet extends StatelessWidget {
           ],
         ),
       ),
-    );
+    ));
   }
 
   Widget _buildTipTile(Map<String, dynamic> tip) {

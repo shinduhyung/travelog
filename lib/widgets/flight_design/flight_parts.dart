@@ -3,19 +3,45 @@
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:intl/intl.dart';
+import 'package:jidoapp/flight_plus/flight_clock.dart';
 import 'package:jidoapp/l10n/app_localizations.dart';
 import 'package:jidoapp/models/airline_model.dart';
 import 'package:jidoapp/models/airport_model.dart';
 import 'package:jidoapp/providers/country_provider.dart';
+import 'package:jidoapp/utils/airline_merge.dart';
+import 'package:jidoapp/widgets/flight_design/airline_banner.dart';
 import 'package:provider/provider.dart';
 
 enum Cabin { economy, premium, business, first }
 
 bool _known(String? v) =>
     v != null && v.trim().isNotEmpty && v.trim().toLowerCase() != 'unknown';
+
+/// A saved airport code, not one of the placeholders for a missing one.
+bool isAirportCode(String? code) => _known(code) && code != 'N/A';
+
+extension FlownFlights on Airline {
+  /// Flights actually taken up through today: cancelled and future ones do not count.
+  int get flownTimes {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day, 23, 59, 59);
+    return logs.fold(0, (sum, log) {
+      if (log.isCanceled) return sum;
+      final d = DateTime.tryParse(log.date);
+      if (d != null && d.isAfter(today)) return sum;
+      return sum + log.times;
+    });
+  }
+}
+
+/// The airline a flight was logged under. The name decides, because many
+/// airlines share a code.
+Airline? airlineOfLog(FlightLog log, List<Airline> airlines) =>
+    findAirlineFor(airlines, log.airlineName ?? '', log.airlineCode ?? 'N/A');
 
 Color parseAirlineColor(String? hex) {
   if (hex == null || hex.isEmpty) return Colors.deepPurple.shade700;
@@ -35,16 +61,12 @@ class FlightView {
     Iterable<Airline> airlines,
     Map<String, Airport> airports,
   ) {
-    Airline? airline;
-    for (final a in airlines) {
-      if (a.code == log.airlineCode) {
-        airline = a;
-        break;
-      }
-    }
     return FlightView(
       log: log,
-      airline: airline,
+      airline: airlineOfLog(
+        log,
+        airlines is List<Airline> ? airlines : airlines.toList(),
+      ),
       from: airports[log.departureIata],
       to: airports[log.arrivalIata],
     );
@@ -70,11 +92,7 @@ class FlightView {
         : hsl.withLightness(math.min(hsl.lightness, .33)).toColor();
   }
 
-  String get bannerPath {
-    final code3 = airline?.code3;
-    return 'assets/avcodes_banners/'
-        '${(code3 != null && code3.isNotEmpty) ? code3 : (log.airlineCode ?? 'unknown')}.png';
-  }
+  String get bannerPath => airlineBannerPath(airline);
 
   String get dep => flagIata(log.departureIata);
   String get arr => flagIata(log.arrivalIata);
@@ -108,6 +126,14 @@ class FlightView {
   String? get delay => !cancelled && _known(log.delay) ? log.delay : null;
   String? get aircraft => _known(log.aircraft) ? log.aircraft : null;
   bool get cancelled => log.isCanceled;
+
+  /// Logged ahead of time: has not landed yet.
+  bool get upcoming =>
+      !cancelled &&
+      FlightTiming.of(log, {
+        if (from != null) from!.iataCode: from!,
+        if (to != null) to!.iataCode: to!,
+      }).isUpcoming(DateTime.now());
   double get rating => cancelled ? 0 : log.rating;
 
   static String _or(String? v) => _known(v) ? v! : '--';
@@ -192,17 +218,16 @@ class CabinBadge extends StatelessWidget {
           Icon(icon, size: 12, color: accent),
           const SizedBox(width: 3),
           Flexible(
-            child: Text(
+            child: FittedBox(fit: BoxFit.scaleDown, alignment: AlignmentDirectional.centerStart, child: Text(
               flight.cabinName,
               maxLines: 1,
-              overflow: TextOverflow.ellipsis,
               style: const TextStyle(
                 color: Colors.white,
                 fontSize: 10.5,
                 fontWeight: FontWeight.w900,
                 letterSpacing: .4,
               ),
-            ),
+            )),
           ),
         ],
       ),
@@ -477,21 +502,30 @@ List<List<Offset>> greatCircle(Airport a, Airport b, {int steps = 40}) {
       [mercator(a.latitude, a.longitude), mercator(b.latitude, b.longitude)],
     ];
   }
+  final antipodal = (math.pi - d).abs() < .001;
+  final dLon = ((b.longitude - a.longitude + 540) % 360) - 180;
   final parts = <List<Offset>>[[]];
   double? last;
   for (var i = 0; i <= steps; i++) {
     final f = i / steps;
-    final p = math.sin((1 - f) * d) / math.sin(d);
-    final q = math.sin(f * d) / math.sin(d);
-    final x =
-        p * math.cos(lat1) * math.cos(lon1) +
-        q * math.cos(lat2) * math.cos(lon2);
-    final y =
-        p * math.cos(lat1) * math.sin(lon1) +
-        q * math.cos(lat2) * math.sin(lon2);
-    final z = p * math.sin(lat1) + q * math.sin(lat2);
-    final lat = math.atan2(z, math.sqrt(x * x + y * y)) * 180 / math.pi;
-    final lon = math.atan2(y, x) * 180 / math.pi;
+    final double lat;
+    final double lon;
+    if (antipodal) {
+      lat = a.latitude + (b.latitude - a.latitude) * f;
+      lon = ((a.longitude + dLon * f + 540) % 360) - 180;
+    } else {
+      final p = math.sin((1 - f) * d) / math.sin(d);
+      final q = math.sin(f * d) / math.sin(d);
+      final x =
+          p * math.cos(lat1) * math.cos(lon1) +
+          q * math.cos(lat2) * math.cos(lon2);
+      final y =
+          p * math.cos(lat1) * math.sin(lon1) +
+          q * math.cos(lat2) * math.sin(lon2);
+      final z = p * math.sin(lat1) + q * math.sin(lat2);
+      lat = math.atan2(z, math.sqrt(x * x + y * y)) * 180 / math.pi;
+      lon = math.atan2(y, x) * 180 / math.pi;
+    }
     if (last != null && (lon - last).abs() > 180) parts.add([]);
     last = lon;
     parts.last.add(mercator(lat, lon));
@@ -680,8 +714,14 @@ class RouteMapPainter extends CustomPainter {
   @override
   bool shouldRepaint(RouteMapPainter old) =>
       old.world != world ||
-      old.routes.length != routes.length ||
+      !listEquals(_codes(old.routes), _codes(routes)) ||
+      !listEquals(old.colors, colors) ||
+      old.dashed != dashed ||
       old.sea != sea;
+
+  static List<String> _codes(List<(Airport, Airport)> routes) => [
+    for (final (from, to) in routes) '${from.iataCode}-${to.iataCode}',
+  ];
 }
 
 /// Flights, distance and time in the air over a set of logs.
@@ -703,7 +743,8 @@ class FlightTotals {
       final to = airports[log.arrivalIata];
       if (from != null && to != null) {
         kilometres +=
-            const Distance().as(
+            // Vincenty, the default, throws for nearly antipodal airports.
+            const Distance(calculator: Haversine()).as(
               LengthUnit.Kilometer,
               LatLng(from.latitude, from.longitude),
               LatLng(to.latitude, to.longitude),
@@ -714,12 +755,22 @@ class FlightTotals {
     return FlightTotals(flights, kilometres.round(), (minutes / 60).round());
   }
 
-  /// Reads "13h 55m".
+  /// Reads "13h 55m", "135m", "01:30" or bare minutes "45".
   static int minutesOf(String? duration) {
     if (duration == null) return 0;
-    final hours = RegExp(r'(\d+)\s*h').firstMatch(duration);
-    final minutes = RegExp(r'(\d+)\s*m').firstMatch(duration);
-    return (int.tryParse(hours?.group(1) ?? '') ?? 0) * 60 +
-        (int.tryParse(minutes?.group(1) ?? '') ?? 0);
+    final s = duration.trim();
+    if (s.isEmpty || s.toLowerCase() == 'unknown') return 0;
+    final hms = RegExp(r'^(\d{1,3}):(\d{2})(?::\d{2})?$').firstMatch(s);
+    if (hms != null) {
+      return int.parse(hms[1]!) * 60 + int.parse(hms[2]!);
+    }
+    final hours = RegExp(r'(\d+)\s*h', caseSensitive: false).firstMatch(s);
+    final minutes = RegExp(r'(\d+)\s*m', caseSensitive: false).firstMatch(s);
+    if (hours != null || minutes != null) {
+      return (int.tryParse(hours?.group(1) ?? '') ?? 0) * 60 +
+          (int.tryParse(minutes?.group(1) ?? '') ?? 0);
+    }
+    final bare = int.tryParse(s);
+    return bare != null && bare > 0 ? bare : 0;
   }
 }

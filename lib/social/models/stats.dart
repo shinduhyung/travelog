@@ -248,7 +248,7 @@ class Comparison {
   int get compatibility {
     final parts = <(double, double)>[
       (countries.jaccard, 0.35),
-      if (cities.union.isNotEmpty) (cities.jaccard, 0.15),
+      if (_citiesShown && cities.union.isNotEmpty) (cities.jaccard, 0.15),
       if (landmarks.union.isNotEmpty) (landmarks.jaccard, 0.1),
       (_continentSimilarity, 0.15),
       if (dnaSimilarity != null) (dnaSimilarity!, 0.25),
@@ -274,14 +274,18 @@ class Comparison {
     return (a == 0 || b == 0) ? 0 : dot / math.sqrt(a * b);
   }
 
+  // 한쪽이라도 비공개면 0으로 비교하지 않고 항목을 뺀다
+  bool get _citiesShown => me.privacy.cities && friend.privacy.cities;
+  bool get _flightsShown => me.privacy.flights && friend.privacy.flights;
+
   late final List<CategoryResult> categories = [
     CategoryResult('Countries', '🌍', me.countryCount, friend.countryCount),
     CategoryResult('Continents', '🗺️', mine.continentCount, theirs.continentCount),
-    CategoryResult('Cities', '🏙️', me.cityCount, friend.cityCount),
+    if (_citiesShown) CategoryResult('Cities', '🏙️', me.cityCount, friend.cityCount),
     CategoryResult('Landmarks', '🗼', me.landmarkCount, friend.landmarkCount),
     CategoryResult('UNESCO', '🏛️', me.unescoCount, friend.unescoCount),
-    CategoryResult('Airports', '🛫', me.airportCount, friend.airportCount),
-    CategoryResult('Flights', '✈️', me.flights.total, friend.flights.total),
+    if (_flightsShown) CategoryResult('Airports', '🛫', me.airportCount, friend.airportCount),
+    if (_flightsShown) CategoryResult('Flights', '✈️', me.flights.total, friend.flights.total),
     CategoryResult('Badges', '🎖️', me.badgeCount, friend.badgeCount),
     CategoryResult('Quiz wins', '🧠', me.quizNormal.correct + me.quizExpert.correct,
         friend.quizNormal.correct + friend.quizExpert.correct),
@@ -299,10 +303,10 @@ class Comparison {
 
     return [
       axis('Countries', me.countryCount, friend.countryCount),
-      axis('Cities', me.cityCount, friend.cityCount),
+      if (_citiesShown) axis('Cities', me.cityCount, friend.cityCount),
       axis('Landmarks', me.landmarkCount, friend.landmarkCount),
       axis('UNESCO', me.unescoCount, friend.unescoCount),
-      axis('Flights', me.flights.total, friend.flights.total),
+      if (_flightsShown) axis('Flights', me.flights.total, friend.flights.total),
       axis('Quiz', me.quizNormal.correct + me.quizExpert.correct,
           friend.quizNormal.correct + friend.quizExpert.correct),
     ];
@@ -344,7 +348,7 @@ const dnaAxes = {
   'solo_social': ('Solo', 'Social', '🧍', '👯'),
   'morning_night': ('Early bird', 'Night owl', '🌅', '🌙'),
   'documenter_minimalist': ('Documenter', 'Minimalist', '📸', '🎒'),
-  'transit_drive': ('Transit', 'Driving', '🚆', '🚗'),
+  'transit_drive': ('Public transit', 'Driving', '🚆', '🚗'),
 };
 
 /// 랭크 이미지 (assets/badges)

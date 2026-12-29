@@ -10,12 +10,22 @@
 // again opens the subscription sheet instead of starting the game.
 // Premium users are never affected by any of this -- always unlocked.
 
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import 'package:jidoapp/services/game_scores_sync_service.dart';
+import 'package:jidoapp/services/subscription_service.dart';
 
 class GameInsaneTrialService {
   GameInsaneTrialService._();
 
   static final GameInsaneTrialService instance = GameInsaneTrialService._();
+
+  /// Changes whenever a trial is used, so an open difficulty screen can redraw
+  /// its lock.
+  final ValueNotifier<int> revision = ValueNotifier(0);
 
   String _keyFor(String gameKey) => 'insane_trial_used_$gameKey';
 
@@ -31,5 +41,17 @@ class GameInsaneTrialService {
   Future<void> markTrialUsed(String gameKey) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_keyFor(gameKey), true);
+    revision.value++;
+  }
+
+  /// Call right before an Insane run starts, "Play Again" included. True when
+  /// it may start: Premium, or the free run, which this uses up. False means
+  /// the subscription sheet should open instead.
+  Future<bool> claimRun(String gameKey) async {
+    if (SubscriptionService.instance.isPremium) return true;
+    if (await hasUsedTrial(gameKey)) return false;
+    await markTrialUsed(gameKey);
+    unawaited(GameScoresSyncService.instance.uploadLocalToFirestore());
+    return true;
   }
 }

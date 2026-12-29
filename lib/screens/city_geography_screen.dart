@@ -13,6 +13,7 @@ import 'package:jidoapp/screens/city_climate_screen.dart';
 import 'package:jidoapp/screens/city_stats_map_screen.dart';
 import 'package:jidoapp/screens/cities_screen.dart';
 import 'package:jidoapp/widgets/stat_lock_guard.dart';
+import 'package:jidoapp/utils/city_list_v2.dart';
 
 // ====================================================================
 // 국기 이모지 헬퍼
@@ -481,6 +482,9 @@ class _InfoCell extends StatelessWidget {
 // Extremes 카드
 // ====================================================================
 
+String _latText(double lat) => '${lat.abs().toStringAsFixed(2)}°${lat >= 0 ? 'N' : 'S'}';
+String _lonText(double lon) => '${lon.abs().toStringAsFixed(2)}°${lon >= 0 ? 'E' : 'W'}';
+
 class _ExtremesCard extends StatelessWidget {
   final City? northernmost, southernmost, easternmost, westernmost;
 
@@ -505,13 +509,13 @@ class _ExtremesCard extends StatelessWidget {
             Expanded(child: _ExtremeCell(
               label: 'NORTHERNMOST', icon: Icons.north_outlined,
               color: const Color(0xFF3B5C7A), city: northernmost,
-              coordStr: northernmost != null ? '${northernmost!.latitude.toStringAsFixed(2)}°N' : null,
+              coordStr: northernmost != null ? _latText(northernmost!.latitude) : null,
             )),
             const SizedBox(width: 8),
             Expanded(child: _ExtremeCell(
               label: 'SOUTHERNMOST', icon: Icons.south_outlined,
               color: const Color(0xFF5A9EC4), city: southernmost,
-              coordStr: southernmost != null ? '${southernmost!.latitude.abs().toStringAsFixed(2)}°S' : null,
+              coordStr: southernmost != null ? _latText(southernmost!.latitude) : null,
             )),
           ]),
           const SizedBox(height: 8),
@@ -519,13 +523,13 @@ class _ExtremesCard extends StatelessWidget {
             Expanded(child: _ExtremeCell(
               label: 'EASTERNMOST', icon: Icons.east_outlined,
               color: const Color(0xFFD66B2A), city: easternmost,
-              coordStr: easternmost != null ? '${easternmost!.longitude.toStringAsFixed(2)}°E' : null,
+              coordStr: easternmost != null ? _lonText(easternmost!.longitude) : null,
             )),
             const SizedBox(width: 8),
             Expanded(child: _ExtremeCell(
               label: 'WESTERNMOST', icon: Icons.west_outlined,
               color: const Color(0xFF7A4A2A), city: westernmost,
-              coordStr: westernmost != null ? '${westernmost!.longitude.abs().toStringAsFixed(2)}°W' : null,
+              coordStr: westernmost != null ? _lonText(westernmost!.longitude) : null,
             )),
           ]),
         ],
@@ -653,9 +657,8 @@ class _GeoRankingCardState extends State<_GeoRankingCard> {
   @override
   Widget build(BuildContext context) {
     Localizations.maybeLocaleOf(context);
-    final topValue = _list.isNotEmpty
-        ? (_selected.absValue ? _selected.valueAccessor(_list.first).abs() : _selected.valueAccessor(_list.first))
-        : 1.0;
+    // 낮은 순으로 정렬하면 첫 값이 가장 작으므로, 막대 기준은 목록 전체에서 구한다.
+    final topValue = _list.fold<num>(0, (m, c) => math.max(m, _selected.valueAccessor(c).abs()));
 
     return Container(
       decoration: BoxDecoration(
@@ -740,7 +743,7 @@ class _GeoRankingCardState extends State<_GeoRankingCard> {
                 final isVisited = widget.visitedNames.contains(item.name);
                 final rank = index + 1;
                 final rawVal = _selected.valueAccessor(item);
-                final barVal = _selected.absValue ? rawVal.abs() : rawVal;
+                final barVal = rawVal.abs();
                 final barFrac = topValue == 0 ? 0.0 : barVal / topValue;
 
                 // 대륙별 색상 적용 (기본 색상 설정이 꺼져 있을 경우)
@@ -1172,7 +1175,7 @@ class _CityChip extends StatelessWidget {
               Text(tr(flag), style: const TextStyle(fontSize: 11)),
               const SizedBox(width: 5),
             ],
-            Text(city.name, style: TextStyle(
+            Text(cityLabel(city.name), style: TextStyle(
               fontSize: 12,
               fontWeight: isVisited ? FontWeight.w700 : FontWeight.w500,
               color: isVisited ? Colors.white : _GT.inkMid,

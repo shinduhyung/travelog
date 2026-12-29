@@ -567,7 +567,7 @@ class _CombinedRankingCardState extends State<_CombinedRankingCard> {
                             selectedBackgroundColor: rankingThemeColor.withOpacity(0.8),
                             backgroundColor: Colors.white,
                             side: BorderSide(color: Colors.grey.shade300, width: 1),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                             padding: const EdgeInsets.symmetric(horizontal: 0, vertical: 6),
                           ),
                         )

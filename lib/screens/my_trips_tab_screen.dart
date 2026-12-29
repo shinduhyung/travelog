@@ -3,6 +3,9 @@ import 'package:jidoapp/widgets/direct_add_coach.dart';
 import 'package:jidoapp/widgets/next_adventure_card.dart';
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:jidoapp/trips/trip_style.dart' show tripCount;
+import 'package:jidoapp/screens/trip_log_list_screen.dart';
+import 'package:jidoapp/providers/trip_log_provider.dart';
 import 'package:jidoapp/ads/banner_ads.dart' show NavBarBottomSpacer;
 import 'package:jidoapp/l10n/app_localizations.dart';
 // ⭐️ Firebase Auth와 명칭 충돌을 막기 위해 custom_auth로 alias 지정
@@ -31,6 +34,8 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:jidoapp/services/subscription_service.dart';
 import 'package:jidoapp/services/christmas_campaign.dart';
+import 'package:jidoapp/services/new_year_theme.dart';
+import 'package:jidoapp/widgets/newyear/new_year_decor.dart';
 import 'package:jidoapp/widgets/christmas/christmas_header.dart';
 import 'package:jidoapp/widgets/christmas/christmas_decor.dart';
 import 'package:jidoapp/widgets/christmas/christmas_sale_banner.dart';
@@ -317,6 +322,7 @@ class _MyTripsTabScreenState extends State<MyTripsTabScreen> {
   Widget build(BuildContext context) {
     Localizations.maybeLocaleOf(context);
     final bool xmas = ChristmasCampaign.themeActive;
+    final bool newYear = NewYearTheme.active;
     return Scaffold(
       backgroundColor: const Color(0xFFF8F9FA),
       body: Stack(
@@ -362,12 +368,17 @@ class _MyTripsTabScreenState extends State<MyTripsTabScreen> {
               );
             },
           ),
-          SingleChildScrollView(
+          LayoutBuilder(builder: (context, box) => SingleChildScrollView(
             physics: const ClampingScrollPhysics(),
-            child: CustomPaint(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minHeight: box.maxHeight),
+              child: CustomPaint(
               painter: xmas ? const SnowyBackdropPainter() : null,
+              // 화면이 길어도 실루엣은 늘 맨 바닥에 있다.
               child: Column(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
+                Column(children: [
                 Stack(
                   clipBehavior: Clip.none,
                   children: [
@@ -376,11 +387,15 @@ class _MyTripsTabScreenState extends State<MyTripsTabScreen> {
                       width: double.infinity,
                       child: Stack(
                         children: [
-                          if (xmas)
+                          if (newYear)
+                            Positioned.fill(
+                              child: Image.asset(NewYearTheme.header, fit: BoxFit.cover, alignment: Alignment.bottomCenter),
+                            )
+                          else if (xmas)
                             const Positioned.fill(child: ChristmasHeaderBackground())
                           else
                             const Positioned.fill(child: ColoredBox(color: Colors.white)),
-                          if (!xmas)
+                          if (!xmas && !newYear)
                           Positioned(
                             left: 0,
                             right: 0,
@@ -388,6 +403,7 @@ class _MyTripsTabScreenState extends State<MyTripsTabScreen> {
                             height: 112,
                             child: Image.asset('assets/icons/header_clouds.png', fit: BoxFit.fill),
                           ),
+                          if (!newYear)
                           Positioned(
                             left: 0,
                             right: 0,
@@ -414,17 +430,19 @@ class _MyTripsTabScreenState extends State<MyTripsTabScreen> {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Image.asset(
-                              xmas ? 'assets/christmas/plane_santa.png' : 'assets/icons/header_plane.png',
-                              height: xmas ? 38 : 30,
+                              newYear
+                                  ? NewYearTheme.plane
+                                  : xmas ? 'assets/christmas/plane_santa.png' : 'assets/icons/header_plane.png',
+                              height: newYear ? 40 : xmas ? 38 : 30,
                               fit: BoxFit.contain,
                             ),
                             const SizedBox(width: 10),
                             Text(
                               tr('Travelog'),
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 24,
                                 fontWeight: FontWeight.w800,
-                                color: Color(0xFF1A1D2E),
+                                color: newYear ? Colors.white : const Color(0xFF1A1D2E),
                                 letterSpacing: -0.5,
                                 fontFamily: 'Pretendard',
                                 height: 1.0,
@@ -451,12 +469,25 @@ class _MyTripsTabScreenState extends State<MyTripsTabScreen> {
                   child: const MyHubBoard(),
                 ),
                 if (xmas) const SnowHillScene(),
-                // nav bar (+ banner) clearance
-                ColoredBox(color: xmas ? Colors.white : Colors.transparent, child: const NavBarBottomSpacer()),
+                ]),
+                // 도시 실루엣의 물이 네비게이션 바와 바로 이어진다.
+                if (newYear)
+                  Column(children: [
+                    Image.asset(NewYearTheme.footer, width: double.infinity, fit: BoxFit.fitWidth),
+                    // 네비게이션 바에 가려지는 만큼만.
+                    Container(width: double.infinity, height: MediaQuery.paddingOf(context).bottom, color: NewYearTheme.water),
+                  ])
+                else
+                  // nav bar (+ banner) clearance
+                  ColoredBox(
+                    color: xmas ? Colors.white : Colors.transparent,
+                    child: const NavBarBottomSpacer(),
+                  ),
               ],
               ),
             ),
-          ),
+            ),
+          )),
         ],
       ),
     );
@@ -777,9 +808,10 @@ class _MyTripsTabScreenState extends State<MyTripsTabScreen> {
                       child: Row(
                         children: [
                           Container(
-                            width: 48,
-                            height: 48,
-                            padding: const EdgeInsets.all(8),
+                            // The New Year rank art is detailed: show it big.
+                            width: NewYearTheme.active ? 72 : 48,
+                            height: NewYearTheme.active ? 72 : 48,
+                            padding: EdgeInsets.all(NewYearTheme.active ? 3 : 8),
                             decoration: BoxDecoration(
                               color: levelColor.withOpacity(0.1),
                               borderRadius: BorderRadius.circular(14),
@@ -867,6 +899,7 @@ class _MyTripsTabScreenState extends State<MyTripsTabScreen> {
                 ],
               ),
             );
+            if (NewYearTheme.active) return PartyCorner(child: card);
             return ChristmasCampaign.themeActive ? SnowCapped(child: card) : card;
           },
         );
@@ -894,12 +927,11 @@ class _MyTripsTabScreenState extends State<MyTripsTabScreen> {
         // isStatsLoading이 true인 동안은 아직 신뢰할 수 없는 값이므로
         // 아래에서 labelBottom을 "···"로 대체한다.
         final bool isTopCitiesLoading = cityProvider.isStatsLoading;
-        final gawcCities = cityProvider.gawcCities
-            .where((c) => c.gawcTier != 'N/A')
-            .toList();
+        final gawcCities = TopCitiesScreen.withAppNames(
+            cityProvider.gawcCities.where((c) => c.gawcTier != 'N/A').toList(), cityProvider.allCities);
         final totalGawcCount = gawcCities.length;
         final visitedGawcCount = gawcCities
-            .where((c) => cityProvider.visitedCities.contains(c.name))
+            .where((c) => cityProvider.isVisited(c.name))
             .length;
 
         // [FIX] Top Landmarks — landmarksProvider.isLoading이 끝나기 전엔
@@ -1004,6 +1036,29 @@ class _MyTripsTabScreenState extends State<MyTripsTabScreen> {
                 context,
                 MaterialPageRoute(builder: (_) => const FlightLogListScreen()),
               ),
+            ),
+            const SizedBox(height: 14),
+            Consumer<TripLogProvider>(
+              builder: (context, tripLogs, _) {
+                const tripsColor = Color(0xFFF97316);
+                final count = tripLogs.entries.length;
+                return _buildStatRow(
+                  context: context,
+                  icon: Icons.auto_stories_rounded,
+                  iconColor: tripsColor,
+                  labelTop: 'Trip Logs',
+                  labelBottom: tripLogs.isLoading ? '···' : tripCount(count, '1 trip', '{0} trips'),
+                  progressValue: count / 100,
+                  progressColor: tripsColor,
+                  isAddButton: true,
+                  isRainbow: false,
+                  isLoading: tripLogs.isLoading,
+                  onButtonTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => const TripLogListScreen()),
+                  ),
+                );
+              },
             ),
           ],
         );
@@ -1130,7 +1185,9 @@ class _MyTripsTabScreenState extends State<MyTripsTabScreen> {
         const SizedBox(width: 12),
         GestureDetector(
           key: buttonKey,
-          onTap: onButtonTap,
+          onTap: () {
+            onButtonTap();
+          },
           child: Container(
             width: 36,
             height: 36,

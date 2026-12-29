@@ -183,6 +183,19 @@ List<LatLng> _arc(Airport a, Airport b, [int steps = 48]) {
   if (d < .001) {
     return [LatLng(a.latitude, a.longitude), LatLng(b.latitude, b.longitude)];
   }
+  if ((math.pi - d).abs() < .001) {
+    final dLon = _wrap(b.longitude - a.longitude);
+    return [
+      for (var i = 0; i <= steps; i++)
+        () {
+          final f = i / steps;
+          return LatLng(
+            a.latitude + (b.latitude - a.latitude) * f,
+            _wrap(a.longitude + dLon * f),
+          );
+        }(),
+    ];
+  }
   return [
     for (var i = 0; i <= steps; i++)
       () {

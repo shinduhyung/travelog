@@ -120,18 +120,24 @@ class _DuelGameScreenState extends State<DuelGameScreen> {
 
   /// 서버 시각 - 내 시각. 왕복 시간이 가장 짧았던 측정을 쓴다.
   Future<void> _syncClock() async {
-    for (var i = 0; i < 2; i++) {
-      final t0 = DateTime.now().millisecondsSinceEpoch;
+    for (var ok = 0, failed = 0; mounted && ok < 2 && failed < 5;) {
       try {
-        final server = await _repo.tickDuel(widget.matchId);
-        final t1 = DateTime.now().millisecondsSinceEpoch;
-        if (t1 - t0 < _bestRttMs) {
-          _bestRttMs = t1 - t0;
-          _offsetMs = server - (t0 + t1) ~/ 2;
-        }
+        await _tick();
+        ok++;
       } catch (_) {
-        return;
+        failed++;
+        await Future<void>.delayed(Duration(seconds: failed));
       }
+    }
+  }
+
+  Future<void> _tick() async {
+    final t0 = DateTime.now().millisecondsSinceEpoch;
+    final server = await _repo.tickDuel(widget.matchId);
+    final t1 = DateTime.now().millisecondsSinceEpoch;
+    if (t1 - t0 < _bestRttMs) {
+      _bestRttMs = t1 - t0;
+      _offsetMs = server - (t0 + t1) ~/ 2;
     }
   }
 
@@ -146,7 +152,7 @@ class _DuelGameScreenState extends State<DuelGameScreen> {
     if (!due) return;
     _ticking = true;
     _lastTickLocalMs = local;
-    _repo.tickDuel(d.id).catchError((_) => 0).whenComplete(() => _ticking = false);
+    _tick().catchError((_) {}).whenComplete(() => _ticking = false);
   }
 
   void _precacheImages(Duel d) {
@@ -168,6 +174,18 @@ class _DuelGameScreenState extends State<DuelGameScreen> {
     try {
       await _repo.answerDuel(d.id, d.round, choice, math.max(0, _now - (d.roundStartMs ?? _now)));
     } catch (e) {
+      // 서버가 답을 못 받았고 라운드가 아직 열려 있으면 다시 고를 수 있게 한다
+      final now = _duel;
+      if (mounted &&
+          now != null &&
+          now.round == d.round &&
+          !now.roundAt(d.round).closed &&
+          !now.roundAt(d.round).answered.contains(_uid)) {
+        setState(() {
+          _pickedRound = -1;
+          _picked = null;
+        });
+      }
       if (mounted) showError(context, tr('Couldn\'t send your answer: ${describeError(e)}'));
     }
   }
@@ -1760,14 +1778,25 @@ class _DuelInviteListenerState extends State<DuelInviteListener> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     final invites = SocialScope.of(context).incomingInvites;
-    final fresh = invites.where((d) => !_seen.contains(d.id)).toList();
-    if (fresh.isEmpty || _showing || DuelGameScreen.openCount > 0) return;
-    _seen.addAll(fresh.map((d) => d.id));
+    if (invites.every((d) => _seen.contains(d.id)) || _showing || DuelGameScreen.openCount > 0) return;
     _showing = true;
-    WidgetsBinding.instance.addPostFrameCallback((_) async {
-      if (mounted) await showDuelInviteDialog(context, fresh.first);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _showInvites());
+  }
+
+  /// 여러 신청이 함께 와도 하나씩 차례로 보여준다.
+  Future<void> _showInvites() async {
+    try {
+      while (mounted && DuelGameScreen.openCount == 0) {
+        final next = SocialScope.read(context).incomingInvites.where((d) => !_seen.contains(d.id)).firstOrNull;
+        if (next == null) break;
+        _seen.add(next.id);
+        await showDuelInviteDialog(context, next);
+        // 수락한 대결 화면이 닫히는 전환이 끝날 때까지 기다린다
+        if (DuelGameScreen.openCount > 0) await Future<void>.delayed(const Duration(milliseconds: 600));
+      }
+    } finally {
       _showing = false;
-    });
+    }
   }
 
   @override

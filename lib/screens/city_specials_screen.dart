@@ -15,6 +15,7 @@ import 'package:jidoapp/screens/city_sports_screen.dart';
 import 'package:jidoapp/screens/city_stats_map_screen.dart';
 import 'package:jidoapp/screens/cities_screen.dart';
 import 'package:jidoapp/widgets/stat_lock_guard.dart';
+import 'package:jidoapp/utils/city_list_v2.dart';
 
 // ====================================================================
 // 모달 헬퍼 (allCities에서 풀 데이터 City 조회 → 국가 테마색 보장)
@@ -1083,7 +1084,7 @@ class _CityChip extends StatelessWidget {
               const SizedBox(width: 5),
             ],
             Text(
-              city.name,
+              cityLabel(city.name),
               style: TextStyle(
                 fontSize: 12,
                 fontWeight: isVisited ? FontWeight.w700 : FontWeight.w500,

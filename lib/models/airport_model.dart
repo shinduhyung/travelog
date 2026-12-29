@@ -2,6 +2,7 @@
 
 class Airport {
   final String iataCode;
+  final String? icaoCode;
   final String name;
   final String country; // country field
   final String? city;
@@ -17,8 +18,11 @@ class Airport {
   /// Two-letter country of every airport loaded so far, by IATA code.
   static final Map<String, String> _countries = {};
 
+  static String? countryOf(String iata) => _countries[iata.toUpperCase()];
+
   Airport({
     required this.iataCode,
+    this.icaoCode,
     required this.name,
     required this.country,
     this.city,
@@ -31,14 +35,17 @@ class Airport {
     this.isHub = false,
     this.isFavorite = false,
   }) {
-    if (iataCode.isNotEmpty && country.length == 2) {
+    if (iataCode.isNotEmpty && iataCode != 'N/A' && country.length == 2) {
       _countries[iataCode] = country.toUpperCase();
     }
   }
 
   factory Airport.fromJson(Map<String, dynamic> json) {
+    final iata = (json['iata'] as String?)?.trim() ?? '';
+    final icao = (json['icao'] as String?)?.trim() ?? '';
     return Airport(
-      iataCode: json['iata'] ?? json['icao'] ?? 'N/A',
+      iataCode: iata.isNotEmpty ? iata : (icao.isNotEmpty ? icao : 'N/A'),
+      icaoCode: icao.isNotEmpty ? icao : null,
       name: json['name'] ?? 'Unknown',
       country: json['country'] ?? 'Unknown',
       city: json['city'],
@@ -56,6 +63,7 @@ class Airport {
   Map<String, dynamic> toJson() {
     return {
       'iata': iataCode,
+      if (icaoCode != null) 'icao': icaoCode,
       'name': name,
       'country': country,
       'city': city,

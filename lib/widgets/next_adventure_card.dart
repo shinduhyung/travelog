@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:jidoapp/widgets/city_report_screen.dart';
+import 'package:jidoapp/utils/city_content_name.dart';
 import 'package:jidoapp/utils/storage_name.dart';
 
 import 'package:cached_network_image/cached_network_image.dart';
@@ -7,7 +8,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:jidoapp/l10n/app_localizations.dart';
 import 'package:jidoapp/services/christmas_campaign.dart';
+import 'package:jidoapp/services/new_year_theme.dart';
 import 'package:jidoapp/widgets/christmas/christmas_header.dart';
+import 'package:jidoapp/models/admin_region.dart';
 import 'package:jidoapp/models/city_model.dart';
 import 'package:jidoapp/models/country_model.dart';
 import 'package:jidoapp/models/landmarks_model.dart';
@@ -15,9 +18,14 @@ import 'package:jidoapp/providers/city_provider.dart';
 import 'package:jidoapp/providers/country_provider.dart';
 import 'package:jidoapp/providers/landmarks_provider.dart';
 import 'package:jidoapp/screens/country_detail_screen.dart';
+import 'package:jidoapp/services/admin_region_repository.dart';
+import 'package:jidoapp/utils/point_in_polygon.dart';
 import 'package:jidoapp/widgets/city_travel_modal.dart';
+import 'package:latlong2/latlong.dart';
 import 'package:jidoapp/widgets/landmark_info_card.dart';
 import 'package:provider/provider.dart';
+import 'package:jidoapp/widgets/landmark_detail_sheet.dart';
+import 'package:jidoapp/utils/city_list_v2.dart';
 
 const _cyan = Color(0xFF00C2E8);
 const _ink = Color(0xFF111827);
@@ -102,6 +110,33 @@ const _accents = {
   'ť': 't', 'ţ': 't', 'ț': 't',
   'ù': 'u', 'ú': 'u', 'û': 'u', 'ü': 'u', 'ū': 'u', 'ů': 'u', 'ű': 'u',
   'ý': 'y', 'ÿ': 'y', 'ź': 'z', 'ż': 'z', 'ž': 'z',
+  // 베트남어 성조, 튀르키예어, 아랍어·한국어 로마자 표기
+  'ḁ': 'a', 'ạ': 'a', 'ả': 'a', 'ấ': 'a', 'ầ': 'a', 'ẩ': 'a', 'ẫ': 'a', 'ậ': 'a', 'ắ': 'a', 'ằ': 'a', 'ẳ': 'a', 'ẵ': 'a', 'ặ': 'a',
+  'ḃ': 'b', 'ḅ': 'b', 'ḇ': 'b',
+  'ĉ': 'c', 'ċ': 'c', 'ḉ': 'c',
+  'ḋ': 'd', 'ḍ': 'd', 'ḏ': 'd', 'ḑ': 'd', 'ḓ': 'd',
+  'ĕ': 'e', 'ė': 'e', 'ḕ': 'e', 'ḗ': 'e', 'ḙ': 'e', 'ḛ': 'e', 'ḝ': 'e', 'ẹ': 'e', 'ẻ': 'e', 'ẽ': 'e', 'ế': 'e', 'ề': 'e', 'ể': 'e', 'ễ': 'e', 'ệ': 'e',
+  'ḟ': 'f',
+  'ĝ': 'g', 'ğ': 'g', 'ġ': 'g', 'ģ': 'g', 'ḡ': 'g',
+  'ĥ': 'h', 'ḣ': 'h', 'ḥ': 'h', 'ḧ': 'h', 'ḩ': 'h', 'ḫ': 'h', 'ẖ': 'h',
+  'ĩ': 'i', 'ĭ': 'i', 'į': 'i', 'ḭ': 'i', 'ḯ': 'i', 'ỉ': 'i', 'ị': 'i',
+  'ĵ': 'j',
+  'ķ': 'k', 'ḱ': 'k', 'ḳ': 'k', 'ḵ': 'k',
+  'ĺ': 'l', 'ļ': 'l', 'ľ': 'l', 'ḷ': 'l', 'ḹ': 'l', 'ḻ': 'l', 'ḽ': 'l',
+  'ḿ': 'm', 'ṁ': 'm', 'ṃ': 'm',
+  'ņ': 'n', 'ṅ': 'n', 'ṇ': 'n', 'ṉ': 'n', 'ṋ': 'n',
+  'ŏ': 'o', 'ơ': 'o', 'ṍ': 'o', 'ṏ': 'o', 'ṑ': 'o', 'ṓ': 'o', 'ọ': 'o', 'ỏ': 'o', 'ố': 'o', 'ồ': 'o', 'ổ': 'o', 'ỗ': 'o', 'ộ': 'o', 'ớ': 'o', 'ờ': 'o', 'ở': 'o', 'ỡ': 'o', 'ợ': 'o',
+  'ṕ': 'p', 'ṗ': 'p',
+  'ŕ': 'r', 'ŗ': 'r', 'ṙ': 'r', 'ṛ': 'r', 'ṝ': 'r', 'ṟ': 'r',
+  'ŝ': 's', 'ṡ': 's', 'ṣ': 's', 'ṥ': 's', 'ṧ': 's', 'ṩ': 's',
+  'ṫ': 't', 'ṭ': 't', 'ṯ': 't', 'ṱ': 't', 'ẗ': 't',
+  'ũ': 'u', 'ŭ': 'u', 'ų': 'u', 'ư': 'u', 'ṳ': 'u', 'ṵ': 'u', 'ṷ': 'u', 'ṹ': 'u', 'ṻ': 'u', 'ụ': 'u', 'ủ': 'u', 'ứ': 'u', 'ừ': 'u', 'ử': 'u', 'ữ': 'u', 'ự': 'u',
+  'ṽ': 'v', 'ṿ': 'v',
+  'ŵ': 'w', 'ẁ': 'w', 'ẃ': 'w', 'ẅ': 'w', 'ẇ': 'w', 'ẉ': 'w', 'ẘ': 'w',
+  'ẋ': 'x', 'ẍ': 'x',
+  'ŷ': 'y', 'ẏ': 'y', 'ẙ': 'y', 'ỳ': 'y', 'ỵ': 'y', 'ỷ': 'y', 'ỹ': 'y',
+  'ẑ': 'z', 'ẓ': 'z', 'ẕ': 'z',
+  'æ': 'ae', 'ð': 'd', 'þ': 'th', 'œ': 'oe', 'ħ': 'h', '’': '\'', '‘': '\'', 'ʻ': '\'', '–': '-',
 };
 
 /// 소문자 + 악센트 제거 (Zürich == zurich)
@@ -109,11 +144,18 @@ String _norm(String s) {
   final lower = s.toLowerCase();
   final b = StringBuffer();
   for (final r in lower.runes) {
+    if (r >= 0x300 && r <= 0x36f) continue; // 결합 기호
     final ch = String.fromCharCode(r);
     b.write(_accents[ch] ?? ch);
   }
   return b.toString().trim();
 }
+
+@visibleForTesting
+String normalizeCitySearch(String s) => _norm(s);
+
+/// 같은 이름의 도시를 구분하려고 데이터에 붙인 번호 ("Dublin(1)")
+final _duplicateNumber = RegExp(r'\(\d+\)$');
 
 /// 검색 결과 하나를 눌렀을 때 호출 쪽으로 돌려주는 값
 class _Pick {
@@ -133,6 +175,30 @@ class _Pick {
   final String? guideUrl;
   final Landmark? landmark;
   final Country? country;
+}
+
+/// 여행 가이드 이름 -> 앱 도시. 표기가 다르거나(Seville/Sevilla) 다른 나라에 같은 이름의
+/// 도시가 있어도(George Town, St. Petersburg) 가이드가 다루는 도시를 찾는다.
+@visibleForTesting
+Map<String, City> citiesByGuideName(Iterable<City> cities) {
+  final out = <String, City>{};
+  for (final c in cities) {
+    final name = cityContentName(c);
+    if (name == null) continue;
+    final cur = out[name];
+    if (cur == null || c.population > cur.population) out[name] = c;
+  }
+  return out;
+}
+
+/// 새로 만든 도시 리포트가 있으면 앱 안 화면으로, 없으면 기존 도시 화면
+Future<void> _openCity(BuildContext context, City city) async {
+  final guide = cityContentName(city);
+  if (guide != null && await CityReports.has(guide)) {
+    if (context.mounted) openCityReport(context, guide);
+  } else if (context.mounted) {
+    showCityTravelModal(context, city);
+  }
 }
 
 /// My Trips의 "Next Adventure" 한 줄 검색창.
@@ -157,12 +223,7 @@ class NextAdventureCard extends StatelessWidget {
     );
     if (pick == null || !context.mounted) return;
     if (pick.city != null) {
-      // 새로 만든 도시 리포트가 있으면 앱 안 화면으로, 없으면 기존 도시 화면
-      if (await CityReports.has(pick.city!.name)) {
-        if (context.mounted) openCityReport(context, pick.city!.name);
-      } else if (context.mounted) {
-        showCityTravelModal(context, pick.city!);
-      }
+      await _openCity(context, pick.city!);
     } else if (pick.country != null) {
       Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => CountryDetailScreen(country: pick.country!)));
     } else if (pick.landmark != null) {
@@ -204,7 +265,11 @@ class NextAdventureCard extends StatelessWidget {
                 width: 40,
                 height: 40,
                 decoration: BoxDecoration(
-                    color: ChristmasCampaign.themeActive ? ChristmasColors.red : _cyan, shape: BoxShape.circle),
+                    color: ChristmasCampaign.themeActive ? ChristmasColors.red : _cyan,
+                    gradient: NewYearTheme.active
+                        ? const LinearGradient(colors: [NewYearTheme.coral, NewYearTheme.teal])
+                        : null,
+                    shape: BoxShape.circle),
                 child: const Icon(Icons.arrow_right_alt_rounded, color: Colors.white, size: 24),
               ),
             ],
@@ -226,7 +291,11 @@ void _showLandmarkSheet(BuildContext context, Landmark lm) {
   }
   City? city;
   for (final c in cities) {
-    if (c.name == lm.city && (country == null || c.countryIsoA2.toUpperCase() == country.isoA2.toUpperCase())) {
+    // 나라를 알면 앱에서 이름이 다르거나 번호가 붙은 도시(Sevilla, George Town(1))도 찾는다.
+    final sameCountry = country != null && c.countryIsoA2.toUpperCase() == country.isoA2.toUpperCase();
+    if (sameCountry
+        ? plainCityName(c.name) == lm.city || cityContentName(c) == lm.city
+        : country == null && c.name == lm.city) {
       if (city == null || c.population > city.population) city = c;
     }
   }
@@ -265,6 +334,12 @@ void _showLandmarkSheet(BuildContext context, Landmark lm) {
             Text('${country == null ? '' : '${_flag(country.isoA2)} '}${lm.city}${country == null ? '' : ', ${tr(country.name)}'}',
                 style: TextStyle(fontSize: 14, color: Colors.grey.shade600, fontWeight: FontWeight.w600)),
             const SizedBox(height: 16),
+            OutlinedButton.icon(
+              onPressed: () => showLandmarkDetailSheet(context, lm, color),
+              icon: const Icon(Icons.edit_calendar),
+              label: Text(tr('Add date'), maxLines: 1, overflow: TextOverflow.ellipsis),
+            ),
+            const SizedBox(height: 16),
             LandmarkInfoCard(overview: lm.overview, historySignificance: lm.history_significance, highlights: lm.highlights, themeColor: color),
             if (city != null) ...[
               const SizedBox(height: 16),
@@ -274,15 +349,10 @@ void _showLandmarkSheet(BuildContext context, Landmark lm) {
                   style: FilledButton.styleFrom(backgroundColor: _cyan, padding: const EdgeInsets.symmetric(vertical: 14)),
                   onPressed: () async {
                     Navigator.pop(sheetContext);
-                    final target = city!;
-                    if (await CityReports.has(target.name)) {
-                      if (context.mounted) openCityReport(context, target.name);
-                    } else if (context.mounted) {
-                      showCityTravelModal(context, target);
-                    }
+                    await _openCity(context, city!);
                   },
                   icon: const Icon(Icons.travel_explore_rounded),
-                  label: Text('${city.name} ${tr('Plans')}', maxLines: 1, overflow: TextOverflow.ellipsis),
+                  label: Text('${plainCityName(cityLabel(city.name))} ${tr('Plans')}', maxLines: 1, overflow: TextOverflow.ellipsis),
                 ),
               ),
             ],
@@ -331,11 +401,36 @@ class _SearchSheetState extends State<_SearchSheet> {
   Map<String, String> _guideUrls = const {};
   Set<String> _withPhoto = const {};
   String _query = '';
+  Map<String, City> _byName = const {};
+  Map<String, List<AdminRegion>>? _regions;
+  bool _loadingRegions = false;
 
   @override
   void initState() {
     super.initState();
     _loadAssets();
+  }
+
+  /// 이름이 같은 도시가 여럿일 때만 주/지역 이름을 돌려준다.
+  String _regionLabel(City c) {
+    if (!CityListV2.isShared(c.name) &&
+        !_duplicateNumber.hasMatch(c.name) &&
+        !_byName.containsKey('${c.name}(1)')) return '';
+    final regions = _regions;
+    if (regions == null) {
+      if (!_loadingRegions) {
+        _loadingRegions = true;
+        AdminRegionRepository.loadAll().then((r) {
+          if (mounted) setState(() => _regions = r);
+        });
+      }
+      return '';
+    }
+    final point = LatLng(c.latitude, c.longitude);
+    for (final region in regions[c.countryIsoA2.toUpperCase()] ?? const <AdminRegion>[]) {
+      if (!region.isWholeArea && isPointInRegion(point, region.polygonsData)) return '${region.name}, ';
+    }
+    return '';
   }
 
   Future<Map> _readJson(String path) async {
@@ -430,6 +525,8 @@ class _SearchSheetState extends State<_SearchSheet> {
       if (cur == null || c.population > cur.population) byName[c.name] = c;
     }
 
+    _byName = byName;
+
     final sections = <Widget>[];
     if (q.isEmpty) {
       // 검색 전에는 주요 도시 몇 개만 예시로 보여준다
@@ -439,7 +536,7 @@ class _SearchSheetState extends State<_SearchSheet> {
           if (byName[n] != null) _cityRow(byName[n]!, guide: _guideUrls.containsKey(n)),
       ]));
     } else {
-      final guideHits = _guideHits(q, byName);
+      final guideHits = _guideHits(q, citiesByGuideName(cities));
       final guideNames = {for (final h in guideHits) h.city.name};
       sections.addAll(_section('City guides', [for (final h in guideHits.take(12)) _cityRow(h.city, guide: true, note: h.note)]));
 
@@ -460,11 +557,12 @@ class _SearchSheetState extends State<_SearchSheet> {
       if (q.length >= 2) {
         for (final c in cities) {
           if (guideNames.contains(c.name)) continue;
-          final n = _norm(c.name);
+          final n = _norm(cityLabel(c.name).replaceFirst(_duplicateNumber, ''));
+          final also = cityAliases(c.name).map(_norm);
           var s = 0;
-          if (n == q) {
+          if (n == q || also.contains(q)) {
             s = 3;
-          } else if (n.startsWith(q)) {
+          } else if (n.startsWith(q) || also.any((a) => a.startsWith(q))) {
             s = 2;
           } else if (q.length >= 3 && n.contains(q)) {
             s = 1;
@@ -637,14 +735,15 @@ class _SearchSheetState extends State<_SearchSheet> {
 
   Widget _cityRow(City c, {bool guide = false, String? note}) {
     final flag = _flag(c.countryIsoA2);
+    final photo = cityContentName(c);
     final extra = note == null ? '' : (note == 'nearby' ? ' · ${tr('nearby')}' : ' · $note');
     return _row(
       thumb: _thumb(
-        urls: _withPhoto.contains(c.name) ? [_photoUrl(c.name, thumb: true), _photoUrl(c.name)] : null,
+        urls: _withPhoto.contains(photo) ? [_photoUrl(photo!, thumb: true), _photoUrl(photo)] : null,
         fallback: Text(flag, style: const TextStyle(fontSize: 24)),
       ),
-      title: c.name,
-      sub: '$flag ${tr(c.country)}$extra',
+      title: cityLabel(c.name).replaceFirst(_duplicateNumber, ''),
+      sub: '$flag ${_regionLabel(c)}${tr(c.country)}$extra',
       guide: guide,
       onTap: () => Navigator.pop(context, _Pick.city(c)),
     );

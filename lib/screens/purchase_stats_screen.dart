@@ -12,6 +12,78 @@ import 'package:flutter_rating_bar/flutter_rating_bar.dart';
 import 'package:jidoapp/screens/add_flight_log_screen.dart';
 import 'package:jidoapp/widgets/flight_design/stats_kit.dart';
 
+/// Purchase totals per airline for one currency: dollars, or miles when
+/// [isMileage]. A ticket counts once per itinerary, an upgrade on each leg.
+@visibleForTesting
+List<Map<String, dynamic>> purchaseRanking(
+  List<FlightLog> logs,
+  List<FlightLog> allLogs, {
+  required bool isMileage,
+  required bool byMileageProgram,
+  required bool groupByItinerary,
+}) {
+  final Map<String, Map<String, dynamic>> airlineStats = {};
+  final Set<String> processedItineraryIds = {};
+
+  void add(String? airline, double amount, double vat, int count) {
+    if (airline == null || airline == 'Unknown') return;
+    final stats = airlineStats.putIfAbsent(
+      airline,
+      () => {'totalAmount': 0.0, 'flightCount': 0, 'totalVat': 0.0},
+    );
+    stats['totalAmount'] += amount;
+    stats['totalVat'] += vat;
+    stats['flightCount'] += count;
+  }
+
+  for (final log in logs) {
+    final byProgram = isMileage && byMileageProgram;
+    final ticketAirline = byProgram
+        ? log.mileageAirline ?? log.airlineName
+        : log.airlineName;
+    final isTicketInView = log.isMileageTicket == isMileage;
+
+    if (isTicketInView &&
+        (log.itineraryId == null ||
+            processedItineraryIds.add(log.itineraryId!))) {
+      final int count;
+      if (log.itineraryId == null) {
+        count = log.times;
+      } else if (groupByItinerary) {
+        count = 1;
+      } else {
+        count = allLogs
+            .where((l) => l.itineraryId == log.itineraryId)
+            .fold(0, (sum, l) => sum + l.times);
+      }
+      add(
+        ticketAirline,
+        log.ticketPrice ?? 0.0,
+        isMileage ? log.vat ?? 0.0 : 0.0,
+        count,
+      );
+    }
+
+    if (log.upgradePrice != null && log.isUpgradedWithMiles == isMileage) {
+      final upgradeAirline = byProgram
+          ? log.upgradeMileageAirline ?? log.mileageAirline ?? log.airlineName
+          : log.airlineName;
+      // The flight is already counted when its ticket went to this airline.
+      final isCounted = isTicketInView && upgradeAirline == ticketAirline;
+      add(
+        upgradeAirline,
+        log.upgradePrice!,
+        isMileage ? log.upgradeVat ?? 0.0 : 0.0,
+        isCounted ? 0 : log.times,
+      );
+    }
+  }
+
+  return [
+    for (final e in airlineStats.entries) {'name': e.key, ...e.value},
+  ];
+}
+
 class PurchaseStatsScreen extends StatefulWidget {
   const PurchaseStatsScreen({super.key});
 
@@ -62,6 +134,28 @@ class _PurchaseStatsScreenState extends State<PurchaseStatsScreen> {
     _prepareData();
   }
 
+  static DateTime? _parseLogDate(String? raw) {
+    if (raw == null) return null;
+    final s = raw.trim();
+    if (s.isEmpty || s.toLowerCase() == 'unknown' || s == 'N/A') return null;
+    final full = DateTime.tryParse(s);
+    if (full != null) return DateTime(full.year, full.month, full.day);
+    final ym = RegExp(r'^(\d{4})[-/.](\d{1,2})$').firstMatch(s);
+    if (ym != null) {
+      final y = int.parse(ym[1]!), m = int.parse(ym[2]!);
+      if (m >= 1 && m <= 12) return DateTime(y, m, 1);
+    }
+    final yOnly = RegExp(r'^(\d{4})$').firstMatch(s);
+    if (yOnly != null) return DateTime(int.parse(yOnly[1]!), 1, 1);
+    return null;
+  }
+
+  static String _effectivePurchaseDate(FlightLog log) {
+    final b = log.bookingDate;
+    if (b != null && b.trim().isNotEmpty && b != 'Unknown') return b;
+    return log.date;
+  }
+
   // --- 데이터 처리 로직 (기존 로직 유지) ---
   void _prepareData() {
     final airlineProvider = Provider.of<AirlineProvider>(
@@ -73,23 +167,41 @@ class _PurchaseStatsScreenState extends State<PurchaseStatsScreen> {
     DateTime? startDate;
     DateTime? endDate;
     final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final endOfToday = DateTime(now.year, now.month, now.day, 23, 59, 59);
 
     switch (_selectedPeriod) {
       case 'Last 30 Days':
-        startDate = now.subtract(const Duration(days: 30));
-        endDate = now;
+        startDate = today.subtract(const Duration(days: 30));
+        endDate = endOfToday;
         break;
       case 'Last 365 Days':
-        startDate = now.subtract(const Duration(days: 365));
-        endDate = now;
+        startDate = today.subtract(const Duration(days: 365));
+        endDate = endOfToday;
         break;
       case 'Year':
         startDate = DateTime(_selectedYear, 1, 1);
-        endDate = DateTime(_selectedYear, 12, 31, 23, 59, 59);
+        final yEnd = DateTime(_selectedYear, 12, 31, 23, 59, 59);
+        endDate = yEnd.isAfter(endOfToday) ? endOfToday : yEnd;
         break;
       case 'Custom':
-        startDate = _customStartDate;
-        endDate = _customEndDate;
+        startDate = _customStartDate == null
+            ? null
+            : DateTime(
+                _customStartDate!.year,
+                _customStartDate!.month,
+                _customStartDate!.day,
+              );
+        endDate = _customEndDate == null
+            ? null
+            : DateTime(
+                _customEndDate!.year,
+                _customEndDate!.month,
+                _customEndDate!.day,
+                23,
+                59,
+                59,
+              );
         break;
       case 'All Time':
       default:
@@ -98,16 +210,9 @@ class _PurchaseStatsScreenState extends State<PurchaseStatsScreen> {
 
     final logsInPeriod = allLogs.where((log) {
       if (log.isCanceled) return false;
-      if (_selectedPeriod == 'All Time') return true;
-
-      DateTime? logDate;
-      final dateToFilter = log.bookingDate ?? log.date;
-      if (dateToFilter != 'Unknown' && dateToFilter.isNotEmpty) {
-        try {
-          logDate = DateTime.parse(dateToFilter);
-        } catch (e) {
-          logDate = null;
-        }
+      final logDate = _parseLogDate(_effectivePurchaseDate(log));
+      if (_selectedPeriod == 'All Time') {
+        return logDate == null || !logDate.isAfter(endOfToday);
       }
 
       if (logDate == null) return false;
@@ -165,121 +270,37 @@ class _PurchaseStatsScreenState extends State<PurchaseStatsScreen> {
         } else {
           totalCash += (log.ticketPrice ?? 0.0);
         }
+      }
 
-        if (log.upgradePrice != null) {
-          if (log.isUpgradedWithMiles) {
-            totalMileage += log.upgradePrice!;
-            totalVatForMileage += log.upgradeVat ?? 0.0;
-          } else {
-            totalCash += (log.upgradePrice ?? 0.0);
-          }
+      // 티켓 값은 여정당 1회, 업그레이드 비용은 구간마다 따로 저장된다.
+      if (log.upgradePrice != null) {
+        if (log.isUpgradedWithMiles) {
+          totalMileage += log.upgradePrice!;
+          totalVatForMileage += log.upgradeVat ?? 0.0;
+        } else {
+          totalCash += log.upgradePrice!;
         }
       }
     }
 
     int totalItems = purchaseCounts.values.fold<int>(0, (a, b) => a + b);
 
+    final bool isMileageView = _selectedPurchaseType == 'Mileage';
     final logsForView = logsInPeriod.where((log) {
-      final isMileage = log.isMileageTicket;
-      if (_selectedPurchaseType == 'Mileage' ? !isMileage : isMileage) {
-        return false;
-      }
       if (log.airlineName == 'Unknown' || log.airlineName == null) return false;
-
-      double price = log.ticketPrice ?? 0.0;
-      if (log.upgradePrice != null) {
-        if (_selectedPurchaseType == 'Cash' && !log.isUpgradedWithMiles) {
-          price += log.upgradePrice!;
-        } else if (_selectedPurchaseType == 'Mileage' &&
-            log.isUpgradedWithMiles) {
-          price += log.upgradePrice!;
-        }
-      }
-      return price > 0;
+      return (log.isMileageTicket == isMileageView &&
+              (log.ticketPrice ?? 0.0) > 0) ||
+          (log.isUpgradedWithMiles == isMileageView &&
+              (log.upgradePrice ?? 0.0) > 0);
     }).toList();
 
-    final Map<String, Map<String, dynamic>> airlineStats = {};
-    processedItineraryIds.clear();
-
-    for (var log in logsForView) {
-      String? airlineToAttribute;
-      int flightCountInPurchase;
-      double purchasePrice = 0;
-      double purchaseVat = 0;
-
-      bool isStandalone = log.itineraryId == null;
-      bool isFirstInItinerary = false;
-      if (!isStandalone) {
-        if (!processedItineraryIds.contains(log.itineraryId!)) {
-          processedItineraryIds.add(log.itineraryId!);
-          isFirstInItinerary = true;
-        }
-      }
-
-      if (isStandalone || isFirstInItinerary) {
-        purchasePrice = log.ticketPrice ?? 0.0;
-        purchaseVat = log.vat ?? 0.0;
-
-        if (_groupByItinerary) {
-          flightCountInPurchase = isStandalone ? log.times : 1;
-        } else {
-          final itineraryLogs = isStandalone
-              ? [log]
-              : allLogs.where((l) => l.itineraryId == log.itineraryId).toList();
-          flightCountInPurchase = itineraryLogs.fold(
-            0,
-            (sum, l) => sum + l.times,
-          );
-        }
-
-        if (_selectedPurchaseType == 'Mileage' &&
-            _mileageRankingAttribution == 'Purchasing') {
-          airlineToAttribute = log.mileageAirline ?? log.airlineName;
-        } else {
-          airlineToAttribute = log.airlineName;
-        }
-
-        if (log.upgradePrice != null) {
-          purchasePrice += log.upgradePrice!;
-          if (log.isUpgradedWithMiles) {
-            purchaseVat += log.upgradeVat ?? 0.0;
-            if (_mileageRankingAttribution == 'Purchasing') {
-              airlineToAttribute =
-                  log.upgradeMileageAirline ??
-                  log.mileageAirline ??
-                  log.airlineName;
-            }
-          }
-        }
-      } else {
-        continue;
-      }
-
-      if (airlineToAttribute != null && airlineToAttribute != 'Unknown') {
-        if (!airlineStats.containsKey(airlineToAttribute)) {
-          airlineStats[airlineToAttribute] = {
-            'totalAmount': 0.0,
-            'flightCount': 0,
-            'totalVat': 0.0,
-          };
-        }
-        airlineStats[airlineToAttribute]!['totalAmount'] += purchasePrice;
-        airlineStats[airlineToAttribute]!['flightCount'] +=
-            flightCountInPurchase;
-        if (log.isMileageTicket || log.isUpgradedWithMiles) {
-          airlineStats[airlineToAttribute]!['totalVat'] += purchaseVat;
-        }
-      }
-    }
-
-    List<Map<String, dynamic>> ranked = airlineStats.entries.map((e) {
-      return {
-        'name': e.key,
-        'totalAmount': e.value['totalAmount'],
-        'flightCount': e.value['flightCount'],
-        'totalVat': e.value['totalVat'],
-      };
-    }).toList();
+    final ranked = purchaseRanking(
+      logsForView,
+      allLogs,
+      isMileage: isMileageView,
+      byMileageProgram: _mileageRankingAttribution == 'Purchasing',
+      groupByItinerary: _groupByItinerary,
+    );
 
     ranked.removeWhere((item) => (item['totalAmount'] as double) <= 0);
 
@@ -319,7 +340,9 @@ class _PurchaseStatsScreenState extends State<PurchaseStatsScreen> {
   }
 
   void _prepareLineChartData(List<FlightLog> allLogs) {
-    final int currentYear = DateTime.now().year;
+    final now = DateTime.now();
+    final endOfToday = DateTime(now.year, now.month, now.day, 23, 59, 59);
+    final int currentYear = now.year;
     final int startYear = currentYear - 9;
 
     final Map<int, double> yearlyCash = {
@@ -336,11 +359,10 @@ class _PurchaseStatsScreenState extends State<PurchaseStatsScreen> {
     for (var log in allLogs) {
       if (log.isCanceled) continue;
 
-      final dateToFilter = log.bookingDate ?? log.date;
-      if (dateToFilter == 'Unknown' || dateToFilter.isEmpty) continue;
-
-      final year = int.tryParse(dateToFilter.split('-')[0]);
-      if (year == null || year < startYear || year > currentYear) continue;
+      final d = _parseLogDate(_effectivePurchaseDate(log));
+      if (d == null || d.isAfter(endOfToday)) continue;
+      final year = d.year;
+      if (year < startYear || year > currentYear) continue;
 
       bool isStandalone = log.itineraryId == null;
       bool isFirstInItinerary = false;
@@ -477,7 +499,7 @@ class _PurchaseStatsScreenState extends State<PurchaseStatsScreen> {
     final picked = await showAppDateRangePicker(
       context: context,
       firstDate: DateTime(2000),
-      lastDate: DateTime.now(),
+      lastDate: DateTime(DateTime.now().year + 10, 12, 31),
       initialDateRange: _customStartDate != null && _customEndDate != null
           ? DateTimeRange(start: _customStartDate!, end: _customEndDate!)
           : null,
@@ -493,7 +515,7 @@ class _PurchaseStatsScreenState extends State<PurchaseStatsScreen> {
         );
       },
     );
-    if (picked != null) {
+    if (picked != null && mounted) {
       setState(() {
         _selectedPeriod = 'Custom';
         _customStartDate = picked.start;

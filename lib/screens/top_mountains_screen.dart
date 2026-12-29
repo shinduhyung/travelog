@@ -106,7 +106,7 @@ class TopMountainsScreen extends StatelessWidget {
       showLandmarkDetailSheet(context, landmark, _kTheme);
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(tr('$name details not found in database'))));
+          SnackBar(content: Text(tr('$name details not found in database', entities: [name]))));
     }
   }
 
@@ -332,11 +332,16 @@ class _Masthead extends StatelessWidget {
               child: Row(mainAxisSize: MainAxisSize.min, children: [
                 const Icon(Icons.flag_rounded, size: 13, color: _kPaper),
                 const SizedBox(width: 5),
-                Text('$climbed / $total ${tr('summited')}',
-                    style: const TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w800,
-                        color: _kPaper)),
+                Flexible(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text('$climbed / $total ${tr('summited')}',
+                        style: const TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w800,
+                            color: _kPaper)),
+                  ),
+                ),
               ]),
             ),
           ]),

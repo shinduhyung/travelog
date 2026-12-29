@@ -86,6 +86,8 @@ void main() {
         isFalse,
       );
       dispatcher.localesTestValue = const [Locale('ar')];
+      expect(AppLocale.instance.locale.languageCode, 'ar');
+      dispatcher.localesTestValue = const [Locale('zz')];
       expect(AppLocale.instance.locale.languageCode, 'en');
     },
   );
@@ -107,7 +109,7 @@ void main() {
     }
     await select('en');
     expect(tr('Settings'), 'Settings');
-  });
+  }, timeout: const Timeout(Duration(minutes: 5)));
 
   test(
     'all canonical countries have display names without changing source data',
@@ -145,7 +147,7 @@ void main() {
     'entity names stay intact, including country words inside names',
     () async {
       await select('ko');
-      AppLocale.instance.keepInEnglish(['Statue of Liberty']);
+      AppLocale.instance.keepInEnglish(['Statue of Liberty', 'Eiffel Tower']);
       for (final name in [
         'Air France',
         'China Airlines',

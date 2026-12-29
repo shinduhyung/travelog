@@ -98,7 +98,7 @@ class _InstagramRankingScreenState extends State<InstagramRankingScreen> {
   }
 
   void _notFound(String name) {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr('Landmark data not found for $name'))));
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr('Landmark data not found for $name', entities: [name]))));
   }
 
   @override

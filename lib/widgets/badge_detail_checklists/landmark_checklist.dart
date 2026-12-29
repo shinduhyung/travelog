@@ -31,7 +31,7 @@ class LandmarkChecklist {
     'Great Barrier Reef': 'Queensland',
     'Amazon Rainforest': 'Amazon Basin',
     'Sahara Desert': 'North Africa',
-    'Galápagos Islands': 'Galápagos Province',
+    'Galapagos Islands': 'Galápagos Province',
     'Easter Island': 'Rapa Nui',
     'Mount Kilimanjaro': 'Kilimanjaro Region',
     'Dead Sea': 'Jordan Rift Valley',
@@ -89,7 +89,27 @@ class LandmarkChecklist {
     'Mount Rainier': 'Washington State',
     'Lake Baikal': 'Irkutsk Oblast',
     'Mount Etna': 'Sicily',
-    'Huangshan': 'Anhui Province'
+    'Huangshan': 'Anhui Province',
+    'Maasai Mara': 'Narok County',
+    'Kruger National Park': 'Mpumalanga / Limpopo',
+    'Lake Como': 'Lombardy',
+    'Blue Mountains': 'New South Wales',
+    'Komodo National Park': 'East Nusa Tenggara',
+    'West Lake': 'Hangzhou',
+    'Mount Bromo': 'East Java',
+    'Sequoia National Park': 'California',
+    'Koh Phi Phi': 'Krabi Province',
+    'Horseshoe Bend': 'Arizona',
+    'Taroko Gorge': 'Hualien County',
+    'Preikestolen': 'Rogaland',
+    'Jasper National Park': 'Alberta',
+    'Arenal Volcano': 'Alajuela Province',
+    'Robben Island': 'Western Cape',
+    'Sossusvlei and Deadvlei': 'Namib Desert',
+    'Okavango Delta': 'Ngamiland',
+    'Kakadu National Park': 'Northern Territory',
+    'Tongariro Alpine Crossing': 'Manawatū-Whanganui',
+    'Joshua Tree National Park': 'California',
   };
 
   String _getDisplayLandmarkName(String name) {
@@ -127,8 +147,8 @@ class LandmarkChecklist {
   String _formatVisitDate(VisitDate visitDate) {
     if (visitDate.year == null) return 'Date unknown';
     if (visitDate.month == null) return '${visitDate.year}';
-    if (visitDate.day == null) return DateFormat('MMM yyyy').format(DateTime(visitDate.year!, visitDate.month!));
-    return DateFormat('MMM d, yyyy').format(DateTime(visitDate.year!, visitDate.month!, visitDate.day!));
+    if (visitDate.day == null) return DateFormat.yMMM().format(DateTime(visitDate.year!, visitDate.month!));
+    return DateFormat.yMMMd().format(DateTime(visitDate.year!, visitDate.month!, visitDate.day!));
   }
 
   // [수정됨] Top 100 등 특정 타겟 리스트가 있는 뱃지

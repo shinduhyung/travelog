@@ -1,3 +1,5 @@
+import 'package:jidoapp/utils/city_content_name.dart';
+import 'package:jidoapp/utils/city_list_v2.dart';
 import 'package:jidoapp/services/statistics_repository.dart';
 
 import '../data/geo_data.dart';
@@ -19,7 +21,7 @@ class MyStatValues {
   static Future<Set<String>> gawcKeys() => _gawc ??= StatisticsRepository.instance
           .load('assets/gawc.json')
           .then((d) => {
-                for (final r in d.table().records) '${r.dimensions['name']}|${r.dimensions['country_iso']}',
+                for (final r in d.table().records) '${plainCityName(cityKeyNow('${r.dimensions['name']}'))}|${r.dimensions['country_iso']}',
               })
           .catchError((Object e) {
         _gawc = null;
@@ -47,7 +49,7 @@ class MyStatValues {
     final seen = <String>{};
     for (final key in p.cities) {
       final iso2 = geo.cities[key]?.iso2;
-      final id = '${displayCityName(key)}|$iso2';
+      final id = '${plainCityName(key)}|$iso2';
       if (gawc.contains(id) && seen.add(id)) gawcVisited++;
     }
     out[StatMetric.gawcCities] = gawcVisited;

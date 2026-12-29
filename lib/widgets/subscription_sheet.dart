@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:jidoapp/l10n/app_localizations.dart';
@@ -8,6 +10,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:provider/provider.dart';
 import 'package:jidoapp/services/ad_service.dart';
 import 'package:jidoapp/services/christmas_campaign.dart';
+import 'package:jidoapp/services/new_year_theme.dart';
 import 'package:jidoapp/services/subscription_service.dart';
 import 'package:jidoapp/widgets/christmas/christmas_header.dart';
 import 'package:jidoapp/widgets/premium_theme.dart';
@@ -44,16 +47,63 @@ const _lifetimeTheme = _PlanTheme([
   Color(0xFFEC4899),
 ], vivid: true);
 const _christmasTheme = _PlanTheme(ChristmasColors.sale, vivid: true);
+const _newYearSaleTheme = _PlanTheme(NewYearTheme.sale, vivid: true);
 
-_PlanTheme _themeFor(_PlanChoice choice, {bool christmas = false}) {
+/// The Lifetime card's colours: the running sale's, or the usual ones.
+_PlanTheme _lifetimeThemeFor(ChristmasOffer? offer) => switch (offer?.season) {
+  SaleSeason.christmas => _christmasTheme,
+  SaleSeason.newYear => _newYearSaleTheme,
+  null => _lifetimeTheme,
+};
+
+_PlanTheme _themeFor(_PlanChoice choice, {ChristmasOffer? offer}) {
   switch (choice) {
     case _PlanChoice.monthly:
       return _monthlyTheme;
     case _PlanChoice.yearly:
       return _yearlyTheme;
     case _PlanChoice.lifetime:
-      return christmas ? _christmasTheme : _lifetimeTheme;
+      return _lifetimeThemeFor(offer);
   }
+}
+
+/// Formats [amount] the way the store formatted [samplePrice], whose value is
+/// [sampleRaw]: same symbol, decimals and separators ("₩4,900" → "₩58,800",
+/// "4,99 €" → "59,88€"), instead of assuming "$" and two decimals.
+@visibleForTesting
+String formatLikeStorePrice(
+  double amount, {
+  required String samplePrice,
+  required double sampleRaw,
+}) {
+  final number = RegExp(r'\d(?:.*\d)?').firstMatch(samplePrice);
+  if (number == null || sampleRaw <= 0) return amount.toStringAsFixed(2);
+  final String sample = number.group(0)!;
+  final int digits = int.parse(sample.replaceAll(RegExp(r'\D'), ''));
+  // "4.99" has the digits 499, a hundred times its value: two decimals.
+  final int decimals = (math.log(digits / sampleRaw) / math.ln10)
+      .round()
+      .clamp(0, 3);
+  final int split = sample.length - decimals - 1;
+  final String decimalMark = decimals > 0 && split > 0 ? sample[split] : '.';
+  final String wholeSample = decimals > 0 && split > 0
+      ? sample.substring(0, split)
+      : sample;
+  final String groupMark =
+      RegExp(r'\D').firstMatch(wholeSample)?.group(0) ??
+      (decimalMark == ',' ? '\u00A0' : ',');
+
+  final parts = amount.toStringAsFixed(decimals).split('.');
+  final String whole = parts[0].replaceAllMapped(
+    RegExp(r'\B(?=(\d{3})+$)'),
+    (_) => groupMark,
+  );
+  final String formatted = parts.length > 1
+      ? '$whole$decimalMark${parts[1]}'
+      : whole;
+  final String prefix = samplePrice.substring(0, number.start);
+  final String suffix = samplePrice.substring(number.end);
+  return '$prefix$formatted$suffix';
 }
 
 class SubscriptionSheet extends StatefulWidget {
@@ -90,6 +140,9 @@ class SubscriptionSheet extends StatefulWidget {
 class _SubscriptionSheetState extends State<SubscriptionSheet> {
   _PlanChoice? _userChoice;
 
+  /// Shown under "Restore Purchases" when nothing came back.
+  String? _restoreNote;
+
   // Yearly preselected — it's the plan we want most people to land on.
   // During the Christmas sale it's the discounted Lifetime instead.
   _PlanChoice get _selected =>
@@ -104,6 +157,22 @@ class _SubscriptionSheetState extends State<SubscriptionSheet> {
     if (!SubscriptionService.instance.isPremium) {
       SubscriptionService.instance.logPaywallShown(widget.triggerContext);
     }
+    // The app may have started offline; without this the prices would stay
+    // empty until the next launch.
+    unawaited(SubscriptionService.instance.ensureStoreLoaded());
+  }
+
+  Future<void> _restore(SubscriptionService sub) async {
+    setState(() => _restoreNote = null);
+    final bool reached = await sub.restorePurchases();
+    // What the store found arrives through the purchase stream right after.
+    if (reached) await Future<void>.delayed(const Duration(seconds: 2));
+    if (!mounted || sub.isPremium) return;
+    setState(
+      () => _restoreNote = tr(
+        reached ? 'No data found.' : 'Please try again in a moment.',
+      ),
+    );
   }
 
   @override
@@ -170,7 +239,7 @@ class _SubscriptionSheetState extends State<SubscriptionSheet> {
                     offer?.sale ??
                     sub.productDetailsFor(SubscriptionService.kLifetimeId);
                 final Widget button = _GradientGlowButton(
-                  theme: offer != null ? _christmasTheme : _lifetimeTheme,
+                  theme: _lifetimeThemeFor(offer),
                   enabled: !sub.isLoading && lifetime != null,
                   loading: sub.isLoading,
                   label: lifetime != null
@@ -220,7 +289,7 @@ class _SubscriptionSheetState extends State<SubscriptionSheet> {
   // ── Paywall ──────────────────────────────────────────────────────────
   Widget _buildPaywallSheet(BuildContext context, SubscriptionService sub) {
     final ChristmasOffer? offer = sub.christmasOffer;
-    final _PlanTheme theme = _themeFor(_selected, christmas: offer != null);
+    final _PlanTheme theme = _themeFor(_selected, offer: offer);
     final ProductDetails? selectedDetails = _productDetailsFor(_selected, sub);
     // yearly 카드에 "월별로 냈으면 이만큼" 원가를 찍찍 긋고 보여주려면
     // monthly 가격이 항상 필요함 (선택된 게 monthly가 아니어도).
@@ -266,7 +335,7 @@ class _SubscriptionSheetState extends State<SubscriptionSheet> {
             // ── Segmented plan switch ───────────────────────────────────
             _PlanSwitch(
               selected: _selected,
-              christmas: offer != null,
+              offer: offer,
               onChanged: (choice) => setState(() => _userChoice = choice),
             ),
             const SizedBox(height: 16),
@@ -354,12 +423,18 @@ class _SubscriptionSheetState extends State<SubscriptionSheet> {
             const SizedBox(height: 8),
 
             TextButton(
-              onPressed: sub.isLoading ? null : () => sub.restorePurchases(),
+              onPressed: sub.isLoading ? null : () => _restore(sub),
               child: Text(
                 tr('Restore Purchases'),
                 style: TextStyle(fontSize: 12, color: Colors.grey[500]),
               ),
             ),
+            if (_restoreNote != null)
+              Text(
+                _restoreNote!,
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 12, color: Colors.grey[600]),
+              ),
           ],
         ),
       ),
@@ -426,9 +501,8 @@ class _SubscriptionSheetState extends State<SubscriptionSheet> {
 
   String _disclosureText() {
     if (_selected == _PlanChoice.lifetime) {
-      return SubscriptionService.instance.christmasOffer != null
-          ? 'One-time payment. No recurring charges. Christmas price ends Dec 31, 23:59 UTC.'
-          : 'One-time payment. No recurring charges.';
+      return SubscriptionService.instance.christmasOffer?.disclosure ??
+          'One-time payment. No recurring charges.';
     }
     final String period = _selected == _PlanChoice.monthly ? 'month' : 'year';
     final String storeName = Platform.isIOS ? 'App Store' : 'Play Store';
@@ -456,9 +530,11 @@ class _SubscriptionSheetState extends State<SubscriptionSheet> {
   );
 
   Widget _logo() => Image.asset(
-    ChristmasCampaign.themeActive
+    NewYearTheme.active
+        ? NewYearTheme.plane
+        : ChristmasCampaign.themeActive
         ? 'assets/christmas/plane_santa.png'
-        : 'assets/icons/app_logo_large.png',
+        : 'assets/icons/app_logo_large.webp',
     height: 56,
     fit: BoxFit.contain,
     errorBuilder: (_, __, ___) => const Icon(
@@ -615,7 +691,9 @@ class _PromoCodeSheetState extends State<_PromoCodeSheet> {
           24,
           MediaQuery.of(context).padding.bottom + 24,
         ),
-        child: Column(
+        // Scrolls when the keyboard leaves too little room on small phones.
+        child: SingleChildScrollView(
+          child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             Container(
@@ -707,6 +785,7 @@ class _PromoCodeSheetState extends State<_PromoCodeSheet> {
               ),
             ),
           ],
+          ),
         ),
       ),
     );
@@ -808,12 +887,12 @@ class _BenefitRow extends StatelessWidget {
 class _PlanSwitch extends StatelessWidget {
   final _PlanChoice selected;
   final ValueChanged<_PlanChoice> onChanged;
-  final bool christmas;
+  final ChristmasOffer? offer;
 
   const _PlanSwitch({
     required this.selected,
     required this.onChanged,
-    this.christmas = false,
+    this.offer,
   });
 
   @override
@@ -832,7 +911,7 @@ class _PlanSwitch extends StatelessWidget {
           _pill(
             _PlanChoice.lifetime,
             'Lifetime',
-            christmas ? _christmasTheme : _lifetimeTheme,
+            _lifetimeThemeFor(offer),
           ),
         ],
       ),
@@ -962,25 +1041,16 @@ class _PlanHeroCard extends StatelessWidget {
     return (savings * 100).round();
   }
 
-  /// Formats [amount] using the same currency symbol already present in
-  /// [sampleFormattedPrice] (e.g. "$4.99" → prefix "$"), so a derived
-  /// figure like "monthly × 12" always matches the store's own formatting
-  /// instead of assuming "$".
-  String _formatWithSameCurrency(double amount, String sampleFormattedPrice) {
-    final String formatted = amount.toStringAsFixed(2);
-    final prefixMatch = RegExp(r'^[^\d]+').firstMatch(sampleFormattedPrice);
-    if (prefixMatch != null) return '${prefixMatch.group(0)!.trim()}$formatted';
-    final suffixMatch = RegExp(r'[^\d]+$').firstMatch(sampleFormattedPrice);
-    if (suffixMatch != null) return '$formatted${suffixMatch.group(0)!.trim()}';
-    return formatted;
-  }
-
   /// "$59.88" — what a year costs paying month-by-month, struck through
   /// next to the discount chip.
   String? get _originalAnnualText {
     if (choice != _PlanChoice.yearly || monthlyForCompare == null) return null;
     final double perYearIfMonthly = monthlyForCompare!.rawPrice * 12;
-    return _formatWithSameCurrency(perYearIfMonthly, monthlyForCompare!.price);
+    return formatLikeStorePrice(
+      perYearIfMonthly,
+      samplePrice: monthlyForCompare!.price,
+      sampleRaw: monthlyForCompare!.rawPrice,
+    );
   }
 
   @override
@@ -1209,7 +1279,11 @@ class _PlanHeroCard extends StatelessWidget {
               ],
             ),
             child:  Text(
-              tr(offer == null ? 'MOST POPULAR' : 'CHRISTMAS OFFER'),
+              tr(switch (offer?.season) {
+                SaleSeason.christmas => 'CHRISTMAS OFFER',
+                SaleSeason.newYear => 'NEW YEAR OFFER',
+                null => 'MOST POPULAR',
+              }),
               style: TextStyle(
                 fontSize: 10,
                 fontWeight: FontWeight.w800,

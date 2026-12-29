@@ -157,7 +157,7 @@ void main() {
       (tester) async {
     await _open(tester, 'KOR', 'South Korea');
     expect(tester.takeException(), isNull);
-    expect(find.text('Rules checked: 2026-12-21'), findsOneWidget);
+    expect(find.text('Rules checked: 2026-12-24'), findsOneWidget);
     await _shot(tester, '1_map');
 
     // Tap the map itself.

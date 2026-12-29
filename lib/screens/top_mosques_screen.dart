@@ -195,7 +195,7 @@ class _TopMosquesScreenState extends State<TopMosquesScreen> {
     }
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(tr('${mosque.name} details not found in database')),
+        content: Text(tr('${mosque.name} details not found in database', entities: [mosque.name])),
       ),
     );
   }

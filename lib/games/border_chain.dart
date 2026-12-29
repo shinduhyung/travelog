@@ -66,9 +66,10 @@
 // rounds solved and best single-round path length) is what's saved to the
 // leaderboard.
 
+import 'question_history.dart';
+import 'dart:async';
 import 'dart:convert';
 import 'package:jidoapp/services/screen_tracking.dart';
-import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:jidoapp/ads/banner_ads.dart' show BannerAds;
@@ -77,6 +78,7 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:jidoapp/services/game_ad_service.dart';
+import 'package:jidoapp/services/game_scores_sync_service.dart';
 import 'package:jidoapp/services/game_insane_trial_service.dart';
 import 'package:jidoapp/services/subscription_service.dart';
 import 'package:jidoapp/widgets/subscription_sheet.dart';
@@ -104,7 +106,7 @@ final Map<String, _BorderCountry> _kCountries = {
   'AD': _BorderCountry('Andorra', 'AD', ['ES', 'FR']),
   'AE': _BorderCountry('United Arab Emirates', 'AE', ['SA', 'OM']),
   'AF': _BorderCountry('Afghanistan', 'AF', ['TM', 'UZ', 'TJ', 'CN', 'PK', 'IR']),
-  'AL': _BorderCountry('Albania', 'AL', ['ME', 'RS', 'MK', 'GR']),
+  'AL': _BorderCountry('Albania', 'AL', ['ME', 'MK', 'GR']),
   'AM': _BorderCountry('Armenia', 'AM', ['GE', 'AZ', 'IR', 'TR']),
   'AO': _BorderCountry('Angola', 'AO', ['CG', 'CD', 'ZM', 'NA']),
   'AR': _BorderCountry('Argentina', 'AR', ['CL', 'BO', 'PY', 'BR', 'UY']),
@@ -218,7 +220,7 @@ final Map<String, _BorderCountry> _kCountries = {
   'PY': _BorderCountry('Paraguay', 'PY', ['BO', 'BR', 'AR']),
   'QA': _BorderCountry('Qatar', 'QA', ['SA']),
   'RO': _BorderCountry('Romania', 'RO', ['HU', 'UA', 'MD', 'BG', 'RS']),
-  'RS': _BorderCountry('Serbia', 'RS', ['HU', 'RO', 'BG', 'MK', 'AL', 'ME', 'BA', 'HR']),
+  'RS': _BorderCountry('Serbia', 'RS', ['HU', 'RO', 'BG', 'MK', 'ME', 'BA', 'HR']),
   'RU': _BorderCountry('Russia', 'RU', ['NO', 'FI', 'EE', 'LV', 'LT', 'PL', 'BY', 'UA', 'GE', 'AZ', 'KZ', 'MN', 'CN', 'KP']),
   'RW': _BorderCountry('Rwanda', 'RW', ['UG', 'TZ', 'BI', 'CD']),
   'SA': _BorderCountry('Saudi Arabia', 'SA', ['JO', 'IQ', 'KW', 'QA', 'AE', 'OM', 'YE']),
@@ -506,14 +508,14 @@ class _RoundPuzzle {
   });
 
   static _RoundPuzzle generate({
+    required QuestionHistory history,
     int minHops = 2,
     int maxHops = 5,
     bool avoidTrivialHops = true,
   }) {
-    final allCodes = _kCountries.keys.toList();
-    for (var attempt = 0; attempt < 40; attempt++) {
-      allCodes.shuffle();
-      final start = allCodes.first;
+    final allCodes = _kCountries.keys.toList()..shuffle();
+    _RoundPuzzle? fallback;
+    for (final start in allCodes) {
       final distFromStart = _bfsDistances(start);
       final candidates = distFromStart.entries
           .where((e) => e.value >= minHops && e.value <= maxHops)
@@ -545,17 +547,17 @@ class _RoundPuzzle {
           if (hasTrivialHop) continue;
         }
 
-        return _RoundPuzzle(
+        final puzzle = _RoundPuzzle(
           startCode: start,
           targetCode: target,
           distToTarget: distToTarget,
           shortestDistance: shortestDistance,
         );
+        if (!history.contains('$start:$target') && !history.contains('$target:$start')) return puzzle;
+        fallback ??= puzzle;
       }
     }
-    // Extremely unlikely fallback: just connect two direct neighbors. (Only
-    // reachable if avoidTrivialHops rejected every candidate 40 times in a
-    // row, which would mean the country graph itself is unusually sparse.)
+    if (fallback != null) return fallback;
     final start = allCodes.first;
     final target = _kCountries[start]!.neighbors.first;
     final distToTarget = _bfsDistances(target);
@@ -717,7 +719,9 @@ class BorderChainDifficultyScreen extends StatelessWidget {
                       onTap: () => _openLobby(context, _BorderChainDifficulty.insane),
                     );
                   }
-                  return FutureBuilder<bool>(
+                  return ValueListenableBuilder<int>(
+                    valueListenable: GameInsaneTrialService.instance.revision,
+                    builder: (context, _, _) => FutureBuilder<bool>(
                     future: GameInsaneTrialService.instance.hasUsedTrial('border_chain'),
                     builder: (context, snapshot) {
                       final trialUsed = snapshot.data ?? false;
@@ -725,17 +729,16 @@ class BorderChainDifficultyScreen extends StatelessWidget {
                         difficulty: _BorderChainDifficulty.insane,
                         icon: Icons.local_fire_department_rounded,
                         locked: trialUsed,
-                        onTap: () async {
+                        onTap: () {
                           if (trialUsed) {
                             SubscriptionSheet.show(context, triggerContext: 'border_chain_insane');
                           } else {
-                            await GameInsaneTrialService.instance.markTrialUsed('border_chain');
-                            if (context.mounted) _openLobby(context, _BorderChainDifficulty.insane);
+                            _openLobby(context, _BorderChainDifficulty.insane);
                           }
                         },
                       );
                     },
-                  );
+                  ));
                 },
               ),
             ],
@@ -928,13 +931,30 @@ class _BorderChainLobbyScreenState extends State<_BorderChainLobbyScreen> {
     });
   }
 
+  bool _starting = false;
+
   Future<void> _startGame() async {
-    await GameAdService.instance.requestStartGame();
+    await QuestionHistory.prepare();
+    if (!mounted) return;
+    if (_starting) return;
+    _starting = true;
+    try {
+      await GameAdService.instance.requestStartGame();
+      if (!mounted) return;
+      if (widget.difficulty == _BorderChainDifficulty.insane &&
+          !await GameInsaneTrialService.instance.claimRun('border_chain')) {
+        if (mounted) SubscriptionSheet.show(context, triggerContext: 'border_chain_insane');
+        return;
+      }
+    } finally {
+      _starting = false;
+    }
+    if (!mounted) return;
     await Navigator.push(
       context,
       MaterialPageRoute(builder: (_) => AnalyticsScreen(name: 'border_chain_game', child: _BorderChainGameScreen(difficulty: widget.difficulty))),
     );
-    _reload();
+    if (mounted) _reload();
   }
 
   @override
@@ -1224,9 +1244,12 @@ class _BorderChainGameScreenState extends State<_BorderChainGameScreen> {
     super.dispose();
   }
 
+  late final _history = QuestionHistory('border_${widget.difficulty.name}');
+
   void _newRound() {
     final (minHops, maxHops, _) = _tierConfig(widget.difficulty);
     final puzzle = _RoundPuzzle.generate(
+      history: _history,
       minHops: minHops,
       maxHops: maxHops,
       // Insane doesn't show tap candidates at all, so the "only one real
@@ -1235,6 +1258,7 @@ class _BorderChainGameScreenState extends State<_BorderChainGameScreen> {
       // a genuine recall task, not a free pass.
       avoidTrivialHops: widget.difficulty != _BorderChainDifficulty.insane,
     );
+    _history.record('${puzzle.startCode}:${puzzle.targetCode}', limit: 50);
     setState(() {
       _puzzle = puzzle;
       _path
@@ -1281,7 +1305,11 @@ class _BorderChainGameScreenState extends State<_BorderChainGameScreen> {
 
 
     if (isOnShortestPath) {
-      setState(() => _path.add(picked.code));
+      setState(() {
+        _path.add(picked.code);
+        _searchController.clear();
+        _query = '';
+      });
       if (picked.code == _puzzle.targetCode) {
         final hops = _path.length - 1;
         setState(() {
@@ -1305,6 +1333,8 @@ class _BorderChainGameScreenState extends State<_BorderChainGameScreen> {
   }
 
   void _advanceAfterDelay() {
+    // Saved at once: leaving during the reveal must not lose the run.
+    if (_roundIndex + 1 >= _maxRounds) _saveRecord();
     Future.delayed(const Duration(milliseconds: 1800), () {
       if (!mounted) return;
       if (_roundIndex + 1 >= _maxRounds) {
@@ -1337,9 +1367,27 @@ class _BorderChainGameScreenState extends State<_BorderChainGameScreen> {
     } catch (_) {
       // Local-storage hiccups shouldn't block showing the result screen.
     }
+    unawaited(GameScoresSyncService.instance.uploadLocalToFirestore());
   }
 
-  void _retry() {
+  bool _starting = false;
+
+  /// Shows an ad that is still due first, so it can't open mid-round.
+  Future<void> _retry() async {
+    if (_starting) return;
+    _starting = true;
+    try {
+      await GameAdService.instance.requestStartGame();
+      if (!mounted) return;
+      if (widget.difficulty == _BorderChainDifficulty.insane &&
+          !await GameInsaneTrialService.instance.claimRun('border_chain')) {
+        if (mounted) SubscriptionSheet.show(context, triggerContext: 'border_chain_insane');
+        return;
+      }
+    } finally {
+      _starting = false;
+    }
+    if (!mounted) return;
     setState(() {
       _roundIndex = 0;
       _totalScore = 0;
@@ -1630,7 +1678,7 @@ class _BorderChainGameScreenState extends State<_BorderChainGameScreen> {
     final path = _path.toSet();
     final q = _query.trim().toLowerCase();
     final options = _kCountries.values.where((c) => !path.contains(c.code)).where((c) {
-      return q.isEmpty || c.name.toLowerCase().contains(q);
+      return q.isEmpty || AppLocale.instance.matchesCountry(c.name, q);
     }).toList()
       ..sort((a, b) => a.name.compareTo(b.name));
 

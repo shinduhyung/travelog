@@ -1,6 +1,7 @@
 // lib/providers/badge_provider.dart
 
 import 'package:flutter/foundation.dart';
+import 'package:jidoapp/models/airline_model.dart';
 import 'package:jidoapp/models/badge_model.dart';
 import 'package:jidoapp/models/country_model.dart';
 import 'package:jidoapp/models/city_model.dart';
@@ -22,6 +23,7 @@ import 'package:jidoapp/services/subscription_service.dart';
 // Firebase Imports
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:jidoapp/utils/city_list_v2.dart';
 
 
 const Map<String, String> airlineAllianceCodes = {
@@ -74,6 +76,7 @@ const Map<String, String> airlineAllianceCodes = {
 
   // OneWorld
   "ASA": "OneWorld", // Alaska Airlines
+  "ALK": "OneWorld", // SriLankan Airlines
   "AAL": "OneWorld", // American Airlines
   "BAW": "OneWorld", // British Airways
   "CPA": "OneWorld", // Cathay Pacific
@@ -173,6 +176,7 @@ class BadgeProvider with ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    SubscriptionService.instance.removeListener(_onSubscriptionChanged);
     super.dispose();
   }
 
@@ -216,7 +220,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Set at least one country as Home.',
       difficulty: AchievementDifficulty.Rookie,
       points: 1,
-      imagePath: 'assets/badges/country_home.png',
+      imagePath: 'assets/badges/country_home.webp',
       category: AchievementCategory.Country,
       requiresHome: true,
     ),
@@ -226,7 +230,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Rate at least one country.',
       difficulty: AchievementDifficulty.Rookie,
       points: 1,
-      imagePath: 'assets/badges/country_rating.png',
+      imagePath: 'assets/badges/country_rating.webp',
       category: AchievementCategory.Country,
       requiresRating: true,
     ),
@@ -236,7 +240,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit 10 different countries.',
       difficulty: AchievementDifficulty.Explorer,
       points: 3,
-      imagePath: 'assets/badges/countries_10.png',
+      imagePath: 'assets/badges/countries_10.webp',
       category: AchievementCategory.Country,
       targetCount: 10,
     ),
@@ -246,7 +250,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit 50 different countries.',
       difficulty: AchievementDifficulty.Adventurer,
       points: 7,
-      imagePath: 'assets/badges/countries_50.png',
+      imagePath: 'assets/badges/countries_50.webp',
       category: AchievementCategory.Country,
       targetCount: 50,
     ),
@@ -256,7 +260,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit 100 different countries.',
       difficulty: AchievementDifficulty.Globetrotter,
       points: 30,
-      imagePath: 'assets/badges/countries_100.png',
+      imagePath: 'assets/badges/countries_100.webp',
       category: AchievementCategory.Country,
       targetCount: 100,
     ),
@@ -266,7 +270,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit countries in 3 different continents.',
       difficulty: AchievementDifficulty.Explorer,
       points: 5,
-      imagePath: 'assets/badges/continents_3.png',
+      imagePath: 'assets/badges/continents_3.webp',
       category: AchievementCategory.Country,
       targetCount: 3,
     ),
@@ -276,7 +280,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit countries in all 6 inhabited continents.',
       difficulty: AchievementDifficulty.Adventurer,
       points: 10,
-      imagePath: 'assets/badges/continents_6.png',
+      imagePath: 'assets/badges/continents_6.webp',
       category: AchievementCategory.Country,
       targetCount: 6,
     ),
@@ -286,7 +290,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit countries with a combined population of 4 billion.',
       difficulty: AchievementDifficulty.Explorer,
       points: 5,
-      imagePath: 'assets/badges/population_4billion.png',
+      imagePath: 'assets/badges/population_4billion.webp',
       category: AchievementCategory.Country,
       targetPopulationLimit: 4000000000,
     ),
@@ -296,7 +300,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit countries with a combined GDP of 60 trillion dollars.',
       difficulty: AchievementDifficulty.Explorer,
       points: 5,
-      imagePath: 'assets/badges/gdp_50percent.png',
+      imagePath: 'assets/badges/gdp_50percent.webp',
       category: AchievementCategory.Country,
       targetGdpLimit: 60000000000000.0,
     ),
@@ -306,7 +310,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit countries covering 75 million km² of land area.',
       difficulty: AchievementDifficulty.Explorer,
       points: 5,
-      imagePath: 'assets/badges/area_50percent.png',
+      imagePath: 'assets/badges/area_50percent.webp',
       category: AchievementCategory.Country,
       targetAreaLimit: 75000000,
     ),
@@ -316,7 +320,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit 10 different countries in Africa.',
       difficulty: AchievementDifficulty.Nomad,
       points: 10,
-      imagePath: 'assets/badges/africa_10.png',
+      imagePath: 'assets/badges/africa_10.webp',
       category: AchievementCategory.Country,
       targetCount: 10,
     ),
@@ -326,7 +330,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit 20 different countries in Asia.',
       difficulty: AchievementDifficulty.Adventurer,
       points: 10,
-      imagePath: 'assets/badges/asia_20.png',
+      imagePath: 'assets/badges/asia_20.webp',
       category: AchievementCategory.Country,
       targetCount: 20,
     ),
@@ -336,7 +340,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit 20 different countries in Europe.',
       difficulty: AchievementDifficulty.Adventurer,
       points: 10,
-      imagePath: 'assets/badges/europe_20.png',
+      imagePath: 'assets/badges/europe_20.webp',
       category: AchievementCategory.Country,
       targetCount: 20,
     ),
@@ -346,7 +350,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit 10 different countries in the Americas.',
       difficulty: AchievementDifficulty.Nomad,
       points: 10,
-      imagePath: 'assets/badges/americas_10.png',
+      imagePath: 'assets/badges/americas_10.webp',
       category: AchievementCategory.Country,
       targetCount: 10,
     ),
@@ -356,7 +360,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit Belgium, Netherlands, and Luxembourg.',
       difficulty: AchievementDifficulty.Explorer,
       points: 5,
-      imagePath: 'assets/badges/benelux.png',
+      imagePath: 'assets/badges/benelux.webp',
       category: AchievementCategory.Country,
       targetIsoCodes: {'BEL', 'NLD', 'LUX'},
     ),
@@ -366,7 +370,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit Denmark, Norway, and Sweden.',
       difficulty: AchievementDifficulty.Explorer,
       points: 5,
-      imagePath: 'assets/badges/scandinavian.png',
+      imagePath: 'assets/badges/scandinavian.webp',
       category: AchievementCategory.Country,
       targetIsoCodes: {'DNK', 'NOR', 'SWE'},
     ),
@@ -376,7 +380,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit Estonia, Latvia, and Lithuania.',
       difficulty: AchievementDifficulty.Nomad,
       points: 7,
-      imagePath: 'assets/badges/baltic.png',
+      imagePath: 'assets/badges/baltic.webp',
       category: AchievementCategory.Country,
       targetIsoCodes: {'EST', 'LVA', 'LTU'},
     ),
@@ -386,7 +390,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit Armenia, Azerbaijan, and Georgia.',
       difficulty: AchievementDifficulty.Nomad,
       points: 7,
-      imagePath: 'assets/badges/caucasus.png',
+      imagePath: 'assets/badges/caucasus.webp',
       category: AchievementCategory.Country,
       targetIsoCodes: {'ARM', 'AZE', 'GEO'},
     ),
@@ -396,7 +400,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit Vatican, Monaco, Liechtenstein, Andorra, San Marino, and Malta.',
       difficulty: AchievementDifficulty.Adventurer,
       points: 10,
-      imagePath: 'assets/badges/microstates.png',
+      imagePath: 'assets/badges/microstates.webp',
       category: AchievementCategory.Country,
       targetIsoCodes: {'VAT', 'MCO', 'LIE', 'AND', 'SMR', 'MLT'},
     ),
@@ -406,7 +410,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit the top 10 most visited countries.',
       difficulty: AchievementDifficulty.Nomad,
       points: 7,
-      imagePath: 'assets/badges/visitor_top_10.png',
+      imagePath: 'assets/badges/visitor_top_10.webp',
       category: AchievementCategory.Country,
       targetIsoCodes: {'FRA', 'ESP', 'USA', 'CHN', 'ITA', 'TUR', 'MEX', 'THA', 'DEU', 'GBR'},
     ),
@@ -416,7 +420,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit all World Cup winning countries.',
       difficulty: AchievementDifficulty.Adventurer,
       points: 7,
-      imagePath: 'assets/badges/world_cup.png',
+      imagePath: 'assets/badges/world_cup.webp',
       category: AchievementCategory.Country,
       targetIsoCodes: {'URY', 'ITA', 'DEU', 'BRA', 'GBR', 'ARG', 'FRA', 'ESP'},
     ),
@@ -426,7 +430,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit all 5 UN Permanent Security Council members.',
       difficulty: AchievementDifficulty.Nomad,
       points: 5,
-      imagePath: 'assets/badges/un_security.png',
+      imagePath: 'assets/badges/un_security.webp',
       category: AchievementCategory.Country,
       targetIsoCodes: {'USA', 'CHN', 'RUS', 'FRA', 'GBR'},
     ),
@@ -436,7 +440,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit all 15 former Soviet Union republics.',
       difficulty: AchievementDifficulty.Globetrotter,
       points: 30,
-      imagePath: 'assets/badges/soviet_union.png',
+      imagePath: 'assets/badges/soviet_union.webp',
       category: AchievementCategory.Country,
       targetIsoCodes: {
         'ARM', 'AZE', 'BLR', 'EST', 'GEO',
@@ -450,7 +454,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit both South Korea and North Korea.',
       difficulty: AchievementDifficulty.Worldmaster,
       points: 20,
-      imagePath: 'assets/badges/unified_korea.png',
+      imagePath: 'assets/badges/unified_korea.webp',
       category: AchievementCategory.Country,
       targetIsoCodes: {'KOR', 'PRK'},
     ),
@@ -460,7 +464,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit all EU member states.',
       difficulty: AchievementDifficulty.Adventurer,
       points: 20,
-      imagePath: 'assets/badges/eu_all.png',
+      imagePath: 'assets/badges/eu_all.webp',
       category: AchievementCategory.Country,
       targetIsoCodes: {
         'AUT', 'BEL', 'BGR', 'HRV', 'CYP', 'CZE', 'DNK', 'EST', 'FIN', 'FRA',
@@ -474,7 +478,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Set at least one city as Home.',
       difficulty: AchievementDifficulty.Rookie,
       points: 1,
-      imagePath: 'assets/badges/city_home.png',
+      imagePath: 'assets/badges/city_home.webp',
       category: AchievementCategory.City,
       requiresHome: true,
     ),
@@ -484,7 +488,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Rate at least one city.',
       difficulty: AchievementDifficulty.Rookie,
       points: 1,
-      imagePath: 'assets/badges/city_rating.png',
+      imagePath: 'assets/badges/city_rating.webp',
       category: AchievementCategory.City,
       requiresRating: true,
     ),
@@ -494,7 +498,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit cities in both Northern and Southern hemispheres.',
       difficulty: AchievementDifficulty.Explorer,
       points: 3,
-      imagePath: 'assets/badges/both_hemispheres.png',
+      imagePath: 'assets/badges/both_hemispheres.webp',
       category: AchievementCategory.City,
       targetCount: 2,
     ),
@@ -504,7 +508,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit the top 10 most visited cities in the world.',
       difficulty: AchievementDifficulty.Nomad,
       points: 7,
-      imagePath: 'assets/badges/top10_visited_cities.png',
+      imagePath: 'assets/badges/top10_visited_cities.webp',
       category: AchievementCategory.City,
       targetIsoCodes: {
         'Bangkok', 'Istanbul', 'London', 'Hong Kong', 'Mecca',
@@ -517,7 +521,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit the top 10 GDP megacities.',
       difficulty: AchievementDifficulty.Nomad,
       points: 7,
-      imagePath: 'assets/badges/gdp_top10_megacities.png',
+      imagePath: 'assets/badges/gdp_top10_megacities.webp',
       category: AchievementCategory.City,
       targetIsoCodes: {
         'New York City', 'Tokyo', 'Los Angeles', 'San Francisco', 'Seoul',
@@ -530,7 +534,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit all 4 UN headquarters cities.',
       difficulty: AchievementDifficulty.Nomad,
       points: 10,
-      imagePath: 'assets/badges/un_headquarters.png',
+      imagePath: 'assets/badges/un_headquarters.webp',
       category: AchievementCategory.City,
       targetIsoCodes: {'New York City', 'Geneva', 'Vienna', 'Nairobi'},
     ),
@@ -540,7 +544,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit the Big Three Film Festival cities.',
       difficulty: AchievementDifficulty.Explorer,
       points: 5,
-      imagePath: 'assets/badges/big_three_film_festivals.png',
+      imagePath: 'assets/badges/big_three_film_festivals.webp',
       category: AchievementCategory.City,
       targetIsoCodes: {'Cannes', 'Venice', 'Berlin'},
     ),
@@ -550,7 +554,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit all Big Four Fashion Week cities.',
       difficulty: AchievementDifficulty.Explorer,
       points: 5,
-      imagePath: 'assets/badges/big_four_fashion_weeks.png',
+      imagePath: 'assets/badges/big_four_fashion_weeks.webp',
       category: AchievementCategory.City,
       targetIsoCodes: {'Paris', 'Milan', 'New York City', 'London'},
     ),
@@ -560,7 +564,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit all Nobel Prize ceremony cities.',
       difficulty: AchievementDifficulty.Rookie,
       points: 3,
-      imagePath: 'assets/badges/nobel_prize_cities.png',
+      imagePath: 'assets/badges/nobel_prize_cities.webp',
       category: AchievementCategory.City,
       targetIsoCodes: {'Stockholm', 'Oslo'},
     ),
@@ -570,7 +574,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit a city above 60°N latitude.',
       difficulty: AchievementDifficulty.Explorer,
       points: 5,
-      imagePath: 'assets/badges/north_60_latitude.png',
+      imagePath: 'assets/badges/north_60_latitude.webp',
       category: AchievementCategory.City,
       targetCount: 1,
     ),
@@ -580,7 +584,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit a city below 40°S latitude.',
       difficulty: AchievementDifficulty.Explorer,
       points: 5,
-      imagePath: 'assets/badges/south_40_latitude.png',
+      imagePath: 'assets/badges/south_40_latitude.webp',
       category: AchievementCategory.City,
       targetCount: 1,
     ),
@@ -590,7 +594,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit 20 different capital cities.',
       difficulty: AchievementDifficulty.Nomad,
       points: 7,
-      imagePath: 'assets/badges/capitals_20.png',
+      imagePath: 'assets/badges/capitals_20.webp',
       category: AchievementCategory.City,
       targetCount: 20,
     ),
@@ -600,7 +604,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit 50 different cities.',
       difficulty: AchievementDifficulty.Nomad,
       points: 5,
-      imagePath: 'assets/badges/cities_50.png',
+      imagePath: 'assets/badges/cities_50.webp',
       category: AchievementCategory.City,
       targetCount: 50,
     ),
@@ -610,7 +614,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit 100 different cities.',
       difficulty: AchievementDifficulty.Adventurer,
       points: 7,
-      imagePath: 'assets/badges/cities_100.png',
+      imagePath: 'assets/badges/cities_100.webp',
       category: AchievementCategory.City,
       targetCount: 100,
     ),
@@ -620,7 +624,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit 300 different cities.',
       difficulty: AchievementDifficulty.Globetrotter,
       points: 20,
-      imagePath: 'assets/badges/cities_300.png',
+      imagePath: 'assets/badges/cities_300.webp',
       category: AchievementCategory.City,
       targetCount: 300,
     ),
@@ -630,7 +634,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit the top 10 most iconic landmarks.',
       difficulty: AchievementDifficulty.Adventurer,
       points: 10,
-      imagePath: 'assets/badges/top10_landmarks.png',
+      imagePath: 'assets/badges/top10_landmarks.webp',
       category: AchievementCategory.Landmarks,
       targetIsoCodes: {
         'Eiffel Tower', 'Great Wall of China', 'Pyramids of Giza', 'Statue of Liberty',
@@ -643,7 +647,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit 100 of the world\'s most iconic landmarks.',
       difficulty: AchievementDifficulty.Globetrotter,
       points: 10,
-      imagePath: 'assets/badges/iconic_landmarks_100.png',
+      imagePath: 'assets/badges/iconic_landmarks_100.webp',
       category: AchievementCategory.Landmarks,
       targetCount: 100,
       targetIsoCodes: {
@@ -725,7 +729,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit 10 UNESCO Cultural Heritage Sites.',
       difficulty: AchievementDifficulty.Explorer,
       points: 3,
-      imagePath: 'assets/badges/cultural_heritage.png',
+      imagePath: 'assets/badges/cultural_heritage.webp',
       category: AchievementCategory.Landmarks,
       requiresUnescoCount: 10,
       requiresCulturalUnescoSite: true,
@@ -736,7 +740,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit 10 UNESCO Natural or Mixed Heritage Sites.',
       difficulty: AchievementDifficulty.Nomad,
       points: 7,
-      imagePath: 'assets/badges/natural_heritage.png',
+      imagePath: 'assets/badges/natural_heritage.webp',
       category: AchievementCategory.Landmarks,
       requiresUnescoCount: 10,
       requiresNaturalUnescoSite: true,
@@ -747,7 +751,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit 100 UNESCO World Heritage Sites.',
       difficulty: AchievementDifficulty.Adventurer,
       points: 10,
-      imagePath: 'assets/badges/unesco_100.png',
+      imagePath: 'assets/badges/unesco_100.webp',
       category: AchievementCategory.Landmarks,
       targetCount: 100,
     ),
@@ -757,7 +761,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit your first cultural landmark.',
       difficulty: AchievementDifficulty.Rookie,
       points: 1,
-      imagePath: 'assets/badges/first_cultural.png',
+      imagePath: 'assets/badges/first_cultural.webp',
       category: AchievementCategory.Landmarks,
       requiresCulturalLandmark: true,
     ),
@@ -767,7 +771,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit your first natural landmark.',
       difficulty: AchievementDifficulty.Rookie,
       points: 1,
-      imagePath: 'assets/badges/first_natural.png',
+      imagePath: 'assets/badges/first_natural.webp',
       category: AchievementCategory.Landmarks,
       requiresNaturalLandmark: true,
     ),
@@ -777,7 +781,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Rate at least one landmark.',
       difficulty: AchievementDifficulty.Rookie,
       points: 1,
-      imagePath: 'assets/badges/landmark_rating.png',
+      imagePath: 'assets/badges/landmark_rating.webp',
       category: AchievementCategory.Landmarks,
       requiresRating: true,
     ),
@@ -787,7 +791,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit 10 different museums.',
       difficulty: AchievementDifficulty.Explorer,
       points: 3,
-      imagePath: 'assets/badges/museums_10.png',
+      imagePath: 'assets/badges/museums_10.webp',
       category: AchievementCategory.Landmarks,
       targetCount: 10,
     ),
@@ -797,7 +801,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit 10 different castles.',
       difficulty: AchievementDifficulty.Explorer,
       points: 3,
-      imagePath: 'assets/badges/castles_10.png',
+      imagePath: 'assets/badges/castles_10.webp',
       category: AchievementCategory.Landmarks,
       targetCount: 10,
     ),
@@ -807,7 +811,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit 10 different palaces.',
       difficulty: AchievementDifficulty.Explorer,
       points: 3,
-      imagePath: 'assets/badges/palaces_10.png',
+      imagePath: 'assets/badges/palaces_10.webp',
       category: AchievementCategory.Landmarks,
       targetCount: 10,
     ),
@@ -817,7 +821,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit 10 different arches and gates.',
       difficulty: AchievementDifficulty.Explorer,
       points: 3,
-      imagePath: 'assets/badges/arches_10.png',
+      imagePath: 'assets/badges/arches_10.webp',
       category: AchievementCategory.Landmarks,
       targetCount: 10,
     ),
@@ -827,7 +831,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit 10 different Christian sites.',
       difficulty: AchievementDifficulty.Explorer,
       points: 3,
-      imagePath: 'assets/badges/christian_10.png',
+      imagePath: 'assets/badges/christian_10.webp',
       category: AchievementCategory.Landmarks,
       targetCount: 10,
     ),
@@ -837,7 +841,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit 10 different Islamic sites.',
       difficulty: AchievementDifficulty.Explorer,
       points: 3,
-      imagePath: 'assets/badges/islamic_10.png',
+      imagePath: 'assets/badges/islamic_10.webp',
       category: AchievementCategory.Landmarks,
       targetCount: 10,
     ),
@@ -847,7 +851,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit 10 different Buddhist sites.',
       difficulty: AchievementDifficulty.Explorer,
       points: 3,
-      imagePath: 'assets/badges/buddhist_10.png',
+      imagePath: 'assets/badges/buddhist_10.webp',
       category: AchievementCategory.Landmarks,
       targetCount: 10,
     ),
@@ -857,7 +861,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit 10 different Hindu sites.',
       difficulty: AchievementDifficulty.Explorer,
       points: 3,
-      imagePath: 'assets/badges/hindu_10.png',
+      imagePath: 'assets/badges/hindu_10.webp',
       category: AchievementCategory.Landmarks,
       targetCount: 10,
     ),
@@ -867,7 +871,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit all 8 Ivy League universities.',
       difficulty: AchievementDifficulty.Adventurer,
       points: 20,
-      imagePath: 'assets/badges/ivy_league.png',
+      imagePath: 'assets/badges/ivy_league.webp',
       category: AchievementCategory.Landmarks,
       targetIsoCodes: {
         'Brown University', 'Columbia University', 'Cornell University',
@@ -881,7 +885,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit all 5 Universal Studios theme parks.',
       difficulty: AchievementDifficulty.Adventurer,
       points: 20,
-      imagePath: 'assets/badges/universal_studios.png',
+      imagePath: 'assets/badges/universal_studios.webp',
       category: AchievementCategory.Landmarks,
       targetIsoCodes: {
         'Universal Studios Hollywood', 'Universal Studios Japan',
@@ -895,7 +899,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit all 5 Disney theme park resorts.',
       difficulty: AchievementDifficulty.Adventurer,
       points: 20,
-      imagePath: 'assets/badges/disney_parks.png',
+      imagePath: 'assets/badges/disney_parks.webp',
       category: AchievementCategory.Landmarks,
       targetIsoCodes: {
         'Disneyland Paris', 'Shanghai Disneyland', 'Hong Kong Disneyland',
@@ -908,7 +912,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit all 6 Starbucks Reserve Roasteries.',
       difficulty: AchievementDifficulty.Adventurer,
       points: 20,
-      imagePath: 'assets/badges/starbucks_reserve.png',
+      imagePath: 'assets/badges/starbucks_reserve.webp',
       category: AchievementCategory.Landmarks,
       targetIsoCodes: {
         'Starbucks Reserve Roastery Seattle', 'Starbucks Reserve Roastery Shanghai',
@@ -922,7 +926,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit all 6 EPL Big 6 stadiums.',
       difficulty: AchievementDifficulty.Adventurer,
       points: 10,
-      imagePath: 'assets/badges/epl_big_6.png',
+      imagePath: 'assets/badges/epl_big_6.webp',
       category: AchievementCategory.Landmarks,
       targetIsoCodes: {
         'Old Trafford', 'Anfield', 'Etihad Stadium',
@@ -935,7 +939,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit both El Clásico stadiums.',
       difficulty: AchievementDifficulty.Explorer,
       points: 5,
-      imagePath: 'assets/badges/el_clasico.png',
+      imagePath: 'assets/badges/el_clasico.webp',
       category: AchievementCategory.Landmarks,
       targetIsoCodes: {'Camp Nou', 'Santiago Bernabeu'},
     ),
@@ -945,7 +949,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit all major Paris landmarks.',
       difficulty: AchievementDifficulty.Explorer,
       points: 7,
-      imagePath: 'assets/badges/best_of_paris.png',
+      imagePath: 'assets/badges/best_of_paris.webp',
       category: AchievementCategory.Landmarks,
       targetIsoCodes: {
         'Eiffel Tower', 'Louvre Museum', 'Notre-Dame de Paris',
@@ -958,7 +962,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit all major London landmarks.',
       difficulty: AchievementDifficulty.Explorer,
       points: 7,
-      imagePath: 'assets/badges/best_of_london.png',
+      imagePath: 'assets/badges/best_of_london.webp',
       category: AchievementCategory.Landmarks,
       targetIsoCodes: {
         'Big Ben', 'Tower of London', 'British Museum', 'Buckingham Palace',
@@ -971,7 +975,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit all major Tokyo landmarks.',
       difficulty: AchievementDifficulty.Explorer,
       points: 7,
-      imagePath: 'assets/badges/best_of_tokyo.png',
+      imagePath: 'assets/badges/best_of_tokyo.webp',
       category: AchievementCategory.Landmarks,
       targetIsoCodes: {
         'Senso-ji', 'Tokyo Skytree', 'Tokyo Tower', 'Meiji Jingu',
@@ -984,7 +988,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit all major NYC landmarks.',
       difficulty: AchievementDifficulty.Explorer,
       points: 7,
-      imagePath: 'assets/badges/best_of_nyc.png',
+      imagePath: 'assets/badges/best_of_nyc.webp',
       category: AchievementCategory.Landmarks,
       targetIsoCodes: {
         'Statue of Liberty', 'Empire State Building', 'Central Park',
@@ -997,7 +1001,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit all major Berlin landmarks.',
       difficulty: AchievementDifficulty.Explorer,
       points: 7,
-      imagePath: 'assets/badges/best_of_berlin.png',
+      imagePath: 'assets/badges/best_of_berlin.webp',
       category: AchievementCategory.Landmarks,
       targetIsoCodes: {
         'Brandenburg Gate', 'Reichstag Building', 'Berlin Wall Memorial',
@@ -1010,7 +1014,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit all major Moscow landmarks.',
       difficulty: AchievementDifficulty.Explorer,
       points: 7,
-      imagePath: 'assets/badges/best_of_moscow.png',
+      imagePath: 'assets/badges/best_of_moscow.webp',
       category: AchievementCategory.Landmarks,
       targetIsoCodes: {
         'Red Square', 'Moscow Kremlin', 'St. Basil\'s Cathedral',
@@ -1023,7 +1027,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit all major Beijing landmarks.',
       difficulty: AchievementDifficulty.Explorer,
       points: 7,
-      imagePath: 'assets/badges/best_of_beijing.png',
+      imagePath: 'assets/badges/best_of_beijing.webp',
       category: AchievementCategory.Landmarks,
       targetIsoCodes: {
         'Forbidden City', 'Great Wall of China', 'Summer Palace',
@@ -1036,7 +1040,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit all major Singapore landmarks.',
       difficulty: AchievementDifficulty.Explorer,
       points: 7,
-      imagePath: 'assets/badges/best_of_singapore.png',
+      imagePath: 'assets/badges/best_of_singapore.webp',
       category: AchievementCategory.Landmarks,
       targetIsoCodes: {
         'Marina Bay Sands', 'Gardens by the Bay', 'Merlion Park',
@@ -1049,7 +1053,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit all major Istanbul landmarks.',
       difficulty: AchievementDifficulty.Explorer,
       points: 7,
-      imagePath: 'assets/badges/best_of_istanbul.png',
+      imagePath: 'assets/badges/best_of_istanbul.webp',
       category: AchievementCategory.Landmarks,
       targetIsoCodes: {
         'Hagia Sophia', 'Topkapi Palace', 'Blue Mosque',
@@ -1062,7 +1066,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit all major Kyoto landmarks.',
       difficulty: AchievementDifficulty.Explorer,
       points: 7,
-      imagePath: 'assets/badges/best_of_kyoto.png',
+      imagePath: 'assets/badges/best_of_kyoto.webp',
       category: AchievementCategory.Landmarks,
       targetIsoCodes: {
         'Kinkaku-ji', 'Kiyomizu-dera', 'Fushimi Inari Taisha',
@@ -1075,7 +1079,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit all major Mexico City landmarks.',
       difficulty: AchievementDifficulty.Explorer,
       points: 7,
-      imagePath: 'assets/badges/best_of_mexico_city.png',
+      imagePath: 'assets/badges/best_of_mexico_city.webp',
       category: AchievementCategory.Landmarks,
       targetIsoCodes: {
         'Zocalo', 'Metropolitan Cathedral of Mexico City', 'National Museum of Anthropology',
@@ -1088,7 +1092,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit all major Seoul landmarks.',
       difficulty: AchievementDifficulty.Explorer,
       points: 7,
-      imagePath: 'assets/badges/best_of_seoul.png',
+      imagePath: 'assets/badges/best_of_seoul.webp',
       category: AchievementCategory.Landmarks,
       targetIsoCodes: {
         'Gyeongbokgung Palace', 'N Seoul Tower', 'Lotte World Tower',
@@ -1101,7 +1105,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit all major Hong Kong landmarks.',
       difficulty: AchievementDifficulty.Explorer,
       points: 7,
-      imagePath: 'assets/badges/best_of_hong_kong.png',
+      imagePath: 'assets/badges/best_of_hong_kong.webp',
       category: AchievementCategory.Landmarks,
       targetIsoCodes: {
         'Victoria Peak', 'Victoria Harbour', 'Tian Tan Buddha',
@@ -1114,7 +1118,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit all major Buenos Aires landmarks.',
       difficulty: AchievementDifficulty.Explorer,
       points: 7,
-      imagePath: 'assets/badges/best_of_buenos_aires.png',
+      imagePath: 'assets/badges/best_of_buenos_aires.webp',
       category: AchievementCategory.Landmarks,
       targetIsoCodes: {
         'Obelisco de Buenos Aires', 'Teatro Colon', 'Casa Rosada',
@@ -1127,7 +1131,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit all major Rio de Janeiro landmarks.',
       difficulty: AchievementDifficulty.Explorer,
       points: 7,
-      imagePath: 'assets/badges/best_of_rio.png',
+      imagePath: 'assets/badges/best_of_rio.webp',
       category: AchievementCategory.Landmarks,
       targetIsoCodes: {
         'Christ the Redeemer', 'Sugarloaf Mountain Cable Car', 'Copacabana Beach',
@@ -1140,7 +1144,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit all major Vienna landmarks.',
       difficulty: AchievementDifficulty.Explorer,
       points: 7,
-      imagePath: 'assets/badges/best_of_vienna.png',
+      imagePath: 'assets/badges/best_of_vienna.webp',
       category: AchievementCategory.Landmarks,
       targetIsoCodes: {
         'Schönbrunn Palace', 'Hofburg Palace', 'St Stephen\'s Cathedral',
@@ -1153,7 +1157,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit all major Dublin landmarks.',
       difficulty: AchievementDifficulty.Explorer,
       points: 7,
-      imagePath: 'assets/badges/best_of_dublin.png',
+      imagePath: 'assets/badges/best_of_dublin.webp',
       category: AchievementCategory.Landmarks,
       targetIsoCodes: {
         'Guinness Storehouse', 'Trinity College Library', 'Temple Bar',
@@ -1166,7 +1170,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit all major Saint Petersburg landmarks.',
       difficulty: AchievementDifficulty.Explorer,
       points: 7,
-      imagePath: 'assets/badges/best_of_st_petersburg.png',
+      imagePath: 'assets/badges/best_of_st_petersburg.webp',
       category: AchievementCategory.Landmarks,
       targetIsoCodes: {
         'Hermitage Museum', 'Church of the Savior on Spilled Blood', 'Peterhof Palace',
@@ -1179,7 +1183,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit all major Cape Town landmarks.',
       difficulty: AchievementDifficulty.Explorer,
       points: 7,
-      imagePath: 'assets/badges/best_of_cape_town.png',
+      imagePath: 'assets/badges/best_of_cape_town.webp',
       category: AchievementCategory.Landmarks,
       targetIsoCodes: {
         'Table Mountain Aerial Cableway', 'V&A Waterfront', 'Robben Island Prison',
@@ -1192,7 +1196,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit all major Rome landmarks.',
       difficulty: AchievementDifficulty.Explorer,
       points: 7,
-      imagePath: 'assets/badges/best_of_rome.png',
+      imagePath: 'assets/badges/best_of_rome.webp',
       category: AchievementCategory.Landmarks,
       targetIsoCodes: {
         'Colosseum', 'St. Peter\'s Basilica', 'Trevi Fountain',
@@ -1205,7 +1209,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit all major Bangkok landmarks.',
       difficulty: AchievementDifficulty.Explorer,
       points: 7,
-      imagePath: 'assets/badges/best_of_bangkok.png',
+      imagePath: 'assets/badges/best_of_bangkok.webp',
       category: AchievementCategory.Landmarks,
       targetIsoCodes: {
         'The Grand Palace', 'Wat Arun', 'Wat Pho',
@@ -1218,7 +1222,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit all major Barcelona landmarks.',
       difficulty: AchievementDifficulty.Explorer,
       points: 7,
-      imagePath: 'assets/badges/best_of_barcelona.png',
+      imagePath: 'assets/badges/best_of_barcelona.webp',
       category: AchievementCategory.Landmarks,
       targetIsoCodes: {
         'Sagrada Familia', 'Park Güell', 'La Rambla',
@@ -1231,7 +1235,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit all major Dubai landmarks.',
       difficulty: AchievementDifficulty.Explorer,
       points: 7,
-      imagePath: 'assets/badges/best_of_dubai.png',
+      imagePath: 'assets/badges/best_of_dubai.webp',
       category: AchievementCategory.Landmarks,
       targetIsoCodes: {
         'Burj Khalifa', 'Dubai Mall', 'Palm Jumeirah',
@@ -1244,7 +1248,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit all major Sydney landmarks.',
       difficulty: AchievementDifficulty.Explorer,
       points: 7,
-      imagePath: 'assets/badges/best_of_sydney.png',
+      imagePath: 'assets/badges/best_of_sydney.webp',
       category: AchievementCategory.Landmarks,
       targetIsoCodes: {
         'Sydney Opera House', 'Sydney Harbour Bridge', 'Bondi Beach',
@@ -1257,7 +1261,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit all major Los Angeles landmarks.',
       difficulty: AchievementDifficulty.Explorer,
       points: 7,
-      imagePath: 'assets/badges/best_of_los_angeles.png',
+      imagePath: 'assets/badges/best_of_los_angeles.webp',
       category: AchievementCategory.Landmarks,
       targetIsoCodes: {
         'Universal Studios Hollywood', 'Hollywood Sign', 'Griffith Observatory',
@@ -1270,7 +1274,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit all major Shanghai landmarks.',
       difficulty: AchievementDifficulty.Explorer,
       points: 7,
-      imagePath: 'assets/badges/best_of_shanghai.png',
+      imagePath: 'assets/badges/best_of_shanghai.webp',
       category: AchievementCategory.Landmarks,
       targetIsoCodes: {
         'The Bund', 'Yu Garden', 'Oriental Pearl Tower',
@@ -1283,7 +1287,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit all major Cairo landmarks.',
       difficulty: AchievementDifficulty.Explorer,
       points: 7,
-      imagePath: 'assets/badges/best_of_cairo.png',
+      imagePath: 'assets/badges/best_of_cairo.webp',
       category: AchievementCategory.Landmarks,
       targetIsoCodes: {
         'Pyramids of Giza', 'Great Sphinx of Giza','Cairo Citadel', 'Mosque of Muhammad Ali', 'Egyptian Museum',
@@ -1296,7 +1300,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit all major Amsterdam landmarks.',
       difficulty: AchievementDifficulty.Explorer,
       points: 7,
-      imagePath: 'assets/badges/best_of_amsterdam.png',
+      imagePath: 'assets/badges/best_of_amsterdam.webp',
       category: AchievementCategory.Landmarks,
       targetIsoCodes: {
         'Anne Frank House', 'Van Gogh Museum', 'Rijksmuseum',
@@ -1309,7 +1313,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit all major Prague landmarks.',
       difficulty: AchievementDifficulty.Explorer,
       points: 7,
-      imagePath: 'assets/badges/best_of_prague.png',
+      imagePath: 'assets/badges/best_of_prague.webp',
       category: AchievementCategory.Landmarks,
       targetIsoCodes: {
         'Charles Bridge', 'Prague Castle', 'Old Town Square',
@@ -1322,7 +1326,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit all major Madrid landmarks.',
       difficulty: AchievementDifficulty.Explorer,
       points: 7,
-      imagePath: 'assets/badges/best_of_madrid.png',
+      imagePath: 'assets/badges/best_of_madrid.webp',
       category: AchievementCategory.Landmarks,
       targetIsoCodes: {
         'Prado Museum', 'Royal Palace of Madrid', 'Plaza Mayor',
@@ -1335,7 +1339,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit all major Taipei landmarks.',
       difficulty: AchievementDifficulty.Explorer,
       points: 7,
-      imagePath: 'assets/badges/best_of_taipei.png',
+      imagePath: 'assets/badges/best_of_taipei.webp',
       category: AchievementCategory.Landmarks,
       targetIsoCodes: {
         'Taipei 101', 'National Palace Museum', 'Chiang Kai-shek Memorial Hall',
@@ -1348,7 +1352,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit all major Budapest landmarks.',
       difficulty: AchievementDifficulty.Explorer,
       points: 7,
-      imagePath: 'assets/badges/best_of_budapest.png',
+      imagePath: 'assets/badges/best_of_budapest.webp',
       category: AchievementCategory.Landmarks,
       targetIsoCodes: {
         'Hungarian Parliament Building', 'Buda Castle', 'Fisherman\'s Bastion',
@@ -1361,7 +1365,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit all major Lisbon landmarks.',
       difficulty: AchievementDifficulty.Explorer,
       points: 7,
-      imagePath: 'assets/badges/best_of_lisbon.png',
+      imagePath: 'assets/badges/best_of_lisbon.webp',
       category: AchievementCategory.Landmarks,
       targetIsoCodes: {
         'Belém Tower', 'Jerónimos Monastery', 'São Jorge Castle',
@@ -1374,7 +1378,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit all major Athens landmarks.',
       difficulty: AchievementDifficulty.Explorer,
       points: 7,
-      imagePath: 'assets/badges/best_of_athens.png',
+      imagePath: 'assets/badges/best_of_athens.webp',
       category: AchievementCategory.Landmarks,
       targetIsoCodes: {
         'Parthenon', 'Acropolis Museum', 'Plaka',
@@ -1387,7 +1391,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit all major Munich landmarks.',
       difficulty: AchievementDifficulty.Explorer,
       points: 7,
-      imagePath: 'assets/badges/best_of_munich.png',
+      imagePath: 'assets/badges/best_of_munich.webp',
       category: AchievementCategory.Landmarks,
       targetIsoCodes: {
         'Marienplatz', 'English Garden', 'BMW Welt & Museum',
@@ -1400,7 +1404,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit all major Toronto landmarks.',
       difficulty: AchievementDifficulty.Explorer,
       points: 7,
-      imagePath: 'assets/badges/best_of_toronto.png',
+      imagePath: 'assets/badges/best_of_toronto.webp',
       category: AchievementCategory.Landmarks,
       targetIsoCodes: {
         'CN Tower', 'Royal Ontario Museum', 'Distillery District',
@@ -1413,7 +1417,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit all major Kuala Lumpur landmarks.',
       difficulty: AchievementDifficulty.Explorer,
       points: 7,
-      imagePath: 'assets/badges/best_of_kuala_lumpur.png',
+      imagePath: 'assets/badges/best_of_kuala_lumpur.webp',
       category: AchievementCategory.Landmarks,
       targetIsoCodes: {
         'Petronas Towers', 'Batu Caves', 'Merdeka Square',
@@ -1426,7 +1430,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit all major Copenhagen landmarks.',
       difficulty: AchievementDifficulty.Explorer,
       points: 7,
-      imagePath: 'assets/badges/best_of_copenhagen.png',
+      imagePath: 'assets/badges/best_of_copenhagen.webp',
       category: AchievementCategory.Landmarks,
       targetIsoCodes: {
         'Nyhavn', 'Tivoli Gardens', 'The Little Mermaid',
@@ -1439,7 +1443,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit all major Stockholm landmarks.',
       difficulty: AchievementDifficulty.Explorer,
       points: 7,
-      imagePath: 'assets/badges/best_of_stockholm.png',
+      imagePath: 'assets/badges/best_of_stockholm.webp',
       category: AchievementCategory.Landmarks,
       targetIsoCodes: {
         'Vasa Museum', 'Gamla Stan', 'Stockholm Palace',
@@ -1452,7 +1456,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit all major Chicago landmarks.',
       difficulty: AchievementDifficulty.Explorer,
       points: 7,
-      imagePath: 'assets/badges/best_of_chicago.png',
+      imagePath: 'assets/badges/best_of_chicago.webp',
       category: AchievementCategory.Landmarks,
       targetIsoCodes: {
         'Cloud Gate', 'Art Institute of Chicago', 'Willis Tower',
@@ -1465,7 +1469,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Rate at least one airport.',
       difficulty: AchievementDifficulty.Rookie,
       points: 1,
-      imagePath: 'assets/badges/airport_rating.png',
+      imagePath: 'assets/badges/airport_rating.webp',
       category: AchievementCategory.Flight,
       requiresAirportRating: true,
     ),
@@ -1475,7 +1479,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Set at least one airport as My Hub.',
       difficulty: AchievementDifficulty.Rookie,
       points: 1,
-      imagePath: 'assets/badges/airport_hub.png',
+      imagePath: 'assets/badges/airport_hub.webp',
       category: AchievementCategory.Flight,
       requiresAirportHub: true,
     ),
@@ -1485,7 +1489,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Rate at least one airline.',
       difficulty: AchievementDifficulty.Rookie,
       points: 1,
-      imagePath: 'assets/badges/airline_rating.png',
+      imagePath: 'assets/badges/airline_rating.webp',
       category: AchievementCategory.Flight,
       requiresAirlineRating: true,
     ),
@@ -1495,7 +1499,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Take at least one Business class flight.',
       difficulty: AchievementDifficulty.Explorer,
       points: 5,
-      imagePath: 'assets/badges/business_class.png',
+      imagePath: 'assets/badges/business_class.webp',
       category: AchievementCategory.Flight,
       requiresBusinessClass: true,
     ),
@@ -1505,7 +1509,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Take at least one First class flight.',
       difficulty: AchievementDifficulty.Adventurer,
       points: 20,
-      imagePath: 'assets/badges/first_class.png',
+      imagePath: 'assets/badges/first_class.webp',
       category: AchievementCategory.Flight,
       requiresFirstClass: true,
     ),
@@ -1515,7 +1519,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Take 10 flights.',
       difficulty: AchievementDifficulty.Rookie,
       points: 3,
-      imagePath: 'assets/badges/flights_10.png',
+      imagePath: 'assets/badges/flights_10.webp',
       category: AchievementCategory.Flight,
       targetCount: 10,
     ),
@@ -1525,7 +1529,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Take 50 flights.',
       difficulty: AchievementDifficulty.Explorer,
       points: 5,
-      imagePath: 'assets/badges/flights_50.png',
+      imagePath: 'assets/badges/flights_50.webp',
       category: AchievementCategory.Flight,
       targetCount: 50,
     ),
@@ -1535,7 +1539,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Take 100 flights.',
       difficulty: AchievementDifficulty.Adventurer,
       points: 10,
-      imagePath: 'assets/badges/flights_100.png',
+      imagePath: 'assets/badges/flights_100.webp',
       category: AchievementCategory.Flight,
       targetCount: 100,
     ),
@@ -1545,7 +1549,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Take 300 flights.',
       difficulty: AchievementDifficulty.Worldmaster,
       points: 30,
-      imagePath: 'assets/badges/flights_300.png',
+      imagePath: 'assets/badges/flights_300.webp',
       category: AchievementCategory.Flight,
       targetCount: 300,
     ),
@@ -1555,7 +1559,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Fly with 10 different airlines.',
       difficulty: AchievementDifficulty.Explorer,
       points: 5,
-      imagePath: 'assets/badges/airlines_10.png',
+      imagePath: 'assets/badges/airlines_10.webp',
       category: AchievementCategory.Flight,
       targetCount: 10,
     ),
@@ -1565,7 +1569,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Fly with 30 different airlines.',
       difficulty: AchievementDifficulty.Adventurer,
       points: 10,
-      imagePath: 'assets/badges/airlines_30.png',
+      imagePath: 'assets/badges/airlines_30.webp',
       category: AchievementCategory.Flight,
       targetCount: 30,
     ),
@@ -1575,7 +1579,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Fly with 50 different airlines.',
       difficulty: AchievementDifficulty.Globetrotter,
       points: 20,
-      imagePath: 'assets/badges/airlines_50.png',
+      imagePath: 'assets/badges/airlines_50.webp',
       category: AchievementCategory.Flight,
       targetCount: 50,
     ),
@@ -1585,7 +1589,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit 10 different airports.',
       difficulty: AchievementDifficulty.Explorer,
       points: 5,
-      imagePath: 'assets/badges/airports_10.png',
+      imagePath: 'assets/badges/airports_10.webp',
       category: AchievementCategory.Flight,
       targetCount: 10,
     ),
@@ -1595,7 +1599,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit 50 different airports.',
       difficulty: AchievementDifficulty.Nomad,
       points: 7,
-      imagePath: 'assets/badges/airports_50.png',
+      imagePath: 'assets/badges/airports_50.webp',
       category: AchievementCategory.Flight,
       targetCount: 50,
     ),
@@ -1605,7 +1609,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit 100 different airports.',
       difficulty: AchievementDifficulty.Adventurer,
       points: 10,
-      imagePath: 'assets/badges/airports_100.png',
+      imagePath: 'assets/badges/airports_100.webp',
       category: AchievementCategory.Flight,
       targetCount: 100,
     ),
@@ -1615,7 +1619,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit all top 10 airports in the world.',
       difficulty: AchievementDifficulty.Adventurer,
       points: 10,
-      imagePath: 'assets/badges/top10_airports.png',
+      imagePath: 'assets/badges/top10_airports.webp',
       category: AchievementCategory.Flight,
       targetIsoCodes: {'SIN', 'DOH', 'HND', 'ICN', 'NRT', 'HKG', 'CDG', 'FCO', 'MUC', 'ZRH'},
     ),
@@ -1625,7 +1629,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Fly with all top 10 airlines in the world.',
       difficulty: AchievementDifficulty.Adventurer,
       points: 10,
-      imagePath: 'assets/badges/top10_airlines.png',
+      imagePath: 'assets/badges/top10_airlines.webp',
       category: AchievementCategory.Flight,
       targetIsoCodes: {'QR', 'SQ', 'EK', 'NH', 'QF', 'JL', 'TK', 'AF', 'KE', 'LX'},
     ),
@@ -1635,7 +1639,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Fly with all SkyTeam airlines.',
       difficulty: AchievementDifficulty.Worldmaster,
       points: 30,
-      imagePath: 'assets/badges/skyteam_20.png',
+      imagePath: 'assets/badges/skyteam_20.webp',
       category: AchievementCategory.Flight,
     ),
     Achievement(
@@ -1644,7 +1648,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Fly with all Oneworld airlines.',
       difficulty: AchievementDifficulty.Worldmaster,
       points: 30,
-      imagePath: 'assets/badges/oneworld_20.png',
+      imagePath: 'assets/badges/oneworld_20.webp',
       category: AchievementCategory.Flight,
     ),
     Achievement(
@@ -1653,7 +1657,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Fly with all Star Alliance airlines.',
       difficulty: AchievementDifficulty.Worldmaster,
       points: 30,
-      imagePath: 'assets/badges/staralliance_20.png',
+      imagePath: 'assets/badges/staralliance_20.webp',
       category: AchievementCategory.Flight,
     ),
     // ─── Top 350 Landmarks (individual badges, 1pt each) ───────────────
@@ -5937,7 +5941,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit Pretoria, Cape Town, and Bloemfontein.',
       difficulty: AchievementDifficulty.Nomad,
       points: 7,
-      imagePath: 'assets/badges/south_africa_three_capitals.png',
+      imagePath: 'assets/badges/south_africa_three_capitals.webp',
       category: AchievementCategory.City,
       targetIsoCodes: {'Pretoria', 'Cape Town', 'Bloemfontein'},
     ),
@@ -5948,7 +5952,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit Fes, Marrakesh, Meknes, and Rabat.',
       difficulty: AchievementDifficulty.Adventurer,
       points: 10,
-      imagePath: 'assets/badges/morocco_imperial_cities.png',
+      imagePath: 'assets/badges/morocco_imperial_cities.webp',
       category: AchievementCategory.City,
       targetIsoCodes: {'Fes', 'Marrakesh', 'Meknes', 'Rabat'},
     ),
@@ -5959,7 +5963,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit Delhi, Agra, and Jaipur.',
       difficulty: AchievementDifficulty.Nomad,
       points: 7,
-      imagePath: 'assets/badges/india_golden_triangle.png',
+      imagePath: 'assets/badges/india_golden_triangle.webp',
       category: AchievementCategory.City,
       targetIsoCodes: {'Delhi', 'Agra', 'Jaipur'},
     ),
@@ -5970,7 +5974,7 @@ class BadgeProvider with ChangeNotifier {
       description: 'Visit all Seven Great Ancient Capitals of China.',
       difficulty: AchievementDifficulty.Worldmaster,
       points: 20,
-      imagePath: 'assets/badges/china_seven_ancient_capitals.png',
+      imagePath: 'assets/badges/china_seven_ancient_capitals.webp',
       category: AchievementCategory.City,
       targetIsoCodes: {'Xi\'an', 'Beijing', 'Luoyang', 'Nanjing', 'Kaifeng', 'Hangzhou', 'Anyang'},
     ),
@@ -8146,7 +8150,29 @@ class BadgeProvider with ChangeNotifier {
   List<Achievement> get newlyUnlockedAchievements => _newlyUnlocked;
 
   BadgeProvider() {
+    SubscriptionService.instance.addListener(_onSubscriptionChanged);
     _loadUnlockedBadges();
+  }
+
+  // 구독을 막 시작했으면 조건을 채워 둔 프리미엄 뱃지를 바로 연다.
+  bool _wasPremium = SubscriptionService.instance.isPremium;
+  _PendingBadgeUpdateArgs? _lastUpdateArgs;
+
+  void _onSubscriptionChanged() {
+    final isPremium = SubscriptionService.instance.isPremium;
+    if (isPremium == _wasPremium) return;
+    _wasPremium = isPremium;
+    final last = _lastUpdateArgs;
+    if (!isPremium || last == null || _disposed) return;
+    updateBadges(
+      last.countryProvider,
+      last.allEconomyData,
+      cityProvider: last.cityProvider,
+      airlineProvider: last.airlineProvider,
+      airportProvider: last.airportProvider,
+      landmarksProvider: last.landmarksProvider,
+      unescoProvider: last.unescoProvider,
+    );
   }
 
   Future<void> _loadUnlockedBadges() async {
@@ -8290,6 +8316,18 @@ class BadgeProvider with ChangeNotifier {
         return null;
     }
   }
+
+  Map<String, Country> _countriesByIso = const {};
+
+  /// 속령이 본국에 합쳐져 국가 목록에 없더라도 실제 대륙을 찾는다. 모르면 null.
+  String? _continentOf(String iso, List<Country> allCountries) =>
+      (_countriesByIso[iso] ?? allCountries.firstWhereOrNull((c) => c.isoA3 == iso))?.continent;
+
+  /// 동맹 뱃지에 셀 회원사 코드. 회원사와 코드만 같은 다른 항공사는 뺀다.
+  static Set<String> allianceCode3sOf(Iterable<Airline> airlines) => airlines
+      .where((a) => a.totalTimes > 0 && allianceOf(a) != null)
+      .map((a) => a.code3!)
+      .toSet();
 
   Map<String, int> getAchievementProgress(
       Achievement achievement,
@@ -8474,7 +8512,7 @@ class BadgeProvider with ChangeNotifier {
 
     if (achievement.category == AchievementCategory.City && achievement.targetIsoCodes != null) {
       if (visitedCities != null) {
-        final visitedTargets = visitedCities.intersection(achievement.targetIsoCodes!);
+        final visitedTargets = visitedCities.intersection(achievement.targetIsoCodes!.map(cityKeyNow).toSet());
         return {'current': visitedTargets.length, 'total': achievement.targetIsoCodes!.length};
       }
       return {'current': 0, 'total': achievement.targetIsoCodes!.length};
@@ -8512,25 +8550,25 @@ class BadgeProvider with ChangeNotifier {
     if (achievement.targetCount != null) {
       if (achievement.category == AchievementCategory.Country) {
         if (achievement.id == 'africa_10' || achievement.id == 'africa_5') {
-          final africaVisited = visitedIsos.where((iso) => allCountries.firstWhere((c) => c.isoA3 == iso, orElse: () => allCountries.first).continent == 'Africa').length;
+          final africaVisited = visitedIsos.where((iso) => _continentOf(iso, allCountries) == 'Africa').length;
           return {'current': min(africaVisited, achievement.targetCount!), 'total': achievement.targetCount!};
         } else if (achievement.id == 'asia_20' || achievement.id == 'asia_10') {
-          final asiaVisited = visitedIsos.where((iso) => allCountries.firstWhere((c) => c.isoA3 == iso, orElse: () => allCountries.first).continent == 'Asia').length;
+          final asiaVisited = visitedIsos.where((iso) => _continentOf(iso, allCountries) == 'Asia').length;
           return {'current': min(asiaVisited, achievement.targetCount!), 'total': achievement.targetCount!};
         } else if (achievement.id == 'europe_20' || achievement.id == 'europe_10') {
-          final europeVisited = visitedIsos.where((iso) => allCountries.firstWhere((c) => c.isoA3 == iso, orElse: () => allCountries.first).continent == 'Europe').length;
+          final europeVisited = visitedIsos.where((iso) => _continentOf(iso, allCountries) == 'Europe').length;
           return {'current': min(europeVisited, achievement.targetCount!), 'total': achievement.targetCount!};
         } else if (achievement.id == 'americas_10' || achievement.id == 'americas_5') {
           final americasVisited = visitedIsos.where((iso) {
-            final c = allCountries.firstWhere((c) => c.isoA3 == iso, orElse: () => allCountries.first);
-            return c.continent == 'North America' || c.continent == 'South America';
+            final continent = _continentOf(iso, allCountries);
+            return continent == 'North America' || continent == 'South America';
           }).length;
           return {'current': min(americasVisited, achievement.targetCount!), 'total': achievement.targetCount!};
         } else if (achievement.id == 'continents_3' || achievement.id == 'continents_6' || achievement.id == 'continents_2' || achievement.id == 'continents_4' || achievement.id == 'continents_5') {
           final continents = <String>{};
           for (var iso in visitedIsos) {
-            final country = allCountries.firstWhere((c) => c.isoA3 == iso, orElse: () => allCountries.first);
-            if (country.continent != null) continents.add(country.continent!);
+            final continent = _continentOf(iso, allCountries);
+            if (continent != null) continents.add(continent);
           }
           return {'current': min(continents.length, achievement.targetCount!), 'total': achievement.targetCount!};
         }
@@ -8582,16 +8620,18 @@ class BadgeProvider with ChangeNotifier {
     // 예전에 딴 뱃지들까지 "방금 막 딴 것"으로 오판된다. 대신 이번
     // 호출에 쓰인 인자를 기억해뒀다가, 초기 로드가 끝나는 즉시
     // _loadUnlockedBadges()가 알아서 다시 호출해준다.
+    final args = _PendingBadgeUpdateArgs(
+      countryProvider: countryProvider,
+      allEconomyData: allEconomyData,
+      cityProvider: cityProvider,
+      airlineProvider: airlineProvider,
+      airportProvider: airportProvider,
+      landmarksProvider: landmarksProvider,
+      unescoProvider: unescoProvider,
+    );
+    _lastUpdateArgs = args;
     if (!_isInitialized) {
-      _pendingBadgeUpdateArgs = _PendingBadgeUpdateArgs(
-        countryProvider: countryProvider,
-        allEconomyData: allEconomyData,
-        cityProvider: cityProvider,
-        airlineProvider: airlineProvider,
-        airportProvider: airportProvider,
-        landmarksProvider: landmarksProvider,
-        unescoProvider: unescoProvider,
-      );
+      _pendingBadgeUpdateArgs = args;
       return;
     }
 
@@ -8625,8 +8665,9 @@ class BadgeProvider with ChangeNotifier {
 
     final visitedAirlines = airlineProvider?.airlines.where((a) => a.totalTimes > 0).map((a) => a.code).toSet() ?? <String>{};
     final visitedAirlineNames = airlineProvider?.airlines.where((a) => a.totalTimes > 0).map((a) => a.name).toSet() ?? <String>{};
-    // [유지] 방문한 항공사의 Code3 목록 추출 (null 제외)
-    final visitedAirlineCode3s = airlineProvider?.airlines
+    final visitedAirlineCode3s = allianceCode3sOf(airlineProvider?.airlines ?? const []);
+    // 예전 계산(코드만 비교)으로 이미 받은 동맹 뱃지는 빼앗지 않기 위해서만 쓴다.
+    final flownCode3s = airlineProvider?.airlines
         .where((a) => a.totalTimes > 0 && a.code3 != null)
         .map((a) => a.code3!)
         .toSet() ?? <String>{};
@@ -8635,6 +8676,10 @@ class BadgeProvider with ChangeNotifier {
     final visitedLandmarks = landmarksProvider?.visitedLandmarks ?? <String>{};
     final visitedUnesco = unescoProvider?.visitedSites.length ?? 0;
     final visitedCount = visitedCountryIsos.length;
+    _countriesByIso = countryProvider.countriesByIso;
+    // 속령 합치기 설정에서 국가 목록에 따로 나오지 않는 방문지
+    final listedIsos = countryProvider.allCountries.map((c) => c.isoA3).toSet();
+    final unplacedIsos = visitedCountryIsos.difference(listedIsos);
 
     for (var achievement in _achievements) {
       bool requirementsMet = false;
@@ -8645,24 +8690,27 @@ class BadgeProvider with ChangeNotifier {
         if (achievement.targetIsoCodes != null) requirementsMet = visitedCountryIsos.containsAll(achievement.targetIsoCodes!);
         if (achievement.targetCount != null) {
           if (achievement.id == 'africa_10' || achievement.id == 'africa_5') {
-            final count = visitedCountryIsos.where((iso) => countryProvider.allCountries.firstWhere((c) => c.isoA3 == iso, orElse: () => countryProvider.allCountries.first).continent == 'Africa').length;
+            final count = visitedCountryIsos.where((iso) => _continentOf(iso, countryProvider.allCountries) == 'Africa').length;
             requirementsMet = count >= achievement.targetCount!;
           } else if (achievement.id == 'asia_20' || achievement.id == 'asia_10') {
-            final count = visitedCountryIsos.where((iso) => countryProvider.allCountries.firstWhere((c) => c.isoA3 == iso, orElse: () => countryProvider.allCountries.first).continent == 'Asia').length;
+            final count = visitedCountryIsos.where((iso) => _continentOf(iso, countryProvider.allCountries) == 'Asia').length;
             requirementsMet = count >= achievement.targetCount!;
           } else if (achievement.id == 'europe_20' || achievement.id == 'europe_10') {
-            final count = visitedCountryIsos.where((iso) => countryProvider.allCountries.firstWhere((c) => c.isoA3 == iso, orElse: () => countryProvider.allCountries.first).continent == 'Europe').length;
+            final count = visitedCountryIsos.where((iso) => _continentOf(iso, countryProvider.allCountries) == 'Europe').length;
             requirementsMet = count >= achievement.targetCount!;
           } else if (achievement.id == 'americas_10' || achievement.id == 'americas_5') {
-            final count = visitedCountryIsos.where((iso) => (countryProvider.allCountries.firstWhere((c) => c.isoA3 == iso, orElse: () => countryProvider.allCountries.first).continent == 'North America' || countryProvider.allCountries.firstWhere((c) => c.isoA3 == iso, orElse: () => countryProvider.allCountries.first).continent == 'South America')).length;
-            requirementsMet = count >= achievement.targetCount!;
+            final count = visitedCountryIsos.where((iso) => const {'North America', 'South America'}.contains(_continentOf(iso, countryProvider.allCountries))).length;
+            // 예전 계산(못 찾은 속령을 첫 국가인 미국으로 셈)으로 이미 받은 뱃지는 빼앗지 않는다.
+            final keep = achievement.isUnlocked && count + unplacedIsos.where((iso) => !const {'North America', 'South America'}.contains(_continentOf(iso, countryProvider.allCountries))).length >= achievement.targetCount!;
+            requirementsMet = count >= achievement.targetCount! || keep;
           } else if (achievement.id == 'continents_3' || achievement.id == 'continents_6' || achievement.id == 'continents_2' || achievement.id == 'continents_4' || achievement.id == 'continents_5') {
             final continents = <String>{};
             for (var iso in visitedCountryIsos) {
-              final country = countryProvider.allCountries.firstWhere((c) => c.isoA3 == iso, orElse: () => countryProvider.allCountries.first);
-              if (country.continent != null) continents.add(country.continent!);
+              final continent = _continentOf(iso, countryProvider.allCountries);
+              if (continent != null) continents.add(continent);
             }
-            requirementsMet = continents.length >= achievement.targetCount!;
+            requirementsMet = continents.length >= achievement.targetCount! ||
+                (achievement.isUnlocked && unplacedIsos.isNotEmpty && {...continents, 'North America'}.length >= achievement.targetCount!);
           } else {
             requirementsMet = visitedCount >= achievement.targetCount!;
           }
@@ -8704,17 +8752,22 @@ class BadgeProvider with ChangeNotifier {
         // [수정] 연맹 뱃지 로직: visitedAirlineCode3s와 ICAO Code 맵 사용
         if (achievement.id == 'skyteam_20') {
           final total = airlineAllianceCodes.values.where((v) => v == 'SkyTeam').length;
-          final count = airlineAllianceCodes.keys.where((code3) => airlineAllianceCodes[code3] == 'SkyTeam' && visitedAirlineCode3s.contains(code3)).length;
+          final flown = achievement.isUnlocked ? flownCode3s : visitedAirlineCode3s;
+          final count = airlineAllianceCodes.keys.where((code3) => airlineAllianceCodes[code3] == 'SkyTeam' && flown.contains(code3)).length;
           requirementsMet = count >= total;
         }
         if (achievement.id == 'oneworld_20') {
           final total = airlineAllianceCodes.values.where((v) => v == 'OneWorld').length;
-          final count = airlineAllianceCodes.keys.where((code3) => airlineAllianceCodes[code3] == 'OneWorld' && visitedAirlineCode3s.contains(code3)).length;
-          requirementsMet = count >= total;
+          final flown = achievement.isUnlocked ? flownCode3s : visitedAirlineCode3s;
+          final count = airlineAllianceCodes.keys.where((code3) => airlineAllianceCodes[code3] == 'OneWorld' && flown.contains(code3)).length;
+          // 목록에 나중에 넣은 스리랑카항공 때문에 이미 받은 뱃지를 빼앗지 않는다.
+          final addedLater = achievement.isUnlocked && !flown.contains('ALK') ? 1 : 0;
+          requirementsMet = count >= total - addedLater;
         }
         if (achievement.id == 'staralliance_20') {
           final total = airlineAllianceCodes.values.where((v) => v == 'Star Alliance').length;
-          final count = airlineAllianceCodes.keys.where((code3) => airlineAllianceCodes[code3] == 'Star Alliance' && visitedAirlineCode3s.contains(code3)).length;
+          final flown = achievement.isUnlocked ? flownCode3s : visitedAirlineCode3s;
+          final count = airlineAllianceCodes.keys.where((code3) => airlineAllianceCodes[code3] == 'Star Alliance' && flown.contains(code3)).length;
           requirementsMet = count >= total;
         }
       }
@@ -8750,7 +8803,7 @@ class BadgeProvider with ChangeNotifier {
 
         if (achievement.requiresCulturalLandmark && landmarksProvider != null) requirementsMet = landmarksProvider.allLandmarks.any((l) => l.visitDates.isNotEmpty && isCulturalLandmark(l.attributes));
         if (achievement.requiresNaturalLandmark && landmarksProvider != null) requirementsMet = landmarksProvider.allLandmarks.any((l) => l.visitDates.isNotEmpty && isNaturalLandmark(l.attributes));
-        if (achievement.requiresRating && landmarksProvider != null) requirementsMet = landmarksProvider.allLandmarks.any((l) => l.visitDates.isNotEmpty && l.rating != null && l.rating! > 0);
+        if (achievement.requiresRating && landmarksProvider != null) requirementsMet = landmarksProvider.allLandmarks.any((l) => l.rating != null && l.rating! > 0);
         if (achievement.requiresLandmarkCount != null) requirementsMet = visitedLandmarks.length >= achievement.requiresLandmarkCount!;
 
         if (achievement.targetCount != null && landmarksProvider != null) {
@@ -8768,7 +8821,7 @@ class BadgeProvider with ChangeNotifier {
       if (achievement.category == AchievementCategory.City) {
         if (achievement.requiresHome && cityProvider != null) requirementsMet = cityProvider.visitDetails.values.any((d) => d.isHome);
         if (achievement.requiresRating && cityProvider != null) requirementsMet = cityProvider.visitDetails.values.any((d) => d.rating > 0);
-        if (achievement.targetIsoCodes != null) requirementsMet = visitedCities.containsAll(achievement.targetIsoCodes!);
+        if (achievement.targetIsoCodes != null) requirementsMet = visitedCities.containsAll(achievement.targetIsoCodes!.map(cityKeyNow));
         if (achievement.targetCount != null && cityProvider != null) {
           if (achievement.id == 'both_hemispheres') {
             final hasN = cityProvider.allCities.any((c) => c != null && visitedCities.contains(c.name) && c.latitude > 0);
@@ -8784,6 +8837,8 @@ class BadgeProvider with ChangeNotifier {
           } else {
             requirementsMet = visitedCities.length >= achievement.targetCount!;
           }
+          // 구가 한 도시로 합쳐져 개수가 줄어도 이미 딴 배지는 그대로 둔다.
+          if (cityListV2Active && achievement.isUnlocked) requirementsMet = true;
         }
       }
 
@@ -8947,6 +9002,9 @@ class BadgeProvider with ChangeNotifier {
     }
     _currentRank = 'Rookie';
     _newlyUnlocked.clear();
+    _newlyPendingPremiumClaim.clear();
+    // 서버 목록을 다시 읽어 채운다. 남겨 두면 초기화 뒤 다시 딴 뱃지의 팝업이 안 뜬다.
+    _knownUnlockedIds.clear();
     _newRankUnlocked = null;
     await _loadUnlockedBadges();
   }

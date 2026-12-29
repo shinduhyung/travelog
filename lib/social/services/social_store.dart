@@ -13,6 +13,11 @@ class SocialStore extends ChangeNotifier {
   SocialStore(User this.user) : uid = user.uid {
     _repo = SocialRepository.instance;
     _meSub = _repo.watchProfile(uid).listen((p) {
+      // 내가 방금 쓴 서버 시각(updatedAt)이 비어 있다가 채워지는 순간이 서버의 현재 시각이다
+      final written = p?.updatedAt;
+      if (written != null && me != null && me!.updatedAt == null) {
+        _clockOffsetMs = written.millisecondsSinceEpoch - DateTime.now().millisecondsSinceEpoch;
+      }
       me = p;
       meLoaded = true;
       notifyListeners();
@@ -83,7 +88,13 @@ class SocialStore extends ChangeNotifier {
   /// 나 + 친구 (랭킹용)
   List<SocialProfile> get everyone => [?me, ...friends];
 
-  static int get _now => DateTime.now().millisecondsSinceEpoch;
+  /// 서버 시각 - 기기 시각. 기기 시계가 틀려도 대결 신청이 만료로 보이지 않게 한다.
+  int _clockOffsetMs = 0;
+
+  int get _now => DateTime.now().millisecondsSinceEpoch + _clockOffsetMs;
+
+  /// 지금 서버 시각 (추정)
+  int get serverNowMs => _now;
 
   /// 친구가 보낸, 아직 수락하지 않은 대결 신청
   List<Duel> get incomingInvites => duels.where((d) => d.createdBy != uid && d.inviteOpen(_now)).toList();
@@ -118,9 +129,15 @@ class SocialStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> sync() async {
-    final user = this.user;
-    if (syncing || user == null) return;
+  Future<void>? _running;
+
+  Future<void> sync() {
+    if (syncing || user == null) return Future.value();
+    return _running = _sync().whenComplete(() => _running = null);
+  }
+
+  Future<void> _sync() async {
+    final user = this.user!;
     syncing = true;
     syncError = null;
     notifyListeners();
@@ -140,18 +157,27 @@ class SocialStore extends ChangeNotifier {
   Future<void> setPrivacy(PrivacySettings privacy) async {
     final user = this.user;
     if (user == null) return;
-    syncing = true;
-    notifyListeners();
-    try {
+    await _repo.updatePrivacy(user, privacy);
+    // 진행 중이던 동기화는 옛 공개 설정으로 쓸 수 있으므로 끝난 뒤 한 번 더 숨긴다
+    final running = _running;
+    if (running != null) {
+      await running;
       await _repo.updatePrivacy(user, privacy);
-    } finally {
-      syncing = false;
-      notifyListeners();
     }
+    await sync();
+  }
+
+  bool _disposed = false;
+
+  @override
+  void notifyListeners() {
+    // 로그아웃으로 정리된 뒤 끝난 동기화가 알림을 보내지 않게 한다
+    if (!_disposed) super.notifyListeners();
   }
 
   @override
   void dispose() {
+    _disposed = true;
     _meSub?.cancel();
     _friendsSub?.cancel();
     _duelsSub?.cancel();

@@ -24,6 +24,10 @@ class AirportVisitEntry {
   // ▼▼▼▼▼▼▼▼▼▼ YEOGIYA ▼▼▼▼▼▼▼▼▼▼
   // ⭐️ 추가: 라운지 체류 시간 (분)
   int? loungeDurationInMinutes;
+
+  // 이 이용에 대한 메모 및 사진
+  String? memo;
+  List<String> photos;
   // ▲▲▲▲▲▲▲▲▲▲ YEOGIYA ▲▲▲▲▲▲▲▲▲▲
 
 
@@ -39,20 +43,18 @@ class AirportVisitEntry {
     this.loungeMemo,
     this.loungePhotos = const [],
     this.loungeDurationInMinutes, // ⭐️ 생성자에 추가
+    this.memo,
+    this.photos = const [],
   });
 
   DateTime? get date {
-    if (year == null && month == null && day == null) {
+    if (year == null) {
       return null;
     }
-    final validYear = year ?? 1900;
-    final validMonth = month ?? 1;
-    final validDay = day ?? 1;
-    try {
-      return DateTime(validYear, validMonth, validDay);
-    } catch (e) {
-      return null;
-    }
+    final validMonth = (month ?? 1).clamp(1, 12);
+    final maxDay = DateUtils.getDaysInMonth(year!, validMonth);
+    final validDay = (day ?? 1).clamp(1, maxDay);
+    return DateTime(year!, validMonth, validDay);
   }
 
   factory AirportVisitEntry.fromJson(Map<String, dynamic> json) {
@@ -68,6 +70,8 @@ class AirportVisitEntry {
       loungeMemo: json['loungeMemo'] as String?,
       loungePhotos: List<String>.from(json['loungePhotos'] ?? []),
       loungeDurationInMinutes: json['loungeDurationInMinutes'] as int?,
+      memo: json['memo'] as String?,
+      photos: List<String>.from(json['photos'] ?? []),
     );
   }
 
@@ -84,6 +88,8 @@ class AirportVisitEntry {
       'loungeMemo': loungeMemo,
       'loungePhotos': loungePhotos,
       'loungeDurationInMinutes': loungeDurationInMinutes,
+      if (memo != null) 'memo': memo,
+      if (photos.isNotEmpty) 'photos': photos,
     };
   }
 }

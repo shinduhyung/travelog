@@ -65,6 +65,8 @@ async function handlePlayLifecycle(db, { type, purchaseToken, sub }) {
     // 체험 단계가 끝나고 정가 단계로 넘어갔는지 확인 (문서 예시상 offerPhase: freeTrial → basePrice).
     const phase = sub?.lineItems?.[0]?.offerPhase;
     if (phase && phase.freeTrial) return "renewed-but-still-free-trial";
+    // 구글 조회에 실패했으면 전환으로 확정하지 않는다. 매일 점검(reconcile)이 실제 상태를 보고 맞춘다.
+    if (!sub) return "renewed-unverified";
     await patch(db, found.id, { status: "paid", convertedAt: now, lastEvent: "RENEWED" });
     return phase?.basePrice ? "converted(basePrice)" : "converted(phase-unknown)";
   }
@@ -83,6 +85,23 @@ async function handlePlayLifecycle(db, { type, purchaseToken, sub }) {
     return "refunded";
   }
   return "type-ignored";
+}
+
+// 취소·환불된 주문 알림(voidedPurchaseNotification). 구독은 유지한 채 금액만 환불하면 REVOKED가 오지 않는다.
+// 전환 결제 주문이 전액 환불된 경우만 refunded로 바꾸고, 이후 갱신분 환불은 첫 전환에 영향을 주지 않는다.
+// 전환 결제 주문 = 체험으로 시작했으면 첫 갱신("<최초 주문번호>..0"), 체험 없이 결제했으면 최초 주문.
+async function handlePlayVoided(db, { orderId, purchaseToken, productType, refundType }) {
+  if (Number(productType) !== 1) return "not-a-subscription";
+  if (Number(refundType) === 2) return "partial-refund-ignored";
+  if (!orderId || !purchaseToken) return "no-order";
+  const found = await findByField(db, "purchaseToken", purchaseToken);
+  if (!found) return "no-event-for-token";
+  const ev = found.data;
+  if (ev.status !== "paid" && ev.status !== "trial") return `voided-ignored(status=${ev.status})`;
+  const startedPaid = ev.status === "paid" && !ev.convertedAt;
+  if (orderId !== (startedPaid ? found.id : `${found.id}..0`)) return "not-the-conversion-order";
+  await patch(db, found.id, { status: "refunded", refundedAt: Timestamp.now(), lastEvent: "VOIDED" });
+  return "refunded";
 }
 
 // ── 애플 (App Store Server Notifications V2) ─────────────────────────────────
@@ -151,8 +170,18 @@ async function handleAppleLifecycle(db, { type, subtype, tx, sandbox }) {
     return data.status === "trial" ? "expired-without-conversion" : "expired-after-paid";
   }
   if (type === "REFUND" || type === "REVOKE") {
-    await patch(db, key, { status: "refunded", refundedAt: now, lastEvent: type });
+    await patch(db, key, { status: "refunded", refundedAt: now, lastEvent: type,
+      ...(data.status !== "refunded" ? { statusBeforeRefund: data.status } : {}) });
     return "refunded";
+  }
+  if (type === "REFUND_REVERSED") {
+    if (data.status !== "refunded") return `refund-reversed-ignored(status=${data.status})`;
+    let before = data.statusBeforeRefund ?? (data.convertedAt ? "paid" : null);
+    if (!before) return "refund-reversed-unknown";
+    if (before === "trial" && data.endedAt) before = "expired"; // 환불 처리 중에 끝난 체험
+    const del = admin.firestore.FieldValue.delete();
+    await patch(db, key, { status: before, refundedAt: del, statusBeforeRefund: del, lastEvent: type });
+    return `refund-reversed(${before})`;
   }
   return "type-ignored";
 }
@@ -178,4 +207,4 @@ function decidePlayReconcile(ev, sub, now = Timestamp.now()) {
   return { patch: null, result: "phase-unknown" };
 }
 
-module.exports = { findPartner, createEvent, handlePlayLifecycle, handleAppleLifecycle, decidePlayReconcile, PLAY, COLLECTION };
+module.exports = { findPartner, createEvent, handlePlayLifecycle, handlePlayVoided, handleAppleLifecycle, decidePlayReconcile, PLAY, COLLECTION };

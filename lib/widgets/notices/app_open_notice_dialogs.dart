@@ -8,7 +8,13 @@ import 'package:jidoapp/widgets/unesco_temple_art.dart';
 import 'package:jidoapp/providers/country_provider.dart';
 import 'package:jidoapp/providers/landmarks_provider.dart';
 import 'package:jidoapp/services/app_open_notices.dart';
+import 'package:jidoapp/services/christmas_campaign.dart';
+import 'package:jidoapp/services/new_year_theme.dart';
 import 'package:jidoapp/services/subscription_service.dart';
+import 'package:jidoapp/utils/city_changes.dart';
+import 'package:jidoapp/utils/city_content_name.dart';
+import 'package:jidoapp/utils/city_list_v2.dart';
+import 'package:jidoapp/widgets/city_change_art.dart';
 import 'package:jidoapp/widgets/christmas/christmas_header.dart';
 import 'package:provider/provider.dart';
 
@@ -334,6 +340,68 @@ class NewCitiesDialog extends StatelessWidget {
   }
 }
 
+/// What the new city list did to this traveller's own cities.
+class CityChangesDialog extends StatelessWidget {
+  const CityChangesDialog({super.key, required this.changes, required this.now, required this.isoOf});
+  final CityChanges changes;
+
+  /// Cities visited, counted the new way.
+  final int now;
+  final String? Function(String key) isoOf;
+
+  Widget _line(IconData icon, String text) => Padding(
+    padding: const EdgeInsets.only(top: 10),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Icon(icon, size: 19, color: const Color(0xFFF08A24)),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Text(text, style: _bodyStyle.copyWith(height: 1.35, color: _ink, fontWeight: FontWeight.w600)),
+        ),
+      ],
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    Localizations.maybeLocaleOf(context);
+    final group = changes.merged.entries.firstOrNull;
+    final names = changes.names;
+    String? joined;
+    if (group != null) {
+      final first = plainCityName(group.value.first.from), to = cityLabel(group.key);
+      final others = group.value.length - 1;
+      joined = others == 0
+          ? tr('$first is now part of $to', entities: [first, to])
+          : tr('$first and $others more are now part of $to', entities: [first, to]);
+    }
+    return _NoticeFrame(
+      color: const Color(0xFFF08A24),
+      header: CityChangeArt(changes: changes, isoOf: isoOf),
+      title: tr('Your city list was updated'),
+      body: Column(
+        children: [
+          Text(
+            tr('It now follows the latest official city boundaries.'),
+            textAlign: TextAlign.center,
+            style: _bodyStyle,
+          ),
+          const SizedBox(height: 4),
+          if (joined != null) _line(Icons.call_merge_rounded, joined),
+          if (names.firstOrNull case (final old, final name))
+            _line(Icons.edit_rounded, tr('$old is now called $name', entities: [old, name])),
+          if (now != changes.before)
+            _line(Icons.location_city_rounded, tr('Your city count goes from ${changes.before} to $now')),
+          if (joined != null)
+            _line(Icons.tune_rounded, tr('You can keep any of these places separate')),
+        ],
+      ),
+      action: tr('See my changes'),
+    );
+  }
+}
+
 /// Three pictures fanned out like postcards on a gradient.
 class _FanHeader extends StatelessWidget {
   const _FanHeader({required this.pictures, required this.colors});
@@ -536,15 +604,26 @@ class ChristmasSaleDialog extends StatelessWidget {
 
   Widget _content(BuildContext context) {
     Localizations.maybeLocaleOf(context);
+    final newYear = offer.season == SaleSeason.newYear;
+    final color = newYear ? NewYearTheme.teal : ChristmasColors.red;
     return _NoticeFrame(
-      color: ChristmasColors.red,
-      header: const Stack(
+      color: color,
+      header: Stack(
         fit: StackFit.expand,
         children: [
-          ChristmasHeaderBackground(),
+          if (newYear)
+            const Image(
+              image: AssetImage(NewYearTheme.header),
+              fit: BoxFit.cover,
+              excludeFromSemantics: true,
+            )
+          else
+            const ChristmasHeaderBackground(),
           Center(
             child: Image(
-              image: AssetImage('assets/christmas/plane_santa.png'),
+              image: AssetImage(
+                newYear ? NewYearTheme.plane : 'assets/christmas/plane_santa.png',
+              ),
               height: 92,
             ),
           ),
@@ -574,16 +653,16 @@ class ChristmasSaleDialog extends StatelessWidget {
               ),
               Text(
                 offer.sale.price,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 26,
                   fontWeight: FontWeight.w800,
-                  color: ChristmasColors.red,
+                  color: color,
                 ),
               ),
             ],
           ),
           const SizedBox(height: 4),
-          Text(tr('Until Dec 31'), style: _bodyStyle),
+          Text(tr(offer.untilLabel), style: _bodyStyle),
         ],
       ),
       action: tr('Upgrade now'),

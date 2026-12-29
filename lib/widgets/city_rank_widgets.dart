@@ -12,6 +12,7 @@ import 'package:jidoapp/l10n/app_localizations.dart';
 import 'package:jidoapp/models/city_model.dart';
 import 'package:jidoapp/providers/country_provider.dart';
 import 'package:provider/provider.dart';
+import 'package:jidoapp/utils/city_list_v2.dart';
 
 const Color _ink = Color(0xFF141414);
 const Color _inkLight = Color(0xFFA5A5A0);
@@ -245,7 +246,7 @@ class CityRankRow extends StatelessWidget {
               const SizedBox(width: 9),
             ],
             Expanded(
-              child: Text(city.name,
+              child: Text(cityLabel(city.name),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(fontSize: 15, fontWeight: visited ? FontWeight.w800 : FontWeight.w500, color: _ink)),

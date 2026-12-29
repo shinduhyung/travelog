@@ -1,8 +1,12 @@
 // lib/screens/passport_screen.dart
 
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:jidoapp/flight_plus/flight_plus.dart';
+import 'package:jidoapp/flight_plus/passport_screen.dart' as flight;
 import 'package:jidoapp/utils/app_date_picker.dart';
+import 'package:jidoapp/utils/record_loading.dart';
 import 'package:jidoapp/l10n/app_localizations.dart';
 import 'package:jidoapp/models/country_model.dart';
 import 'package:cached_network_image/cached_network_image.dart';
@@ -12,7 +16,8 @@ import 'package:jidoapp/providers/passport_provider.dart';
 import 'package:jidoapp/screens/passport_visa_detail_screen.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:jidoapp/services/user_doc_loader.dart';
+import 'package:jidoapp/services/user_records.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
 class PassportScreen extends StatefulWidget {
@@ -90,26 +95,44 @@ class _PassportScreenState extends State<PassportScreen> {
   String? _selectedSex;
 
   final List<_UserPassportInfo> _userPassports = [];
+  final Completer<void> _localLoaded = Completer<void>();
 
   final _searchController = TextEditingController();
   String _searchQuery = '';
 
-  // [Update] Added FRO (Faroe Islands) and GRL (Greenland) to DNK (Denmark)
-  static const Map<String, Set<String>> _sovereignTerritories = {
-    'USA': {'GUM', 'MNP', 'PRI', 'VIR'},
-    'FRA': {'BLM', 'MAF', 'NCL', 'PYF', 'SPM', 'WLF'},
-    'NLD': {'ABW', 'CUW', 'SXM'},
-    'NZL': {'COK', 'NIU'},
-    'AUS': {'NFK'},
-    'FIN': {'ALA'},
-    'GBR': {'GGY', 'IMN', 'JEY', 'GIB'},
-    'DNK': {'FRO', 'GRL'}, // [Added] Danish territories
-  };
+  static User? _currentUser() {
+    try {
+      return FirebaseAuth.instance.currentUser;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static List<Country> _rawCountriesOf(CountryProvider provider) {
+    try {
+      return provider.rawCountries;
+    } on NoSuchMethodError {
+      return provider.allCountries;
+    }
+  }
+
+  static List<_UserPassportInfo> _decodePassports(String? raw) {
+    if (raw == null || raw.trim().isEmpty) return const [];
+    final decoded = jsonDecode(raw);
+    if (decoded is! List) return const [];
+    return [
+      for (final e in decoded)
+        if (e is Map<String, dynamic>) _UserPassportInfo.fromJson(e),
+    ];
+  }
+
+  String _encodePassports() =>
+      jsonEncode(_userPassports.map((p) => p.toJson()).toList());
 
   @override
   void initState() {
     super.initState();
-    _loadSavedPassports();
+    unawaited(_loadSavedPassports());
     _searchController.addListener(() {
       setState(() {
         _searchQuery = _searchController.text;
@@ -131,94 +154,98 @@ class _PassportScreenState extends State<PassportScreen> {
 
   // ── SharedPreferences + Firestore Load ────────────────────────────────────
   Future<void> _loadSavedPassports() async {
+    SharedPreferences? prefs;
     try {
-      final prefs = await SharedPreferences.getInstance();
-      final user = FirebaseAuth.instance.currentUser;
-
-      List<_UserPassportInfo> loaded = [];
-
-      if (user != null) {
-        // 로그인 상태: Firestore 우선, 실패 시 로컬 fallback
-        try {
-          final doc = await FirebaseFirestore.instance
-              .collection('users')
-              .doc(user.uid)
-              .get()
-              .timeout(const Duration(seconds: 5));
-
-          if (doc.exists && doc.data()!.containsKey('userPassports')) {
-            final String serverJson = doc.data()!['userPassports'];
-            final List<dynamic> decoded = jsonDecode(serverJson);
-            loaded = decoded
-                .map((e) => _UserPassportInfo.fromJson(e as Map<String, dynamic>))
-                .toList();
-            // 서버 데이터를 로컬에도 동기화
-            await prefs.setString(_prefsKey, serverJson);
-          } else {
-            // Firestore에 없으면 로컬에서 로드 후 서버에 업로드
-            final String? localJson = prefs.getString(_prefsKey);
-            if (localJson != null) {
-              final List<dynamic> decoded = jsonDecode(localJson);
-              loaded = decoded
-                  .map((e) => _UserPassportInfo.fromJson(e as Map<String, dynamic>))
-                  .toList();
-            }
-          }
-        } catch (e) {
-          print('Firestore passport load failed, using local: $e');
-          final String? localJson = prefs.getString(_prefsKey);
-          if (localJson != null) {
-            final List<dynamic> decoded = jsonDecode(localJson);
-            loaded = decoded
-                .map((e) => _UserPassportInfo.fromJson(e as Map<String, dynamic>))
-                .toList();
-          }
-        }
-      } else {
-        // 비로그인: 로컬만
-        final String? localJson = prefs.getString(_prefsKey);
-        if (localJson != null) {
-          final List<dynamic> decoded = jsonDecode(localJson);
-          loaded = decoded
-              .map((e) => _UserPassportInfo.fromJson(e as Map<String, dynamic>))
-              .toList();
-        }
-      }
-
-      if (mounted && loaded.isNotEmpty) {
+      prefs = await SharedPreferences.getInstance();
+      final localRaw = prefs.getString(_prefsKey);
+      if (mounted) {
+        final mergedLocal = putEditsOnLoaded(
+          _prefsKey,
+          '[]',
+          localRaw,
+          _encodePassports(),
+        ) as String?;
+        final loaded = _decodePassports(mergedLocal);
         setState(() {
-          _userPassports.addAll(loaded);
+          _userPassports
+            ..clear()
+            ..addAll(loaded);
         });
       }
     } catch (e) {
-      print('Error loading saved passports: $e');
+      debugPrint('Error loading local passports: $e');
+    } finally {
+      if (!_localLoaded.isCompleted) _localLoaded.complete();
+    }
+
+    final user = _currentUser();
+    if (prefs == null || user == null || !UserRecords.instance.canUseServer(user.uid)) {
+      return;
+    }
+
+    final beforeServer = _encodePassports();
+    try {
+      final doc = await UserDocLoader.instance.load(user.uid);
+      if (!mounted) return;
+      final serverData = doc.data();
+      final serverRaw = serverData?[_prefsKey] as String?;
+      final nowEncoded = _encodePassports();
+
+      // 읽는 동안 사용자가 고쳤거나 오프라인 보류 저장이 생겼으면 사용자 편집을 지킨다.
+      if (nowEncoded != beforeServer || !UserRecords.instance.canUseServer(user.uid)) {
+        final merged = putEditsOnLoaded(
+          _prefsKey,
+          beforeServer,
+          serverRaw,
+          nowEncoded,
+        ) as String?;
+        final next = _decodePassports(merged);
+        setState(() {
+          _userPassports
+            ..clear()
+            ..addAll(next);
+        });
+        await _persistPassports();
+        return;
+      }
+
+      if (!doc.exists) return;
+
+      final remoteItems = _decodePassports(serverRaw);
+      if (remoteItems.isEmpty) {
+        await prefs.remove(_prefsKey);
+      } else {
+        await prefs.setString(_prefsKey, serverRaw!);
+      }
+      if (mounted) {
+        setState(() {
+          _userPassports
+            ..clear()
+            ..addAll(remoteItems);
+        });
+      }
+    } catch (e) {
+      debugPrint('Firestore passport load failed, keeping local: $e');
     }
   }
 
   // ── SharedPreferences + Firestore Save ────────────────────────────────────
   Future<void> _persistPassports() async {
     try {
+      await _localLoaded.future;
       final prefs = await SharedPreferences.getInstance();
-      final String encoded = jsonEncode(_userPassports.map((p) => p.toJson()).toList());
+      final String encoded = _encodePassports();
 
       // 로컬 저장
       await prefs.setString(_prefsKey, encoded);
 
       // Firestore 저장 (로그인 상태일 때만, 백그라운드)
-      final user = FirebaseAuth.instance.currentUser;
+      final user = _currentUser();
       if (user != null) {
-        FirebaseFirestore.instance
-            .collection('users')
-            .doc(user.uid)
-            .set({
-          'userPassports': encoded,
-          'lastUpdated': FieldValue.serverTimestamp(),
-        }, SetOptions(merge: true)).catchError((e) {
-          print('Firestore passport save failed: $e');
-        });
+        UserRecords.instance.write(user.uid, {_prefsKey: encoded});
       }
     } catch (e) {
-      print('Error persisting passports: $e');
+      debugPrint('Error persisting passports: $e');
     }
   }
 
@@ -248,27 +275,53 @@ class _PassportScreenState extends State<PassportScreen> {
   @override
   Widget build(BuildContext context) {
     Localizations.maybeLocaleOf(context);
+    final canPop = Navigator.canPop(context);
     return DefaultTabController(
-      length: 2,
+      length: kFlightPlus ? 3 : 2,
       child: Scaffold(
         backgroundColor: Colors.white,
         body: SafeArea(
           child: Column(
             children: [
-               TabBar(
-                labelColor: purple,
-                unselectedLabelColor: Colors.grey,
-                indicatorColor: purple,
-                indicatorWeight: 3,
-                labelStyle: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
-                tabs: [
-                  Tab(text: tr('My Passport')),
-                  Tab(text: tr('Global Rankings')),
-                ],
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  border: Border(
+                    bottom: BorderSide(color: Colors.grey.shade200),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    if (canPop)
+                      const SizedBox(
+                        width: 40,
+                        child: BackButton(color: Colors.black87),
+                      ),
+                    Expanded(
+                      child: TabBar(
+                        labelColor: purple,
+                        unselectedLabelColor: Colors.grey,
+                        indicatorColor: purple,
+                        indicatorWeight: 3,
+                        dividerColor: Colors.transparent,
+                        labelPadding: kFlightPlus ? const EdgeInsets.symmetric(horizontal: 6) : null,
+                        labelStyle: TextStyle(fontWeight: FontWeight.bold, fontSize: kFlightPlus ? 14 : 15),
+                        tabs: [
+                          for (final label in [
+                            if (kFlightPlus) tr('Flight Passport'),
+                            tr('My Passport'),
+                            tr('Global Rankings'),
+                          ])
+                            Tab(child: FittedBox(fit: BoxFit.scaleDown, child: Text(label, maxLines: 1))),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
               ),
               Expanded(
                 child: TabBarView(
                   children: [
+                    if (kFlightPlus) const flight.PassportScreen(embedded: true),
                     _buildMyPassportTab(context),
                     _buildPassportRankingTab(context),
                   ],
@@ -291,7 +344,7 @@ class _PassportScreenState extends State<PassportScreen> {
         }
 
         final selectedPassportData = passportProvider.selectedPassportData;
-        final allCountries = countryProvider.allCountries;
+        final allCountries = _rawCountriesOf(countryProvider);
 
         final Map<String, DestinationVisaInfo> visaInfoMap = {
           for (var info in selectedPassportData?.visaRequirements ?? [])
@@ -375,7 +428,9 @@ class _PassportScreenState extends State<PassportScreen> {
             ),
             child: DropdownButtonHideUnderline(
               child: DropdownButton<String>(
-                value: provider.selectedPassportIso,
+                borderRadius: BorderRadius.circular(16),
+                value: data == null ? null : provider.selectedPassportIso,
+                hint: Text(tr(displayName), overflow: TextOverflow.ellipsis),
                 isExpanded: true,
                 icon: const Icon(Icons.keyboard_arrow_down_rounded, color: purple),
                 menuMaxHeight: 400,
@@ -537,19 +592,19 @@ class _PassportScreenState extends State<PassportScreen> {
             TextFormField(
               controller: _surnameController,
               decoration: _inputDecoration('Surname', Icons.person_outline),
-              validator: (value) => (value == null || value.isEmpty) ? 'Required' : null,
+              validator: (value) => (value == null || value.isEmpty) ? tr('Required') : null,
             ),
             const SizedBox(height: 12),
             TextFormField(
               controller: _givenNamesController,
               decoration: _inputDecoration('Given Names', Icons.person_outline),
-              validator: (value) => (value == null || value.isEmpty) ? 'Required' : null,
+              validator: (value) => (value == null || value.isEmpty) ? tr('Required') : null,
             ),
             const SizedBox(height: 12),
             TextFormField(
               controller: _passportNumberController,
               decoration: _inputDecoration('Passport No.', Icons.badge_outlined),
-              validator: (value) => (value == null || value.isEmpty) ? 'Required' : null,
+              validator: (value) => (value == null || value.isEmpty) ? tr('Required') : null,
             ),
             const SizedBox(height: 12),
             Row(
@@ -560,12 +615,13 @@ class _PassportScreenState extends State<PassportScreen> {
                     decoration: _inputDecoration('Birth', Icons.cake_outlined),
                     readOnly: true,
                     onTap: () => _selectDate(_dobController, isDob: true),
-                    validator: (value) => (value == null || value.isEmpty) ? 'Required' : null,
+                    validator: (value) => (value == null || value.isEmpty) ? tr('Required') : null,
                   ),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
                   child: DropdownButtonFormField<String>(
+                    borderRadius: BorderRadius.circular(16),
                     isExpanded: true,
                     value: _selectedSex,
                     decoration: _inputDecoration('Sex', Icons.wc_outlined),
@@ -580,7 +636,7 @@ class _PassportScreenState extends State<PassportScreen> {
                         _selectedSex = newValue;
                       });
                     },
-                    validator: (value) => (value == null) ? 'Required' : null,
+                    validator: (value) => (value == null) ? tr('Required') : null,
                   ),
                 ),
               ],
@@ -594,7 +650,7 @@ class _PassportScreenState extends State<PassportScreen> {
                     decoration: _inputDecoration('Issue', Icons.calendar_today_outlined),
                     readOnly: true,
                     onTap: () => _selectDate(_issueDateController, isIssueDate: true),
-                    validator: (value) => (value == null || value.isEmpty) ? 'Required' : null,
+                    validator: (value) => (value == null || value.isEmpty) ? tr('Required') : null,
                   ),
                 ),
                 const SizedBox(width: 12),
@@ -604,7 +660,7 @@ class _PassportScreenState extends State<PassportScreen> {
                     decoration: _inputDecoration('Expiry', Icons.event_busy_outlined),
                     readOnly: true,
                     onTap: () => _selectDate(_expiryController),
-                    validator: (value) => (value == null || value.isEmpty) ? 'Required' : null,
+                    validator: (value) => (value == null || value.isEmpty) ? tr('Required') : null,
                   ),
                 ),
               ],
@@ -647,11 +703,11 @@ class _PassportScreenState extends State<PassportScreen> {
       last = DateTime.now();
     } else if (isIssueDate) {
       initial = DateTime.now().subtract(const Duration(days: 365 * 2));
-      first = DateTime(2000);
+      first = DateTime(1950);
       last = DateTime.now();
     } else {
       initial = DateTime.now().add(const Duration(days: 365 * 10));
-      first = DateTime.now();
+      first = DateTime(1950);
       last = DateTime(2100);
     }
 
@@ -674,7 +730,7 @@ class _PassportScreenState extends State<PassportScreen> {
       },
     );
 
-    if (picked != null) {
+    if (picked != null && mounted) {
       setState(() {
         controller.text =
         "${picked.year}-${picked.month.toString().padLeft(2, '0')}-${picked.day.toString().padLeft(2, '0')}";
@@ -759,13 +815,13 @@ class _PassportScreenState extends State<PassportScreen> {
               child: const Icon(Icons.person_rounded, color: purple),
             ),
             title: Text(
-              tr(passport.passportNumber),
+              passport.passportNumber,
               style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
             ),
             subtitle: Padding(
               padding: const EdgeInsets.only(top: 4),
               child: Text(
-                tr('${passport.surname.toUpperCase()}, ${passport.givenNames}\nExpires: ${passport.expiryDate}'),
+                '${passport.surname.toUpperCase()}, ${passport.givenNames}\n${tr('Expires: ${passport.expiryDate}')}',
                 style: TextStyle(color: Colors.grey[600], fontSize: 13, height: 1.4),
               ),
             ),
@@ -793,7 +849,7 @@ class _PassportScreenState extends State<PassportScreen> {
           return const Center(child: CircularProgressIndicator(color: purple));
         }
 
-        final allCountries = countryProvider.allCountries;
+        final allCountries = _rawCountriesOf(countryProvider);
         final myPassportIso = passportProvider.selectedPassportIso;
 
         const hiddenTerritories = PassportProvider.rankingHiddenIsos;
@@ -866,14 +922,9 @@ class _PassportScreenState extends State<PassportScreen> {
                   final displayName =
                       countryProvider.isoToCountryNameMap[passportIso] ?? passportData.passportName;
 
-                  bool isMyPassport = (passportIso == myPassportIso);
-
-                  if (!isMyPassport) {
-                    final territorySet = _sovereignTerritories[passportIso];
-                    if (territorySet != null && territorySet.contains(myPassportIso)) {
-                      isMyPassport = true;
-                    }
-                  }
+                  final bool isMyPassport =
+                      PassportProvider.issuerOf(passportIso) ==
+                      PassportProvider.issuerOf(myPassportIso);
 
                   return Container(
                     margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),

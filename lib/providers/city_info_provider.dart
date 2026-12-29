@@ -18,13 +18,10 @@ class CityInfoProvider with ChangeNotifier {
 
   Future<void> _loadCityInfo() async {
     try {
-      final String jsonString =
-      await rootBundle.loadString('assets/city_info.json');
-      final Map<String, dynamic> decoded = json.decode(jsonString);
-      _cityInfoMap = decoded.map(
-            (key, value) =>
-            MapEntry(key, CityInfo.fromJson(value as Map<String, dynamic>)),
+      final String jsonString = await rootBundle.loadString(
+        'assets/city_info.json',
       );
+      _cityInfoMap = await compute(_decodeCityInfo, jsonString);
     } catch (e) {
       debugPrint('Error loading city_info.json: $e');
     } finally {
@@ -33,12 +30,19 @@ class CityInfoProvider with ChangeNotifier {
     }
   }
 
-  /// Look up by city name — converts to snake_case key automatically.
-  /// e.g. "New York" → "new_york", "São Paulo" → "so_paulo"
+  /// Uses the app's raw city key, including any numeric suffix.
   CityInfo? getByName(String cityName) {
     final key = _toKey(cityName);
     return _cityInfoMap[key];
   }
 
   String _toKey(String name) => name.toLowerCase().trim();
+}
+
+Map<String, CityInfo> _decodeCityInfo(String text) {
+  final data = jsonDecode(text) as Map<String, dynamic>;
+  return data.map(
+    (key, value) =>
+        MapEntry(key, CityInfo.fromJson(value as Map<String, dynamic>)),
+  );
 }

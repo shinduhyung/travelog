@@ -7,27 +7,29 @@ import 'package:jidoapp/models/visa_data_model.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 // Firebase Imports
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:jidoapp/services/user_doc_loader.dart';
+import 'package:jidoapp/services/user_records.dart';
+import 'package:jidoapp/utils/record_loading.dart';
 
-class PassportProvider with ChangeNotifier {
-  final FirebaseFirestore _firestore = FirebaseFirestore.instance;
+class PassportProvider with ChangeNotifier, RecordLoading {
   final FirebaseAuth _auth = FirebaseAuth.instance;
 
   Map<String, PassportData> _passportDataMap = {};
   bool _isLoading = true;
-  String _selectedPassportIso = 'KOR';
+
+  /// 저장된 선택. 아직 고른 적이 없으면 null이고 화면에는 KOR이 보인다.
+  String? _pickedIso;
 
   Map<String, PassportData> get passportDataMap => _passportDataMap;
   bool get isLoading => _isLoading;
-  String get selectedPassportIso => _selectedPassportIso;
-  PassportData? get selectedPassportData => _passportDataMap[_selectedPassportIso];
+  String get selectedPassportIso => _pickedIso ?? 'KOR';
+  PassportData? get selectedPassportData => _passportDataMap[selectedPassportIso];
 
   // Mapping Territories to Sovereign States (Visa policy matches 100%)
   static const Map<String, String> _territoryMapping = {
     // USA Territories
-    'GUM': 'USA', 'MNP': 'USA', 'PRI': 'USA', 'VIR': 'USA',
+    'ASM': 'USA', 'GUM': 'USA', 'MNP': 'USA', 'PRI': 'USA', 'VIR': 'USA',
 
     // France Territories
     'BLM': 'FRA', 'MAF': 'FRA', 'NCL': 'FRA', 'PYF': 'FRA',
@@ -47,29 +49,65 @@ class PassportProvider with ChangeNotifier {
 
     // UK Crown Dependencies
     'GGY': 'GBR', 'IMN': 'GBR', 'JEY': 'GBR',
+
+    // UK Overseas Territories (British citizens since 2002)
+    'AIA': 'GBR', 'BMU': 'GBR', 'CYM': 'GBR', 'FLK': 'GBR', 'GIB': 'GBR',
+    'MSR': 'GBR', 'PCN': 'GBR', 'SHN': 'GBR', 'TCA': 'GBR', 'VGB': 'GBR',
+
+    // Denmark Territories
+    'FRO': 'DNK', 'GRL': 'DNK',
   };
 
   /// The country whose passport someone from [iso] holds.
   static String issuerOf(String iso) => _territoryMapping[iso] ?? iso;
 
+  /// Whether [destinationIso] is the home country or a shared-passport
+  /// territory of [passportIso] (shown as [VisaStatus.home] on the visa map).
+  static bool isHomeDestination(String passportIso, String destinationIso) {
+    final p = passportIso.toUpperCase();
+    final d = destinationIso.toUpperCase();
+    final issuer = issuerOf(p);
+    if (d == p || issuerOf(d) == issuer) return true;
+    return (issuer == 'MAR' && d == 'ESH') || (p == 'ESH' && d == 'MAR');
+  }
+
   // Territories left out of the Global Rankings list (they share their sovereign's passport)
   static const Set<String> rankingHiddenIsos = {
-    'GUM', 'MNP', 'PRI', 'VIR',
+    'ASM', 'GUM', 'MNP', 'PRI', 'VIR',
     'BLM', 'MAF', 'NCL', 'PYF', 'SPM', 'WLF',
     'ABW', 'CUW', 'SXM',
     'COK', 'NIU',
     'NFK',
     'ALA',
     'GGY', 'IMN', 'JEY', 'GIB',
+    'AIA', 'BMU', 'CYM', 'FLK', 'MSR', 'PCN', 'SHN', 'TCA', 'VGB',
     'FRO', 'GRL',
   };
 
   // Drawn as part of their sovereign state, so they never appear as a destination.
-  static const Set<String> _notOnMap = {'BES', 'GLP', 'GUF', 'MTQ', 'MYT', 'REU'};
+  static const Set<String> _notOnMap = {'BES', 'GLP', 'GUF', 'MTQ', 'MYT', 'REU', 'SHN'};
+
+  late final Future<void> _firstLoad;
 
   PassportProvider() {
-    loadPassportData();
+    beginLoading();
+    _firstLoad = loadPassportData();
   }
+
+  @override
+  String get recordsName => 'passport';
+
+  @override
+  Map<String, Object?> encodeRecords() => {'selectedPassportIso': _pickedIso};
+
+  @override
+  void decodeRecords(Map<String, Object?> values) {
+    final iso = values['selectedPassportIso'];
+    _pickedIso = iso is String && iso.isNotEmpty ? iso : null;
+  }
+
+  @override
+  void saveRecords(Set<String> changed) => _saveUserSelection();
 
   /// Every passport with its rules, score and rank, from the bundled data.
   @visibleForTesting
@@ -99,7 +137,8 @@ class PassportProvider with ChangeNotifier {
         visaFreeCountries: requirements
             .where((info) =>
                 info.status.countsAsVisaFree &&
-                !_notOnMap.contains(info.destinationIsoA3))
+                !_notOnMap.contains(info.destinationIsoA3) &&
+                !isHomeDestination(passportIso, info.destinationIsoA3))
             .length,
         visaRequirements: requirements,
       ));
@@ -150,12 +189,14 @@ class PassportProvider with ChangeNotifier {
       final Map<String, dynamic>? territoryJson = territoryString != null ? json.decode(territoryString) : null;
 
       _passportDataMap = buildPassports(visaJson, territoryJson);
-
-      // Load User Selection (Sync with Firebase)
-      await _loadUserSelection();
-
     } catch (e) {
       print('Error loading passport data: $e');
+    }
+    try {
+      // Load User Selection (Sync with Firebase)
+      await _loadUserSelection();
+    } catch (e) {
+      print('Error loading passport selection: $e');
     } finally {
       _isLoading = false;
       notifyListeners();
@@ -166,32 +207,29 @@ class PassportProvider with ChangeNotifier {
   Future<void> _loadUserSelection() async {
     final prefs = await SharedPreferences.getInstance();
     final user = _auth.currentUser;
-
-    // 1. Load from Local
-    String? localIso = prefs.getString('selectedPassportIso');
-    if (localIso != null && _passportDataMap.containsKey(localIso)) {
-      _selectedPassportIso = localIso;
+    void read(Map<String, dynamic>? server) {
+      decodeRecords({'selectedPassportIso': prefs.get('selectedPassportIso')});
+      final iso = server?['selectedPassportIso'];
+      if (iso is! String || iso.isEmpty) return;
+      _pickedIso = iso;
+      prefs.setString('selectedPassportIso', iso); // Sync Local
     }
 
-    // 2. Load from Server (if logged in)
-    if (user != null) {
-      try {
-        final doc = await UserDocLoader.instance.load(user.uid);
-        if (doc.exists && doc.data()!.containsKey('selectedPassportIso')) {
-          String serverIso = doc.data()!['selectedPassportIso'];
-          if (_passportDataMap.containsKey(serverIso)) {
-            _selectedPassportIso = serverIso;
-            await prefs.setString('selectedPassportIso', serverIso); // Sync Local
-          }
-        }
-      } catch (e) {
-        print("Failed to sync passport selection from server: $e");
-      }
+    applyLoaded(prefs, () => read(null), done: user == null);
+    if (user == null) return;
+    Map<String, dynamic>? server;
+    try {
+      server = (await UserDocLoader.instance.load(user.uid)).data();
+    } catch (e) {
+      print("Failed to sync passport selection from server: $e");
     }
+    applyLoaded(prefs, () => read(server));
   }
 
   // [SYNC] Save selection
-  Future<void> _saveUserSelection(String isoCode) async {
+  Future<void> _saveUserSelection() async {
+    final isoCode = _pickedIso;
+    if (holdSave() || isoCode == null) return;
     final prefs = await SharedPreferences.getInstance();
     final user = _auth.currentUser;
 
@@ -200,52 +238,23 @@ class PassportProvider with ChangeNotifier {
 
     // 2. Save Server (백그라운드 — 오프라인 시 무한 block 방지)
     if (user != null) {
-      _firestore.collection('users').doc(user.uid).set({
-        'selectedPassportIso': isoCode,
-        'lastUpdated': FieldValue.serverTimestamp(),
-      }, SetOptions(merge: true)).catchError((e) {
-        print("Failed to save passport selection to server: $e");
-      });
+      UserRecords.instance.write(user.uid, {'selectedPassportIso': isoCode});
     }
   }
 
+  /// [isoCode] may be a place without passport data (Western Sahara): then
+  /// [selectedPassportData] is null and no visa rules are shown.
   void setSelectedPassport(String isoCode) {
-    if (_passportDataMap.containsKey(isoCode)) {
-      _selectedPassportIso = isoCode;
-      _saveUserSelection(isoCode); // Save & Sync
-      notifyListeners();
-    }
+    _pickedIso = isoCode;
+    _saveUserSelection(); // Save & Sync
+    notifyListeners();
   }
   // ─── 케이스 2: Firestore 데이터로 로컬 덮어씌우기 ──────────────────────
   Future<void> reloadFromServer() async {
-    final prefs = await SharedPreferences.getInstance();
-    final user = _auth.currentUser;
-
-    // 1. 로컬 초기화 (기본값으로)
-    _selectedPassportIso = 'KOR';
-    await prefs.remove('selectedPassportIso');
-
-    // 2. Firestore에서 새로 로드
-    if (user != null) {
-      try {
-        final doc = await UserDocLoader.instance.load(user.uid);
-        if (doc.exists && doc.data()!.containsKey('selectedPassportIso')) {
-          final String serverIso = doc.data()!['selectedPassportIso'];
-          if (_passportDataMap.containsKey(serverIso)) {
-            _selectedPassportIso = serverIso;
-            await prefs.setString('selectedPassportIso', serverIso);
-          }
-        }
-      } catch (e) {
-        print("Failed to reload passport selection from server: $e");
-      }
-    }
+    await restartLoading(_firstLoad);
+    await _loadUserSelection();
     notifyListeners();
   }
 
-  // ─── 케이스 1: 로컬 데이터를 Firestore로 업로드 ─────────────────────────
-  Future<void> uploadLocalToFirestore() async {
-    await _saveUserSelection(_selectedPassportIso);
-  }
 
 }

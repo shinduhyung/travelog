@@ -18,7 +18,7 @@ class PlayTab extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final name = cmp.friend.displayName;
-    final now = DateTime.now();
+    final now = DateTime.now().toUtc(); // 퀴즈 날짜는 UTC 기준
     final gameKeys = {...cmp.me.gameBest.keys, ...cmp.friend.gameBest.keys}.toList()..sort();
 
     Widget quizSide(SocialProfile p, Color color, String who) => Expanded(

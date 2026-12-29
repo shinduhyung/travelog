@@ -419,6 +419,17 @@ class _ItineraryBuilderScreenState extends State<_ItineraryBuilderScreen> {
     }
   }
 
+  /// The chosen flights as they are now; a deleted one leaves its slot empty.
+  void _reloadFlights() {
+    final byId = {
+      for (final log in Provider.of<AirlineProvider>(context, listen: false).allFlightLogs)
+        log.id: log,
+    };
+    for (var i = 0; i < _flights.length; i++) {
+      _flights[i] = byId[_flights[i]?.id];
+    }
+  }
+
   void _addFlightSlot() {
     setState(() {
       _flights.add(null);
@@ -775,13 +786,14 @@ class _ItineraryBuilderScreenState extends State<_ItineraryBuilderScreen> {
       Align(
         alignment: Alignment.centerRight,
         child: TextButton.icon(
-          onPressed: () {
-            Navigator.push(
+          onPressed: () async {
+            await Navigator.push(
               context,
               MaterialPageRoute(
                 builder: (context) => AddFlightLogScreen(initialLog: log, isEditing: true),
               ),
             );
+            if (mounted) setState(_reloadFlights);
           },
           icon: const Icon(Icons.edit, size: 16),
           label:  Text(tr("Edit Details")),

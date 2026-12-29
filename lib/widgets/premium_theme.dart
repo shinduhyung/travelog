@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:jidoapp/services/christmas_campaign.dart';
+import 'package:jidoapp/services/new_year_theme.dart';
 import 'package:jidoapp/services/subscription_service.dart';
 
 /// Shared color palette for the three premium tiers, kept in sync with
@@ -33,10 +34,11 @@ class PremiumTheme {
 
   /// Rudolph in the plan's colours while the Christmas theme is on, otherwise
   /// null (use the normal icon).
-  static String? christmasAvatar(PremiumPlanKind kind) =>
-      ChristmasCampaign.themeActive && kind != PremiumPlanKind.none
-      ? 'assets/christmas/rudolph_${kind.name}.png'
-      : null;
+  static String? christmasAvatar(PremiumPlanKind kind) {
+    if (kind == PremiumPlanKind.none) return null;
+    if (NewYearTheme.active) return 'assets/newyear/owl_${kind.name}.png';
+    return ChristmasCampaign.themeActive ? 'assets/christmas/rudolph_${kind.name}.png' : null;
+  }
 
   /// Only Lifetime gets the vivid-fill treatment.
   static bool isVivid(PremiumPlanKind kind) => kind == PremiumPlanKind.lifetime;

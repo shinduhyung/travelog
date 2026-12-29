@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:jidoapp/models/unesco_renames.dart';
+import 'package:jidoapp/social/models/trip_summary.dart';
+import 'package:jidoapp/utils/city_list_v2.dart';
 
 /// profiles/{uid} 문서 (v2). 친구에게 공개되는 요약만 담는다.
 /// 원본(users/{uid} 등)은 본인만 읽을 수 있으므로, 이 앱이 본인 데이터를 읽어서
@@ -37,6 +39,8 @@ class SocialProfile {
     this.quizExpert = const QuizStats(),
     this.gameBest = const {},
     this.privacy = const PrivacySettings(),
+    this.trips = const [],
+    this.tripCount = 0,
     this.updatedAt,
   });
 
@@ -89,6 +93,10 @@ class SocialProfile {
   /// 미니게임 최고 점수. 키는 Travelog의 저장 키 (예: flag_guess_scores_hard)
   final Map<String, num> gameBest;
   final PrivacySettings privacy;
+
+  /// Newest first, at most [TripSummary.maxTrips]; [tripCount] counts all.
+  final List<TripSummary> trips;
+  final int tripCount;
   final DateTime? updatedAt;
 
   int get countryCount => countries.length;
@@ -123,9 +131,9 @@ class SocialProfile {
       countries: strings('countries'),
       countryInfo: places('countryInfo'),
       countryWish: strings('countryWish'),
-      cities: strings('cities'),
-      cityInfo: places('cityInfo'),
-      cityWish: strings('cityWish'),
+      cities: ProfileSummaryBuilder._cityKeysNow(strings('cities')),
+      cityInfo: ProfileSummaryBuilder._cityInfoNow(places('cityInfo')),
+      cityWish: ProfileSummaryBuilder._cityKeysNow(strings('cityWish')),
       landmarks: strings('landmarks'),
       landmarkWish: strings('landmarkWish'),
       landmarkInfo: places('landmarkInfo'),
@@ -154,12 +162,32 @@ class SocialProfile {
         (k, v) => MapEntry(k.toString(), v is num ? v : 0),
       ),
       privacy: PrivacySettings.fromMap(d['privacy']),
+      trips: [
+        for (final t in (d['trips'] as List? ?? const []))
+          if (t is Map) TripSummary.fromMap(t),
+      ],
+      tripCount: (d['tripCount'] as num?)?.toInt() ?? 0,
       updatedAt: (d['updatedAt'] as Timestamp?)?.toDate(),
     );
   }
 
   /// displayName/photoUrl/privacy는 사용자가 이 앱에서 정하므로 요약 동기화 때는 쓰지 않는다.
   /// 공개를 끈 항목은 빈 값으로 덮어써서 예전에 올라간 값도 지운다.
+  static Map<String, dynamic> hiddenFields(PrivacySettings p) => {
+    if (!p.cities) ...{'cities': const <String>[], 'cityInfo': const <String, dynamic>{}, 'cityCount': 0},
+    if (!p.cities || !p.wishlist) 'cityWish': const <String>[],
+    if (!p.wishlist) ...{'countryWish': const <String>[], 'landmarkWish': const <String>[]},
+    if (!p.flights) ...{
+      'airports': const <String, int>{},
+      'flights': const FlightStats().toMap(),
+      'airportInfo': const <String, dynamic>{},
+      'flightLog': const <Map<String, dynamic>>[],
+      'flightCount': 0,
+    },
+    if (!p.dna) ...{'dna': const <String, double>{}, 'travelerType': null},
+    if (!p.trips) ...{'trips': const <Map<String, dynamic>>[], 'tripCount': 0},
+  };
+
   Map<String, dynamic> toSummaryFields(PrivacySettings p) {
     Map<String, dynamic> placeMap(Map<String, PlaceInfo> m) => {
       for (final e in m.entries)
@@ -196,6 +224,10 @@ class SocialProfile {
       'quizNormal': quizNormal.toMap(),
       'quizExpert': quizExpert.toMap(),
       'gameBest': gameBest,
+      'trips': p.trips
+          ? [for (final t in trips) t.toMap()]
+          : const <Map<String, dynamic>>[],
+      'tripCount': p.trips ? tripCount : 0,
       // 목록/랭킹에서 문서를 다 풀지 않고 쓰는 숫자
       'countryCount': countryCount,
       'cityCount': p.cities ? cityCount : 0,
@@ -369,7 +401,8 @@ class QuizStats {
 
   /// 오늘(또는 어제)까지 연속으로 푼 날 수
   int streak(DateTime today) {
-    var day = DateTime(today.year, today.month, today.day);
+    // 서머타임이 바뀌는 날에도 하루가 정확히 24시간이 되도록 UTC로 센다
+    var day = DateTime.utc(today.year, today.month, today.day);
     if (!days.containsKey(_key(day)))
       day = day.subtract(const Duration(days: 1));
     var n = 0;
@@ -397,7 +430,7 @@ class QuizStats {
 
   static DateTime? _parse(String s) {
     if (!RegExp(r'^\d{8}$').hasMatch(s)) return null;
-    return DateTime(
+    return DateTime.utc(
       int.parse(s.substring(0, 4)),
       int.parse(s.substring(4, 6)),
       int.parse(s.substring(6, 8)),
@@ -451,12 +484,14 @@ class PrivacySettings {
     this.flights = true,
     this.dna = true,
     this.wishlist = true,
+    this.trips = true,
   });
 
   final bool cities;
   final bool flights;
   final bool dna;
   final bool wishlist;
+  final bool trips;
 
   factory PrivacySettings.fromMap(dynamic raw) {
     if (raw is! Map) return const PrivacySettings();
@@ -465,6 +500,7 @@ class PrivacySettings {
       flights: raw['flights'] != false,
       dna: raw['dna'] != false,
       wishlist: raw['wishlist'] != false,
+      trips: raw['trips'] != false,
     );
   }
 
@@ -473,11 +509,13 @@ class PrivacySettings {
     bool? flights,
     bool? dna,
     bool? wishlist,
+    bool? trips,
   }) => PrivacySettings(
     cities: cities ?? this.cities,
     flights: flights ?? this.flights,
     dna: dna ?? this.dna,
     wishlist: wishlist ?? this.wishlist,
+    trips: trips ?? this.trips,
   );
 
   Map<String, dynamic> toMap() => {
@@ -485,6 +523,7 @@ class PrivacySettings {
     'flights': flights,
     'dna': dna,
     'wishlist': wishlist,
+    'trips': trips,
   };
 }
 
@@ -524,6 +563,8 @@ class ProfileSummaryBuilder {
     Iterable<MapEntry<String, Map<String, dynamic>>> quizNormal = const [],
     Iterable<MapEntry<String, Map<String, dynamic>>> quizExpert = const [],
     DateTime? now,
+    List<TripSummary> trips = const [],
+    int tripCount = 0,
   }) {
     final u = user ?? const {};
     final badgeIds = badges?['badgeIds'];
@@ -533,7 +574,12 @@ class ProfileSummaryBuilder {
     );
     final cities = _places(
       u['city_visit_details_v3'],
-      visited: (v) => v['isWishlisted'] != true,
+      // 앱의 CityProvider.visitedCities와 같은 기준. 다녀온 도시를 위시리스트에 넣어도 방문은 그대로다.
+      visited: (v) =>
+          (v['visitDateRanges'] is List &&
+              (v['visitDateRanges'] as List).isNotEmpty) ||
+          v['hasLived'] == true ||
+          v['isHome'] == true,
     );
 
     return SocialProfile(
@@ -548,9 +594,9 @@ class ProfileSummaryBuilder {
       countries: countries.visited.keys.toList()..sort(),
       countryInfo: countries.visited,
       countryWish: countries.wish..sort(),
-      cities: cities.visited.keys.toList()..sort(),
-      cityInfo: cities.visited,
-      cityWish: cities.wish..sort(),
+      cities: _cityInfoNow(cities.visited).keys.toList()..sort(),
+      cityInfo: _cityInfoNow(cities.visited),
+      cityWish: _cityKeysNow(cities.wish)..sort(),
       landmarks: _strings(u['visited_landmarks'])..sort(),
       landmarkWish: _strings(u['wishlisted_landmarks'])..sort(),
       landmarkInfo: _history(
@@ -580,6 +626,8 @@ class ProfileSummaryBuilder {
       quizNormal: QuizStats.fromHistory(quizNormal, now: now),
       quizExpert: QuizStats.fromHistory(quizExpert, now: now),
       gameBest: _gameBest(gameScores ?? const {}),
+      trips: trips,
+      tripCount: tripCount,
     );
   }
 
@@ -601,6 +649,30 @@ class ProfileSummaryBuilder {
 
   /// country_visits_v2 / city_visit_details_v3 공통: 키 -> {isVisited|isWishlisted, hasLived,
   /// isHome, rating, visitCount, visitDateRanges[{arrival}]}
+  /// 친구가 예전 앱으로 올린 기록도 지금 도시 키로 읽는다.
+  static List<String> _cityKeysNow(List<String> keys) =>
+      cityListV2Active ? {for (final k in keys) cityKeyNow(k)}.toList() : keys;
+
+  static Map<String, PlaceInfo> _cityInfoNow(Map<String, PlaceInfo> info) {
+    if (!cityListV2Active) return info;
+    final out = <String, PlaceInfo>{};
+    info.forEach((k, v) {
+      final key = cityKeyNow(k), a = out[key];
+      out[key] = a == null
+          ? v
+          : PlaceInfo(
+              rating: a.rating > 0 ? a.rating : v.rating,
+              visits: a.visits + v.visits,
+              lived: a.lived || v.lived,
+              home: a.home || v.home,
+              years: ({...a.years, ...v.years}.toList()..sort()),
+              first: ([?a.first, ?v.first]..sort()).firstOrNull,
+              last: ([?a.last, ?v.last]..sort()).lastOrNull,
+            );
+    });
+    return out;
+  }
+
   static ({Map<String, PlaceInfo> visited, List<String> wish}) _places(
     dynamic raw, {
     required bool Function(Map v) visited,
@@ -611,10 +683,8 @@ class ProfileSummaryBuilder {
     if (map is! Map) return (visited: out, wish: wish);
     map.forEach((key, v) {
       if (v is! Map) return;
-      if (!visited(v)) {
-        if (v['isWishlisted'] == true) wish.add(key.toString());
-        return;
-      }
+      if (v['isWishlisted'] == true) wish.add(key.toString());
+      if (!visited(v)) return;
       final ranges = v['visitDateRanges'];
       final years = <int>{
         if (ranges is List)
@@ -743,7 +813,8 @@ class ProfileSummaryBuilder {
   static int _subregionCount(dynamic raw) {
     final map = _decode(raw);
     if (map is! Map) return 0;
-    return map.values.fold(0, (n, v) => n + (v is List ? v.length : 0));
+    // 'districts'는 예전에 도시 안의 구를 적던 칸이라 지역 수에 넣지 않는다 (지금은 도시 방문 기록에 있다).
+    return map.entries.fold(0, (n, e) => n + (e.value is List && e.key != 'districts' ? (e.value as List).length : 0));
   }
 
   static Map<String, int> _airports(dynamic raw) {

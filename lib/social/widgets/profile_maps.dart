@@ -9,6 +9,10 @@ import '../models/stats.dart';
 import '../theme.dart';
 import 'cards.dart';
 import 'world_map.dart';
+import 'package:provider/provider.dart';
+import 'package:jidoapp/providers/country_provider.dart';
+import 'package:jidoapp/screens/country_detail_screen.dart';
+import '../services/social_store.dart';
 
 enum ProfileMapMode { countries, cities, landmarks }
 
@@ -135,12 +139,16 @@ class _ProfileMapsState extends State<ProfileMaps> {
         WorldMap(
           colorFor: colorFor,
           dots: dots,
-          onTapCountry: (c) => showCountrySheet(
-            context,
-            c,
-            me: widget.viewerMe ?? p,
-            friend: isFriend && widget.viewerMe != null ? p : null,
-          ),
+          onTapCountry: (c) async {
+            final store = SocialScope.of(context);
+            final mine = p.uid == store.uid ? context.read<CountryProvider>().countriesByIso[c.iso3] : null;
+            if (mine == null) {
+              showCountrySheet(context, c, me: widget.viewerMe ?? p, friend: isFriend && widget.viewerMe != null ? p : null);
+              return;
+            }
+            await Navigator.push<void>(context, MaterialPageRoute(builder: (_) => CountryDetailScreen(country: mine)));
+            await store.sync();
+          },
         ),
         const SizedBox(height: 8),
         Row(

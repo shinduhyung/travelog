@@ -51,7 +51,10 @@ void main() {
         }),
         'city_visit_details_v3': jsonEncode({
           'Tokyo': {'isWishlisted': false, 'isHome': true, 'rating': 5},
-          'Paris': {},
+          // 다녀온 도시를 위시리스트에 넣어도 방문은 유지된다
+          'Paris': {'isWishlisted': true, 'visitDateRanges': [{'arrival': null}]},
+          // 메모·별점만 남은 도시는 방문이 아니다
+          'Lyon': {'isWishlisted': false, 'rating': 3, 'visitDateRanges': []},
           'Rio de Janeiro': {'isWishlisted': true},
         }),
         'visited_landmarks': ['Eiffel Tower'],
@@ -88,7 +91,7 @@ void main() {
     expect(profile.countryInfo['Japan']!.visits, 3);
     expect(profile.livedCountries, ['France']);
     expect(profile.cities, ['Paris', 'Tokyo']);
-    expect(profile.cityWish, ['Rio de Janeiro']);
+    expect(profile.cityWish, ['Paris', 'Rio de Janeiro']);
     expect(profile.homeCity, 'Tokyo');
     expect(profile.subregionCount, 3);
     expect(profile.airports, {'ICN': 2, 'CDG': 1});
@@ -109,7 +112,7 @@ void main() {
       displayName: 'x',
       user: {
         'country_visits_v2': jsonEncode({'Japan': {'isVisited': true, 'rating': 4}}),
-        'city_visit_details_v3': jsonEncode({'Tokyo': {}}),
+        'city_visit_details_v3': jsonEncode({'Tokyo': {'hasLived': true}}),
         'dna_final_scores': jsonEncode({'budget_luxury': 30}),
       },
     );
@@ -122,6 +125,38 @@ void main() {
     expect(closed.cities, isEmpty);
     expect(closed.dna, isEmpty);
     expect(closed.countries, ['Japan']);
+  });
+
+  test('비공개로 바꿀 때 비우는 필드가 동기화 결과와 같다', () {
+    final p = ProfileSummaryBuilder.build(uid: 'u', displayName: 'x', user: {
+      'city_visit_details_v3': jsonEncode({'Tokyo': {'isHome': true, 'isWishlisted': true}}),
+      'wishlisted_landmarks': ['Eiffel Tower'],
+      'airport_visit_history': jsonEncode({'ICN': [{}]}),
+      'dna_final_scores': jsonEncode({'budget_luxury': 30}),
+    });
+    for (final privacy in const [
+      PrivacySettings(),
+      PrivacySettings(cities: false),
+      PrivacySettings(flights: false),
+      PrivacySettings(dna: false),
+      PrivacySettings(wishlist: false),
+    ]) {
+      final synced = p.toSummaryFields(privacy);
+      final hidden = SocialProfile.hiddenFields(privacy);
+      final open = p.toSummaryFields(const PrivacySettings());
+      expect({for (final k in hidden.keys) k: synced[k]}, hidden);
+      // 공개 설정에 따라 값이 달라지는 필드는 모두 바로 비운다
+      expect(hidden.keys, containsAll(synced.keys.where((k) => jsonEncode(synced[k]) != jsonEncode(open[k]))));
+    }
+  });
+
+  test('한쪽이 비공개로 둔 항목은 승부에 넣지 않는다', () {
+    final cmp = Comparison(
+      const SocialProfile(uid: 'me', displayName: 'me', cities: ['Tokyo']),
+      const SocialProfile(uid: 'f', displayName: 'f', privacy: PrivacySettings(cities: false, flights: false)),
+    );
+    expect(cmp.categories.map((c) => c.label), isNot(anyElement(isIn(['Cities', 'Flights', 'Airports']))));
+    expect(cmp.radar.length, greaterThanOrEqualTo(3));
   });
 
   test('비교: 겹치는 나라, 궁합, 카테고리 승부', () {

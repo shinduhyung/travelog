@@ -68,7 +68,7 @@ String _pollWeek(Map poll) {
         now.month,
         now.day,
       ).subtract(Duration(days: now.weekday - 1));
-  return '${DateFormat('MMM d').format(end.subtract(const Duration(days: 7)))} – ${DateFormat('MMM d').format(end.subtract(const Duration(days: 1)))}';
+  return '${DateFormat.MMMd().format(end.subtract(const Duration(days: 7)))} – ${DateFormat.MMMd().format(end.subtract(const Duration(days: 1)))}';
 }
 
 class _PollHistoryRow extends StatelessWidget {

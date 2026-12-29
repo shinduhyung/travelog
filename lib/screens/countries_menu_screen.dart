@@ -245,14 +245,13 @@ class _CountriesMenuScreenState extends State<CountriesMenuScreen> {
     CountryProvider provider,
     List<Country> visitedList,
   ) {
-    final continentTotals = {
-      'Asia': 51,
-      'Europe': 51,
-      'Africa': 56,
-      'North America': 38,
-      'South America': 13,
-      'Oceania': 24,
-    };
+    // 영토 포함 설정에 맞춰 지금 목록에 있는 나라만 센다.
+    final continentTotals = <String, int>{};
+    for (final c in provider.allCountries) {
+      final continent = c.continent;
+      if (continent == null || continent.isEmpty) continue;
+      continentTotals[continent] = (continentTotals[continent] ?? 0) + 1;
+    }
 
     final stats = <String, int>{};
     for (final c in visitedList) {
@@ -571,26 +570,21 @@ class _CountriesMenuScreenState extends State<CountriesMenuScreen> {
     }
   }
 
-  @override
+  /// 메뉴의 디자인 단추는 구경만 한다: 지도 화면에 적용된 디자인은 바뀌지 않는다.
   Future<void> _pickMapTheme() async {
     NewTags.open('countries_design');
-    final prefs = await SharedPreferences.getInstance();
-    if (!mounted) return;
     await showMapThemePicker(
       context,
+      shelf: MapThemeShelf.menu,
       selected: null,
-      onSelected: (theme) async {
-        if (theme == null) {
-          await prefs.remove(mapThemePrefKey);
-        } else {
-          await prefs.setString(mapThemePrefKey, theme.id);
-        }
-        if (!mounted) return;
-        Navigator.push(context, MaterialPageRoute(builder: (_) => const CountriesMapScreen()));
+      onSelected: (theme) {
+        if (!mounted || theme == null) return;
+        Navigator.push(context, MaterialPageRoute(builder: (_) => CountriesMapScreen(preview: theme)));
       },
     );
   }
 
+  @override
   Widget build(BuildContext context) {
     Localizations.maybeLocaleOf(context);
     DesignCoach.countries.open = _pickMapTheme;
@@ -602,7 +596,7 @@ class _CountriesMenuScreenState extends State<CountriesMenuScreen> {
             child: Opacity(
               opacity: 0.3,
               child: Image.asset(
-                'assets/icons/app_wallpaper.png',
+                'assets/icons/app_wallpaper.webp',
                 fit: BoxFit.cover,
               ),
             ),
@@ -1044,7 +1038,7 @@ class _CountriesMenuScreenState extends State<CountriesMenuScreen> {
                                             ),
                                           ),
                                           const SizedBox(width: 12),
-                                          // 지도 종류(테마) 고르기. 고르면 저장하고 지도 화면을 연다.
+                                          // 디자인 구경·공유. 지도 화면에 적용된 디자인과는 따로다.
                                           NewTagged(
                                             id: 'countries_design',
                                             child: GestureDetector(

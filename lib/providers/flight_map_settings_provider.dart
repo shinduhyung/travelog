@@ -2,13 +2,13 @@
 
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:jidoapp/services/user_doc_loader.dart';
+import 'package:jidoapp/services/user_records.dart';
+import 'package:jidoapp/utils/record_loading.dart';
 
-class FlightMapSettingsProvider with ChangeNotifier {
+class FlightMapSettingsProvider with ChangeNotifier, RecordLoading {
   // --- Firebase Instances ---
-  final FirebaseFirestore _firestore = FirebaseFirestore.instance;
   final FirebaseAuth _auth = FirebaseAuth.instance;
   // --------------------------
 
@@ -28,95 +28,91 @@ class FlightMapSettingsProvider with ChangeNotifier {
   Color get routeColor2 => _routeColor2;
   Set<String> get hiddenLogIds => _hiddenLogIds;
 
+  late final Future<void> _firstLoad;
+
   FlightMapSettingsProvider() {
-    _loadSettings();
+    _firstLoad = _loadSettings();
   }
 
+  @override
+  String get recordsName => 'flight_map';
+
+  @override
+  Map<String, Object?> encodeRecords() => {
+        'route_thickness_by_freq': _useThicknessByFrequency,
+        'route_show_hubs': _showHubs,
+        'route_color_1': _routeColor1.value,
+        'route_color_2': _routeColor2.value,
+        'hidden_log_ids': _hiddenLogIds.toList(),
+      };
+
+  @override
+  void decodeRecords(Map<String, Object?> values) {
+    _useThicknessByFrequency = values['route_thickness_by_freq'] as bool? ?? true;
+    _showHubs = values['route_show_hubs'] as bool? ?? true;
+    _routeColor1 = Color(values['route_color_1'] as int? ?? Colors.pink[300]!.value);
+    _routeColor2 = Color(values['route_color_2'] as int? ?? Colors.purple[200]!.value);
+    _hiddenLogIds = {...?(values['hidden_log_ids'] as Iterable?)?.cast<String>()};
+  }
+
+  @override
+  void saveRecords(Set<String> changed) => _saveSettings();
+
   Future<void> _loadSettings() async {
+    beginLoading();
+    await _loadRecords();
+  }
+
+  Future<void> _loadRecords() async {
     final prefs = await SharedPreferences.getInstance();
     final user = _auth.currentUser;
-
-    // 1. Load from local SharedPreferences first (as a base/default)
-    _useThicknessByFrequency = prefs.getBool('route_thickness_by_freq') ?? true;
-    _showHubs = prefs.getBool('route_show_hubs') ?? true;
-
-    final int? color1Val = prefs.getInt('route_color_1');
-    if (color1Val != null) _routeColor1 = Color(color1Val);
-
-    final int? color2Val = prefs.getInt('route_color_2');
-    if (color2Val != null) _routeColor2 = Color(color2Val);
-
-    final List<String>? hiddenList = prefs.getStringList('hidden_log_ids');
-    if (hiddenList != null) {
-      _hiddenLogIds = hiddenList.toSet();
+    applyLoaded(prefs, () => _readRecords(prefs, null), done: user == null);
+    notifyListeners();
+    if (user == null) return;
+    Map<String, dynamic>? server;
+    try {
+      server = (await UserDocLoader.instance.load(user.uid)).data();
+    } catch (e) {
+      debugPrint("Failed to load map settings from server: $e");
     }
-
-    // 2. Check server data if logged in (overwrite with server data if available)
-    if (user != null) {
-      try {
-        final doc = await UserDocLoader.instance.load(user.uid);
-        if (doc.exists) {
-          final data = doc.data();
-          if (data != null) {
-            if (data.containsKey('route_thickness_by_freq')) {
-              _useThicknessByFrequency = data['route_thickness_by_freq'];
-              await prefs.setBool('route_thickness_by_freq', _useThicknessByFrequency);
-            }
-            if (data.containsKey('route_show_hubs')) {
-              _showHubs = data['route_show_hubs'];
-              await prefs.setBool('route_show_hubs', _showHubs);
-            }
-            if (data.containsKey('route_color_1')) {
-              _routeColor1 = Color(data['route_color_1']);
-              await prefs.setInt('route_color_1', _routeColor1.value);
-            }
-            if (data.containsKey('route_color_2')) {
-              _routeColor2 = Color(data['route_color_2']);
-              await prefs.setInt('route_color_2', _routeColor2.value);
-            }
-            if (data.containsKey('hidden_log_ids')) {
-              // Ensure data['hidden_log_ids'] is treated as a List<dynamic> and then converted
-              _hiddenLogIds = Set<String>.from(data['hidden_log_ids'] as Iterable<dynamic>);
-              await prefs.setStringList('hidden_log_ids', _hiddenLogIds.toList());
-            }
-          }
-        } else {
-
-        }
-      } catch (e) {
-        debugPrint("Failed to load map settings from server: $e");
-      }
-    }
+    applyLoaded(prefs, () => _readRecords(prefs, server));
     notifyListeners();
   }
 
+  /// await 없이 한 번에 끝나야 한다 (RecordLoading.applyLoaded).
+  void _readRecords(SharedPreferences prefs, Map<String, dynamic>? server) {
+    final values = <String, Object?>{
+      for (final field in encodeRecords().keys) field: server?[field] ?? prefs.get(field),
+    };
+    try {
+      decodeRecords(values);
+    } catch (e) {
+      debugPrint("Failed to read map settings: $e");
+      return;
+    }
+    if (server != null) _saveToDevice(prefs);
+  }
+
+  Future<void> _saveToDevice(SharedPreferences prefs) => Future.wait([
+        prefs.setBool('route_thickness_by_freq', _useThicknessByFrequency),
+        prefs.setBool('route_show_hubs', _showHubs),
+        prefs.setInt('route_color_1', _routeColor1.value),
+        prefs.setInt('route_color_2', _routeColor2.value),
+        prefs.setStringList('hidden_log_ids', _hiddenLogIds.toList()),
+      ]);
+
   Future<void> _saveSettings() async {
+    notifyListeners();
+    if (holdSave()) return;
     final prefs = await SharedPreferences.getInstance();
     final user = _auth.currentUser;
 
     // 1. Local save
-    await prefs.setBool('route_thickness_by_freq', _useThicknessByFrequency);
-    await prefs.setBool('route_show_hubs', _showHubs);
-    await prefs.setInt('route_color_1', _routeColor1.value);
-    await prefs.setInt('route_color_2', _routeColor2.value);
-    await prefs.setStringList('hidden_log_ids', _hiddenLogIds.toList());
+    final values = encodeRecords();
+    await _saveToDevice(prefs);
 
     // 2. Server save (if logged in)
-    if (user != null) {
-      try {
-        await _firestore.collection('users').doc(user.uid).set({
-          'route_thickness_by_freq': _useThicknessByFrequency,
-          'route_show_hubs': _showHubs,
-          'route_color_1': _routeColor1.value,
-          'route_color_2': _routeColor2.value,
-          'hidden_log_ids': _hiddenLogIds.toList(),
-          'lastUpdated': FieldValue.serverTimestamp(),
-        }, SetOptions(merge: true));
-      } catch (e) {
-        debugPrint("Failed to save map settings to server: $e");
-      }
-    }
-    notifyListeners();
+    if (user != null) UserRecords.instance.write(user.uid, values);
   }
 
   // Setters
@@ -156,68 +152,15 @@ class FlightMapSettingsProvider with ChangeNotifier {
   }
 
   Future<void> resetSettings() async {
-    _useThicknessByFrequency = true;
-    _showHubs = true;
-    _routeColor1 = Colors.pink[300]!;
-    _routeColor2 = Colors.purple[200]!;
-    _hiddenLogIds.clear();
+    eraseRecords();
     await _saveSettings();
   }
   // ─── 케이스 2: Firestore 데이터로 로컬 덮어씌우기 ──────────────────────
   // 로컬 데이터를 먼저 기본값으로 초기화 후 Firestore에서 새로 로드
   Future<void> reloadFromServer() async {
-    final prefs = await SharedPreferences.getInstance();
-    final user = _auth.currentUser;
-
-    // 1. 메모리 + 로컬 초기화 (기본값으로)
-    _useThicknessByFrequency = true;
-    _showHubs = true;
-    _routeColor1 = Colors.pink[300]!;
-    _routeColor2 = Colors.purple[200]!;
-    _hiddenLogIds = {};
-    await prefs.remove('route_thickness_by_freq');
-    await prefs.remove('route_show_hubs');
-    await prefs.remove('route_color_1');
-    await prefs.remove('route_color_2');
-    await prefs.remove('hidden_log_ids');
-
-    // 2. Firestore에서 새로 로드
-    if (user != null) {
-      try {
-        final doc = await UserDocLoader.instance.load(user.uid);
-        if (doc.exists && doc.data() != null) {
-          final data = doc.data()!;
-          if (data.containsKey('route_thickness_by_freq')) {
-            _useThicknessByFrequency = data['route_thickness_by_freq'];
-            await prefs.setBool('route_thickness_by_freq', _useThicknessByFrequency);
-          }
-          if (data.containsKey('route_show_hubs')) {
-            _showHubs = data['route_show_hubs'];
-            await prefs.setBool('route_show_hubs', _showHubs);
-          }
-          if (data.containsKey('route_color_1')) {
-            _routeColor1 = Color(data['route_color_1']);
-            await prefs.setInt('route_color_1', _routeColor1.value);
-          }
-          if (data.containsKey('route_color_2')) {
-            _routeColor2 = Color(data['route_color_2']);
-            await prefs.setInt('route_color_2', _routeColor2.value);
-          }
-          if (data.containsKey('hidden_log_ids')) {
-            _hiddenLogIds = Set<String>.from(data['hidden_log_ids'] as Iterable<dynamic>);
-            await prefs.setStringList('hidden_log_ids', _hiddenLogIds.toList());
-          }
-        }
-      } catch (e) {
-        debugPrint("Failed to reload map settings from server: $e");
-      }
-    }
-    notifyListeners();
+    await restartLoading(_firstLoad);
+    await _loadRecords();
   }
 
-  // ─── 케이스 1: 로컬 데이터를 Firestore로 업로드 ─────────────────────────
-  Future<void> uploadLocalToFirestore() async {
-    await _saveSettings();
-  }
 
 }

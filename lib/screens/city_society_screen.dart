@@ -12,6 +12,15 @@ import 'package:jidoapp/widgets/stat_lock_guard.dart';
 import 'package:jidoapp/widgets/city_rank_widgets.dart';
 
 
+void _showCityModal(BuildContext context, City city) {
+  final provider = Provider.of<CityProvider>(context, listen: false);
+  final fullCity = provider.allCities.firstWhere(
+        (c) => c.name == city.name && c.countryIsoA2.isNotEmpty,
+    orElse: () => city,
+  );
+  showExternalCityDetailsModal(context, fullCity);
+}
+
 class _C{static const Color bg=Color(0xFFF7F7F5),surface=Colors.white,ink=Color(0xFF141414),inkMid=Color(0xFF5C5C5C),inkLight=Color(0xFFAAAAAA),divider=Color(0xFFE8E8E4);}
 
 class RankingInfo{
@@ -110,7 +119,7 @@ class _RankCardState extends State<_RankCard>{
           double barFrac=(val.toDouble()/topVal).clamp(0.0,1.0);
           if(_sel.isAscendingBetter)barFrac=1.0-barFrac;
           final barColor=widget.provider.useDefaultCityRankingBarColor?_sel.themeColor:cityRankContinentColor(item,fallback:_sel.themeColor);
-          return CityRankRow(rank:rank,city:item,valueText:val.toStringAsFixed(1),barFraction:barFrac,visited:isV,barColor:barColor,onTap:()=>showExternalCityDetailsModal(context,item));
+          return CityRankRow(rank:rank,city:item,valueText:val.toStringAsFixed(1),barFraction:barFrac,visited:isV,barColor:barColor,onTap:()=>_showCityModal(context,item));
         }),
             ),
         ),

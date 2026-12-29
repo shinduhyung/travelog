@@ -15,6 +15,7 @@ import 'package:provider/provider.dart';
 import 'package:collection/collection.dart';
 import 'package:country_flags/country_flags.dart';
 import 'package:jidoapp/widgets/bordered_polygon_layer.dart';
+import 'package:jidoapp/utils/city_list_v2.dart';
 
 class CapitalsScreen extends StatefulWidget {
   final bool isLargestMode;
@@ -36,9 +37,14 @@ class _CapitalsScreenState extends State<CapitalsScreen> {
       (countries: [?countries.countriesByIso[city.countryIsoA2]], city: '');
 
   void _setRegion(RegionFilter value) {
+    final wasFiltered = !_region.isEmpty;
     setState(() => _region = value);
     _updateVisibleCities();
-    if (value.isEmpty || !_isMapReady) return;
+    if (!_isMapReady) return;
+    if (value.isEmpty) {
+      if (wasFiltered) _mapController.move(_initialCenter, _initialZoom);
+      return;
+    }
     final points = [
       for (final c in _getTargetCities(
           context.read<CityProvider>(), context.read<CountryProvider>()))
@@ -51,6 +57,16 @@ class _CapitalsScreenState extends State<CapitalsScreen> {
       maxZoom: 6,
     ));
   }
+
+  static const LatLng _initialCenter = LatLng(20, 0);
+  static const double _initialZoom = 1.0;
+
+  // largest.json의 나라 이름이 앱 표기(UAE, Trinidad & Tob.)와 다른 곳
+  static const Map<String, String> _largestCountryNames = {
+    'AE': 'United Arab Emirates',
+    'TT': 'Trinidad and Tobago',
+  };
+
   String? _highlightedCityName;
   String? _tappedCityNameForTag;
 
@@ -74,7 +90,11 @@ class _CapitalsScreenState extends State<CapitalsScreen> {
     _debounce?.cancel();
     _searchController.dispose();
 
-    SystemChrome.setPreferredOrientations(DeviceOrientation.values);
+    // 앱은 세로 전용이다 (main.dart와 같은 값으로 되돌린다)
+    SystemChrome.setPreferredOrientations([
+      DeviceOrientation.portraitUp,
+      DeviceOrientation.portraitDown,
+    ]);
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
 
     super.dispose();
@@ -92,9 +112,11 @@ class _CapitalsScreenState extends State<CapitalsScreen> {
     final cityProvider = Provider.of<CityProvider>(context, listen: false);
     final targetCities = _getTargetCities(cityProvider, Provider.of<CountryProvider>(context, listen: false));
 
+    // 검색 중에는 지도에 보이는 범위와 상관없이 전체에서 찾는다
+    final searching = _searchController.text.isNotEmpty;
     final visibleCities = targetCities.where((city) {
       final latLng = LatLng(city.latitude, city.longitude);
-      return !_region.isEmpty || bounds.contains(latLng);
+      return searching || !_region.isEmpty || bounds.contains(latLng);
     }).toList();
 
     if (mounted) {
@@ -102,7 +124,38 @@ class _CapitalsScreenState extends State<CapitalsScreen> {
     }
   }
 
-  List<City> _getTargetCities(CityProvider cityProvider, CountryProvider countryProvider) {
+  /// 방문을 끄면 방문 기록도 지워지므로, 기록이 있으면 먼저 묻는다
+  Future<void> _toggleVisited(CityProvider cityProvider, City city) async {
+    final ranges = cityProvider.visitDetails[city.name]?.visitDateRanges ?? const [];
+    final hasRecords = ranges.length > 1 ||
+        ranges.any((r) =>
+            r.arrival != null ||
+            r.departure != null ||
+            r.userDefinedDuration != null ||
+            r.title.isNotEmpty ||
+            r.memo.isNotEmpty ||
+            r.photos.isNotEmpty);
+    if (cityProvider.isVisited(city.name) && hasRecords) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (dialog) => AlertDialog(
+          title: Text(tr('Remove visit?')),
+          content: Text(tr('This also deletes your visit records for this place.')),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dialog, false), child: Text(tr('Cancel'))),
+            TextButton(
+              onPressed: () => Navigator.pop(dialog, true),
+              child: Text(tr('Delete'), style: const TextStyle(color: Colors.red)),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true) return;
+    }
+    cityProvider.toggleVisitedStatus(city.name);
+  }
+
+  List<City> _getTargetCities(CityProvider cityProvider, CountryProvider countryProvider, {bool applySearch = true}) {
     List<City> targetCities = [];
     final allCountries = countryProvider.allCountries;
     final bool includeTerritories = countryProvider.includeTerritories;
@@ -116,6 +169,10 @@ class _CapitalsScreenState extends State<CapitalsScreen> {
       if (widget.isLargestMode) {
         // 최대 도시 모드
         String override = cityProvider.getLargestCityName(country.name);
+        if (override.isEmpty) {
+          final sourceName = _largestCountryNames[country.isoA2.toUpperCase()];
+          if (sourceName != null) override = cityProvider.getLargestCityName(sourceName);
+        }
         if (override.isNotEmpty) {
           targetCityName = override;
         } else {
@@ -154,8 +211,8 @@ class _CapitalsScreenState extends State<CapitalsScreen> {
     }
 
     final query = _searchController.text.toLowerCase();
-    if (query.isNotEmpty) {
-      targetCities = targetCities.where((c) => c.name.toLowerCase().contains(query)).toList();
+    if (applySearch && query.isNotEmpty) {
+      targetCities = targetCities.where((c) => cityNameContains(c.name, query)).toList();
     }
 
     return targetCities;
@@ -265,8 +322,8 @@ class _CapitalsScreenState extends State<CapitalsScreen> {
         FlutterMap(
           mapController: _mapController,
           options: MapOptions(
-            initialCenter: const LatLng(20, 0),
-            initialZoom: 1.0,
+            initialCenter: _initialCenter,
+            initialZoom: _initialZoom,
             onPositionChanged: _onMapChanged,
             onMapReady: () {
               if (mounted) {
@@ -322,7 +379,7 @@ class _CapitalsScreenState extends State<CapitalsScreen> {
               const SizedBox(width: 6),
               Flexible(
                 child: Text(
-                  city.name,
+                  cityLabel(city.name),
                   style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -339,7 +396,7 @@ class _CapitalsScreenState extends State<CapitalsScreen> {
   }
 
   Widget _buildChecklistSection(CityProvider cityProvider, CountryProvider countryProvider) {
-    final targetCitiesForStats = _getTargetCities(cityProvider, countryProvider);
+    final targetCitiesForStats = _getTargetCities(cityProvider, countryProvider, applySearch: false);
     final total = targetCitiesForStats.length;
     final visitedCount = targetCitiesForStats
         .where((c) => cityProvider.isVisited(c.name))
@@ -427,7 +484,7 @@ class _CapitalsScreenState extends State<CapitalsScreen> {
                     child: CountryFlag.fromCountryCode(city.countryIsoA2),
                   ),
                 ),
-                title: Text(city.name, style: const TextStyle(fontWeight: FontWeight.w600), maxLines: 1, overflow: TextOverflow.ellipsis),
+                title: Text(cityLabel(city.name), style: const TextStyle(fontWeight: FontWeight.w600), maxLines: 1, overflow: TextOverflow.ellipsis),
                 subtitle: Text(tr(city.country), style: TextStyle(color: Colors.grey.shade600, fontSize: 12), maxLines: 1, overflow: TextOverflow.ellipsis),
                 onTap: () {
                   setState(() {
@@ -445,7 +502,7 @@ class _CapitalsScreenState extends State<CapitalsScreen> {
                     color: isVisited ? Colors.amber : Colors.grey.shade400,
                   ),
                   onPressed: () {
-                    cityProvider.toggleVisitedStatus(city.name);
+                    _toggleVisited(cityProvider, city);
                   },
                 ),
               );

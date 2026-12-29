@@ -1,4 +1,5 @@
-// Christmas 2026 Lifetime sale: who may see it, and the one-time sale push.
+// Seasonal Lifetime sales (Christmas 2026, New Year 2027): who may see them,
+// and the one-time push of each.
 // Lifetime owners are excluded by account, by device and by what their own app
 // reports, and everything is checked again right before sending.
 const { onCall } = require("firebase-functions/v2/https");
@@ -6,13 +7,32 @@ const { onSchedule } = require("firebase-functions/v2/scheduler");
 const admin = require("firebase-admin");
 const { createHash } = require("node:crypto");
 
-const SALE_START = Date.UTC(2026, 11, 15);
-const SALE_END = Date.UTC(2027, 0, 1);
-const LIFETIME_IDS = ["travelog_lifetime", "travelog_lifetime_christmas"];
-// Master switch, off until both stores are live:
-//   app_config/christmas_sale {enabled: true, enabledAtMs: <when it was turned on>}
-const SWITCH = "app_config/christmas_sale";
-const SIGNUPS = "christmas_sale_2026";
+const LIFETIME_IDS = ["travelog_lifetime", "travelog_lifetime_christmas", "travelog_lifetime_newyear"];
+// Each sale has a master switch, off until both stores are ready:
+//   app_config/<...>_sale {enabled: true, enabledAtMs: <when it was turned on>}
+const CHRISTMAS = {
+  name: "christmas",
+  start: Date.UTC(2026, 11, 15),
+  end: Date.UTC(2027, 0, 1),
+  switch: "app_config/christmas_sale",
+  signups: "christmas_sale_2026",
+  text: require("./christmas_sale_text.json"),
+  pushType: "new_landmarks",
+  color: "#D62F3C",
+};
+const NEW_YEAR = {
+  name: "newyear",
+  start: Date.UTC(2027, 0, 1),
+  end: Date.UTC(2027, 1, 1),
+  switch: "app_config/newyear_sale",
+  signups: "newyear_sale_2027",
+  text: require("./newyear_sale_text.json"),
+  // Opens the paywall with the offer.
+  pushType: "christmas_sale",
+  color: "#0F7C8C",
+};
+// The sale that is on, or the next one; null once all are over.
+const saleAt = (now) => [CHRISTMAS, NEW_YEAR].find((s) => now < s.end) ?? null;
 const HOUR = 3600e3;
 
 const str = (v, max) => (typeof v === "string" && v.length > 0 && v.length <= max ? v : null);
@@ -29,13 +49,22 @@ function ownersFrom(orders) {
 }
 
 // When the sale was switched on, or null while it is off.
-async function enabledAt(db) {
-  const s = (await db.doc(SWITCH).get()).data();
+async function enabledAt(db, sale) {
+  const s = (await db.doc(sale.switch).get()).data();
   return s?.enabled === true && Number.isFinite(s.enabledAtMs) ? s.enabledAtMs : null;
 }
 
-// Push text by app language; English for anything missing.
-const TEXT = require("./christmas_sale_text.json");
+// The status call is open to guests, so repeat calls reuse the list for a few
+// minutes. The push itself always loads it fresh.
+let ownersCache = null;
+let ownersCachedAt = 0;
+async function cachedOwners(db) {
+  if (!ownersCache || Date.now() - ownersCachedAt > 5 * 60e3) {
+    ownersCache = await loadOwners(db);
+    ownersCachedAt = Date.now();
+  }
+  return ownersCache;
+}
 
 async function loadOwners(db) {
   // Two queries: older records could lack one of the fields.
@@ -47,8 +76,8 @@ async function loadOwners(db) {
 }
 
 // Pure so it can be tested: should this signup get the push now?
-function shouldSend(s, owners, now, saleOnAt) {
-  if (now < SALE_START || now >= SALE_END) return false;
+function shouldSend(s, owners, now, saleOnAt, sale = CHRISTMAS) {
+  if (now < sale.start || now >= sale.end) return false;
   if (s.eligible !== true || s.sentAt || !s.token) return false;
   // Existing users only: people who installed after the sale opened see it in the app.
   if (!saleOnAt || now < saleOnAt || !s.installedAtMs || s.installedAtMs >= saleOnAt) return false;
@@ -79,6 +108,8 @@ function onePerPerson(docs, isDue) {
 
 exports.christmasSaleStatus = onCall({ maxInstances: 5, timeoutSeconds: 30 }, async (request) => {
   const now = Date.now();
+  const sale = saleAt(now);
+  if (!sale) return { eligible: false };
   const db = admin.firestore();
   const uid = request.auth?.uid ?? null;
   const deviceId = str(request.data?.deviceId, 200);
@@ -86,13 +117,13 @@ exports.christmasSaleStatus = onCall({ maxInstances: 5, timeoutSeconds: 30 }, as
   const offset = Number(request.data?.utcOffsetMinutes);
   const installedAtMs = Number(request.data?.installedAtMs) || null;
   const lang = str(request.data?.lang, 20) ?? "en";
-  const [owners, saleOnAt] = await Promise.all([loadOwners(db), enabledAt(db)]);
+  const [owners, saleOnAt] = await Promise.all([cachedOwners(db), enabledAt(db, sale)]);
   const owns = request.data?.ownsLifetime !== false || !deviceId ||
     (uid && owners.uids.has(uid)) || owners.devices.has(deviceId);
-  const eligible = saleOnAt !== null && !owns && now >= SALE_START && now < SALE_END;
+  const eligible = saleOnAt !== null && !owns && now >= sale.start;
 
-  if (token && now < SALE_END) {
-    const ref = db.collection(SIGNUPS).doc(createHash("sha256").update(token).digest("hex"));
+  if (token) {
+    const ref = db.collection(sale.signups).doc(createHash("sha256").update(token).digest("hex"));
     await db.runTransaction(async (tx) => {
       const old = (await tx.get(ref)).data();
       tx.set(ref, {
@@ -110,41 +141,51 @@ exports.christmasSaleStatus = onCall({ maxInstances: 5, timeoutSeconds: 30 }, as
   return { eligible };
 });
 
+async function sendSalePush(sale) {
+  const now = Date.now();
+  if (now < sale.start || now >= sale.end) return;
+  const db = admin.firestore();
+  const saleOnAt = await enabledAt(db, sale);
+  if (!saleOnAt) return;
+  const owners = await loadOwners(db);
+  const snap = await db.collection(sale.signups).where("eligible", "==", true).get();
+  const due = onePerPerson(snap.docs, (d) => shouldSend(d.data(), owners, now, saleOnAt, sale));
+  let ok = 0;
+  for (let i = 0; i < due.length; i += 400) {
+    const docs = due.slice(i, i + 400);
+    // Marked before sending: a crash may skip someone, but nobody gets it twice.
+    const batch = db.batch();
+    docs.forEach((d) => batch.update(d.ref, { sentAt: admin.firestore.FieldValue.serverTimestamp() }));
+    await batch.commit();
+    const res = await admin.messaging().sendEach(docs.map((d) => ({
+      token: d.data().token,
+      notification: { title: (sale.text[d.data().lang] ?? sale.text.en)[0], body: (sale.text[d.data().lang] ?? sale.text.en)[1] },
+      data: { type: sale.pushType },
+      android: {
+        ttl: Math.min(12 * HOUR, sale.end - now),
+        notification: { channelId: "daily_quiz", color: sale.color, sound: "default" },
+      },
+      apns: {
+        headers: { "apns-expiration": String(Math.floor(Math.min(now + 12 * HOUR, sale.end) / 1000)) },
+        payload: { aps: { sound: "default" } },
+      },
+    })));
+    ok += res.successCount;
+  }
+  console.log(`[${sale.name}] due=${due.length} sent=${ok} owners=${owners.uids.size}u/${owners.devices.size}d`);
+}
+
 exports.sendChristmasSalePush = onSchedule(
   { schedule: "5 * 15-31 12 *", timeZone: "Etc/UTC", maxInstances: 1, timeoutSeconds: 300 },
-  async () => {
-    const now = Date.now();
-    if (now < SALE_START || now >= SALE_END) return;
-    const db = admin.firestore();
-    const saleOnAt = await enabledAt(db);
-    if (!saleOnAt) return;
-    const owners = await loadOwners(db);
-    const snap = await db.collection(SIGNUPS).where("eligible", "==", true).get();
-    const due = onePerPerson(snap.docs, (d) => shouldSend(d.data(), owners, now, saleOnAt));
-    let ok = 0;
-    for (let i = 0; i < due.length; i += 400) {
-      const docs = due.slice(i, i + 400);
-      // Marked before sending: a crash may skip someone, but nobody gets it twice.
-      const batch = db.batch();
-      docs.forEach((d) => batch.update(d.ref, { sentAt: admin.firestore.FieldValue.serverTimestamp() }));
-      await batch.commit();
-      const res = await admin.messaging().sendEach(docs.map((d) => ({
-        token: d.data().token,
-        notification: { title: (TEXT[d.data().lang] ?? TEXT.en)[0], body: (TEXT[d.data().lang] ?? TEXT.en)[1] },
-        data: { type: "new_landmarks" },
-        android: {
-          ttl: Math.min(12 * HOUR, SALE_END - now),
-          notification: { channelId: "daily_quiz", color: "#D62F3C", sound: "default" },
-        },
-        apns: {
-          headers: { "apns-expiration": String(Math.floor(Math.min(now + 12 * HOUR, SALE_END) / 1000)) },
-          payload: { aps: { sound: "default" } },
-        },
-      })));
-      ok += res.successCount;
-    }
-    console.log(`[christmas] due=${due.length} sent=${ok} owners=${owners.uids.size}u/${owners.devices.size}d`);
-  }
+  () => sendSalePush(CHRISTMAS)
 );
 
-exports._test = { ownersFrom, shouldSend, onePerPerson, SALE_START, SALE_END };
+exports.sendNewYearSalePush = onSchedule(
+  { schedule: "5 * * 1 *", timeZone: "Etc/UTC", maxInstances: 1, timeoutSeconds: 300 },
+  () => sendSalePush(NEW_YEAR)
+);
+
+exports._test = {
+  ownersFrom, shouldSend, onePerPerson, saleAt, CHRISTMAS, NEW_YEAR,
+  SALE_START: CHRISTMAS.start, SALE_END: CHRISTMAS.end,
+};

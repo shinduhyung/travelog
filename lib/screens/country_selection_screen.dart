@@ -5,6 +5,7 @@ import 'package:jidoapp/widgets/country_region_access_gate.dart';
 import 'package:flutter/material.dart';
 import 'package:jidoapp/l10n/app_localizations.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:jidoapp/widgets/state_dex/confirm_region_removal.dart';
 import 'package:provider/provider.dart';
 import 'package:jidoapp/models/country_model.dart';
 import 'package:jidoapp/models/admin_region.dart';
@@ -67,7 +68,12 @@ class _CountrySelectionScreenState extends State<CountrySelectionScreen> {
   final Map<String, Map<String, ({AdminRegion region, bool visited})>>
   _regionChanges = {};
 
-  void _toggleRegionDraft(Country country, AdminRegion region, bool visited) {
+  Future<void> _toggleRegionDraft(Country country, AdminRegion region, bool visited) async {
+    // 저장하면 이 지역의 날짜·사진 기록도 지워진다.
+    if (!visited && context.read<SubregionProvider>().isRegionVisited(country.isoA3, region)) {
+      final ok = await confirmRegionRemoval(context, region, tr(region.name), onlyWithRecords: true);
+      if (!ok || !mounted) return;
+    }
     setState(() {
       _regionChanges.putIfAbsent(country.isoA3, () => {})[region.stableKey] = (
         region: region,
@@ -494,6 +500,7 @@ class _CountrySelectionScreenState extends State<CountrySelectionScreen> {
                                       )) {
                                         showCountryRegionsPremiumDialog(
                                           context,
+                                          country: country,
                                         );
                                         return;
                                       }

@@ -1,5 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
+import 'package:jidoapp/services/user_records.dart';
+import 'package:jidoapp/utils/visit_photos.dart';
 
 // Loads users/{uid} for the providers' initial load, always from the server.
 //
@@ -25,7 +27,20 @@ class UserDocLoader {
   DateTime? _startedAt;
   Future<DocumentSnapshot<Map<String, dynamic>>>? _inFlight;
 
+  /// 다음 load()가 서버를 새로 읽게 한다.
+  void invalidate() => _inFlight = null;
+
   Future<DocumentSnapshot<Map<String, dynamic>>> load(String uid) {
+    // 기기 기록과 서버를 아직 맞추지 못한 계정: Provider가 서버 값으로 로그인 전 기록을
+    // 덮어쓰지 않도록 기기 기록만 쓰게 한다. 맞춘 뒤 Provider가 새로 만들어진다.
+    if (UserRecords.instance.hasUnsentSave(uid)) {
+      // 방금 한 저장이 서버에 닿은 뒤에 읽어야 그 저장이 화면에서 사라지지 않는다.
+      return UserRecords.instance.flush(uid).then((sent) =>
+          sent ? load(uid) : throw StateError('records not saved yet'));
+    }
+    if (!UserRecords.instance.canUseServer(uid)) {
+      return Future.error(StateError('records not reconciled yet'));
+    }
     final shared = _inFlight;
     if (shared != null &&
         _uid == uid &&
@@ -34,16 +49,22 @@ class UserDocLoader {
     }
     _uid = uid;
     _startedAt = DateTime.now();
-    final future = _fetch(uid);
+    final future = _loadAndHydrate(uid);
     _inFlight = future;
     // A failed load must not be handed to later callers.
-    future.then((_) {}, onError: (Object _) {
+    future.then((doc) => backUpPhotos(doc.data()), onError: (Object _) {
       if (identical(_inFlight, future)) _inFlight = null;
     });
     return future;
   }
 
-  Future<DocumentSnapshot<Map<String, dynamic>>> _fetch(String uid) async {
+  Future<DocumentSnapshot<Map<String, dynamic>>> _loadAndHydrate(String uid) async {
+    final doc = await fetch(uid);
+    await UserRecords.instance.hydrate(uid, doc.data() ?? const {});
+    return doc;
+  }
+
+  Future<DocumentSnapshot<Map<String, dynamic>>> fetch(String uid) async {
     final ref = FirebaseFirestore.instance.collection('users').doc(uid);
     Object? lastError;
     for (var attempt = 1; attempt <= _maxAttempts; attempt++) {

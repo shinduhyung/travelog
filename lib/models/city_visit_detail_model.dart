@@ -14,6 +14,10 @@ class CityVisitDetail {
   bool hasLived;
   final bool isHome;
   final bool isWishlisted;
+
+  /// On a trip: whether the city was only passed through (true) or visited
+  /// (false). Null while nobody has said.
+  final bool? transit;
   double rating;
   List<DateRange> visitDateRanges;
   String? memo;
@@ -32,13 +36,34 @@ class CityVisitDetail {
 
   int get visitCount => visitDateRanges.length;
 
+  /// 사용자가 남긴 것이 하나도 없어 지워도 되는 항목.
+  bool get isEmpty =>
+      !hasLived &&
+      !isHome &&
+      !isWishlisted &&
+      visitDateRanges.isEmpty &&
+      (memo ?? '').trim().isEmpty &&
+      photos.isEmpty &&
+      [
+        rating,
+        affordability,
+        safety,
+        foodQuality,
+        transport,
+        englishProficiency,
+        cleanliness,
+        attractionDensity,
+        vibrancy,
+        accessibility,
+      ].every((score) => score == 0);
+
   int totalDurationInDays() {
     return visitDateRanges.fold(0, (sum, range) {
       if (range.userDefinedDuration != null) {
         return sum + range.userDefinedDuration!;
       }
       if (range.arrival != null && range.departure != null) {
-        final duration = range.departure!.difference(range.arrival!).inDays + 1;
+        final duration = calendarDaysBetween(range.arrival!, range.departure!) + 1;
         return sum + duration;
       }
       return sum;
@@ -133,6 +158,7 @@ class CityVisitDetail {
     this.hasLived = false,
     this.isHome = false,
     this.isWishlisted = false,
+    this.transit,
     this.rating = 0.0,
     List<DateRange>? visitDateRanges,
     this.memo,
@@ -160,6 +186,7 @@ class CityVisitDetail {
       hasLived: json['hasLived'] as bool? ?? false,
       isHome: json['isHome'] as bool? ?? false,
       isWishlisted: json['isWishlisted'] as bool? ?? false,
+      transit: json['transit'] as bool?,
       rating: (json['rating'] as num?)?.toDouble() ?? 0.0,
       visitDateRanges: (json['visitDateRanges'] as List<dynamic>?)
           ?.map((e) => DateRange.fromJson(e as Map<String, dynamic>))
@@ -190,6 +217,7 @@ class CityVisitDetail {
       'hasLived': hasLived,
       'isHome': isHome,
       'isWishlisted': isWishlisted,
+      'transit': ?transit,
       'rating': rating,
       'visitDateRanges': visitDateRanges.map((e) => e.toJson()).toList(),
       'memo': memo,
@@ -216,6 +244,7 @@ class CityVisitDetail {
     bool? hasLived,
     bool? isHome,
     bool? isWishlisted,
+    bool? transit,
     double? rating,
     List<DateRange>? visitDateRanges,
     String? memo,
@@ -240,6 +269,7 @@ class CityVisitDetail {
       hasLived: hasLived ?? this.hasLived,
       isHome: isHome ?? this.isHome,
       isWishlisted: isWishlisted ?? this.isWishlisted,
+      transit: transit ?? this.transit,
       rating: rating ?? this.rating,
       visitDateRanges: visitDateRanges ?? this.visitDateRanges,
       memo: memo ?? this.memo,

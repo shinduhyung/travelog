@@ -40,6 +40,11 @@ class CompareScreen extends StatelessWidget {
   ];
 
   Future<void> _unfriend(BuildContext context, String name) async {
+    if (await confirmUnfriend(context, friendUid, name) && context.mounted) Navigator.pop(context);
+  }
+
+  /// 확인을 받고 친구를 끊는다. 끊었으면 true.
+  static Future<bool> confirmUnfriend(BuildContext context, String friendUid, String name) async {
     final ok = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -51,12 +56,13 @@ class CompareScreen extends StatelessWidget {
         ],
       ),
     );
-    if (ok != true) return;
+    if (ok != true) return false;
     try {
       await SocialRepository.instance.removeFriend(friendUid);
-      if (context.mounted) Navigator.pop(context);
+      return true;
     } catch (e) {
       if (context.mounted) showError(context, describeError(e));
+      return false;
     }
   }
 
@@ -70,7 +76,8 @@ class CompareScreen extends StatelessWidget {
       return Scaffold(
         appBar: AppBar(),
         body: Center(
-          child: store.friendLoaded(friendUid) || store.meLoaded
+          child: store.meLoaded &&
+                  (store.friendLoaded(friendUid) || (store.friendsLoaded && !store.friendUids.contains(friendUid)))
               ? EmptyHint(tr('Nothing to compare yet.\nTheir travel log shows up once they open the app.'))
               : const CircularProgressIndicator(),
         ),

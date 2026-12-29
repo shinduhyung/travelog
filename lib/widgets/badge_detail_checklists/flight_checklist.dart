@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:jidoapp/l10n/app_localizations.dart';
-import 'package:flutter/services.dart'; // For TextInputFormatter
+import 'package:jidoapp/widgets/airport_visit_parts.dart';
 import 'package:jidoapp/models/badge_model.dart';
 import 'package:jidoapp/models/airline_model.dart';
 import 'package:jidoapp/models/airport_model.dart';
@@ -9,7 +9,9 @@ import 'package:jidoapp/providers/airline_provider.dart';
 import 'package:jidoapp/providers/airport_provider.dart';
 import 'package:jidoapp/providers/country_provider.dart';
 // [수정] airlineAllianceCodes 가져오기
-import 'package:jidoapp/providers/badge_provider.dart' show airlineAllianceCodes;
+import 'package:jidoapp/providers/badge_provider.dart' show BadgeProvider, airlineAllianceCodes;
+import 'package:jidoapp/widgets/flight_design/airline_banner.dart';
+import 'package:jidoapp/widgets/flight_design/flight_parts.dart';
 import 'package:jidoapp/screens/airlines_list_screen.dart';
 import 'package:provider/provider.dart';
 import 'package:intl/intl.dart';
@@ -17,7 +19,7 @@ import 'package:jidoapp/screens/airline_detail_screen.dart';
 import 'package:collection/collection.dart';
 import 'package:flutter_rating_bar/flutter_rating_bar.dart';
 import 'package:image_picker/image_picker.dart';
-import 'dart:io';
+import 'package:jidoapp/utils/visit_photos.dart';
 
 class FlightChecklist {
   final Achievement achievement;
@@ -46,7 +48,7 @@ class FlightChecklist {
     "ASA": "Alaska Airlines", "AAL": "American Airlines", "BAW": "British Airways", "CPA": "Cathay Pacific",
     "FJI": "Fiji Airways", "FIN": "Finnair", "IBE": "Iberia", "JAL": "Japan Airlines",
     "MAS": "Malaysia Airlines", "OMA": "Oman Air", "QFA": "Qantas", "QTR": "Qatar Airways",
-    "RAM": "Royal Air Maroc", "RJA": "Royal Jordanian"
+    "RAM": "Royal Air Maroc", "RJA": "Royal Jordanian", "ALK": "SriLankan Airlines"
   };
 
   // --- Helper Methods for Airport Modal ---
@@ -55,12 +57,13 @@ class FlightChecklist {
   Widget _buildDropdown<T>(
       String hint, T? value, List<T?> items, ValueChanged<T?> onChanged) {
     return DropdownButtonFormField<T>(
+      borderRadius: BorderRadius.circular(16),
       isExpanded: true,
       value: value,
       isDense: true,
       decoration: InputDecoration(
           labelText: tr(hint),
-          border: const OutlineInputBorder(),
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
           contentPadding:
           const EdgeInsets.symmetric(horizontal: 10, vertical: 12)),
       items: items
@@ -94,8 +97,9 @@ class FlightChecklist {
       initialMemo = visitEntry.loungeMemo ?? '';
       initialPhotos = visitEntry.loungePhotos;
     } else if (isPerUseMemo) {
-      initialMemo = '';
-      initialPhotos = [];
+      final visit = provider.getVisitEntries(iataCode)[useIndex - 1];
+      initialMemo = visit.memo ?? '';
+      initialPhotos = visit.photos;
     } else {
       initialMemo = provider.getMemo(iataCode);
       initialPhotos = provider.getPhotos(iataCode);
@@ -112,7 +116,7 @@ class FlightChecklist {
           builder: (context, setStateDialog) {
             void _pickImage(ImageSource source) async {
               final picker = ImagePicker();
-              final pickedFile = await picker.pickImage(source: source);
+              final pickedFile = await keepPhoto(await picker.pickImage(source: source));
 
               if (pickedFile != null) {
                 setStateDialog(() {
@@ -122,7 +126,7 @@ class FlightChecklist {
             }
 
             Widget _buildPhotoPreview(String photoPath, int index) {
-              final file = File(photoPath);
+              final file = photoFile(photoPath);
               bool fileExists = file.existsSync();
 
               return Stack(
@@ -263,7 +267,15 @@ class FlightChecklist {
                         loungeMemo: memoController.text,
                         loungePhotos: currentPhotos,
                       );
-                    } else if (!isPerUseMemo) {
+                    } else if (isPerUseMemo) {
+                      saveAirportVisitMemo(
+                        provider,
+                        iataCode,
+                        useIndex - 1,
+                        memoController.text,
+                        currentPhotos,
+                      );
+                    } else {
                       provider.updateMemoAndPhotos(
                           iataCode,
                           memoController.text,
@@ -281,19 +293,15 @@ class FlightChecklist {
     );
   }
 
-  Widget _buildDateSection(BuildContext context, AirportVisitEntry use, int index, AirportProvider provider) {
+  Widget _buildDateSection(BuildContext context, AirportVisitEntry use, int index, AirportProvider provider, String iataCode) {
     int? year = use.year;
     int? month = use.month;
     int? day = use.day;
 
-    final years = [
-      null,
-      ...List.generate(80, (i) => DateTime.now().year - i)
-    ];
+    final years = airportVisitYears(year);
     final months = [null, ...List.generate(12, (i) => i + 1)];
     final days = [null, ...List.generate(31, (i) => i + 1)];
 
-    final iataCode = provider.allAirports.firstWhere((a) => provider.getVisitEntries(a.iataCode).contains(use)).iataCode;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -325,7 +333,7 @@ class FlightChecklist {
                 child: _buildDropdown<int>(
                     'Year',
                     year,
-                    years.cast<int?>(),
+                    years,
                         (val) {
                       provider.updateVisitEntry(
                         iataCode,
@@ -395,9 +403,8 @@ class FlightChecklist {
                    Flexible(child: Text(tr('My Hub'), maxLines: 1, overflow: TextOverflow.ellipsis)),
                   Checkbox(
                     value: isHub,
-                    onChanged: (bool? value) {
-                      provider.updateHubStatus(airport.iataCode, value ?? false);
-                    },
+                    onChanged: (bool? value) =>
+                        changeAirportHub(context, provider, airport, value ?? false),
                   ),
                 ],
               ),
@@ -427,7 +434,7 @@ class FlightChecklist {
                   padding: const EdgeInsets.only(left: 16.0, right: 16.0, top: 4.0, bottom: 8.0),
                   child: Row(
                     children: [
-                      Flexible(child: Text(tr('Average Rating: '), maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.bodySmall)),
+                      Flexible(child: Text('${tr('Average Rating')}: ', maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.bodySmall)),
                       Icon(Icons.wine_bar, color: _wineColor, size: 20),
                       Text(
                         tr(' (${averageLoungeRating.toStringAsFixed(1)})'),
@@ -516,7 +523,7 @@ class FlightChecklist {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      _buildDateSection(context, use, index, provider),
+                      _buildDateSection(context, use, index, provider, airport.iataCode),
                       const SizedBox(height: 8),
 
                       Row(
@@ -686,61 +693,15 @@ class FlightChecklist {
                                           ],
                                         ),
                                         const SizedBox(height: 8),
-                                        Builder(
-                                            builder: (context) {
-                                              final totalMinutes = use.loungeDurationInMinutes ?? 0;
-                                              final hours = totalMinutes ~/ 60;
-                                              final minutes = totalMinutes % 60;
-
-                                              final hourController = TextEditingController(text: hours == 0 ? '' : hours.toString());
-                                              final minuteController = TextEditingController(text: minutes == 0 ? '' : minutes.toString());
-
-                                              hourController.selection = TextSelection.fromPosition(TextPosition(offset: hourController.text.length));
-                                              minuteController.selection = TextSelection.fromPosition(TextPosition(offset: minuteController.text.length));
-
-                                              void updateDuration() {
-                                                final h = int.tryParse(hourController.text) ?? 0;
-                                                final m = int.tryParse(minuteController.text) ?? 0;
-                                                final newTotalMinutes = (h * 60) + m;
-
-                                                if (use.loungeDurationInMinutes != newTotalMinutes) {
-                                                  provider.updateVisitEntry(
-                                                    airport.iataCode,
-                                                    index,
-                                                    loungeDurationInMinutes: newTotalMinutes > 0 ? newTotalMinutes : null,
-                                                  );
-                                                }
-                                              }
-
-                                              return Row(
-                                                children: [
-                                                  Expanded(
-                                                    child: TextFormField(
-                                                      controller: hourController,
-                                                      textAlign: TextAlign.center,
-                                                      keyboardType: TextInputType.number,
-                                                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                                                      decoration:  InputDecoration(labelText: tr('H'), isDense: true, border: OutlineInputBorder()),
-                                                      onChanged: (_) => updateDuration(),
-                                                    ),
-                                                  ),
-                                                   Padding(
-                                                    padding: EdgeInsets.symmetric(horizontal: 4.0),
-                                                    child: Text(tr(':'), style: TextStyle(fontWeight: FontWeight.bold)),
-                                                  ),
-                                                  Expanded(
-                                                    child: TextFormField(
-                                                      controller: minuteController,
-                                                      textAlign: TextAlign.center,
-                                                      keyboardType: TextInputType.number,
-                                                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                                                      decoration:  InputDecoration(labelText: tr('M'), isDense: true, border: OutlineInputBorder()),
-                                                      onChanged: (_) => updateDuration(),
-                                                    ),
-                                                  ),
-                                                ],
-                                              );
-                                            }
+                                        LoungeDurationFields(
+                                          key: ObjectKey(use),
+                                          minutes: use.loungeDurationInMinutes,
+                                          onChanged: (minutes) =>
+                                              provider.updateVisitEntry(
+                                                airport.iataCode,
+                                                index,
+                                                loungeDurationInMinutes: minutes,
+                                              ),
                                         ),
                                       ],
                                     ),
@@ -840,14 +801,8 @@ class FlightChecklist {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          mainAxisAlignment: MainAxisAlignment.end,
                           children: [
-                            TextButton(
-                              onPressed: () {
-                                Navigator.pop(sheetContext);
-                              },
-                              child:  Text(tr('Cancel'), style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-                            ),
                             ElevatedButton(
                               onPressed: () {
                                 Navigator.pop(sheetContext);
@@ -1005,13 +960,11 @@ class FlightChecklist {
           if (log.date != 'Unknown') {
             final parsedDate = DateTime.tryParse(log.date);
             if (parsedDate != null) {
-              dateStr = DateFormat('MMM d, yyyy').format(parsedDate);
+              dateStr = DateFormat.yMMMd().format(parsedDate);
             }
           }
 
-          final airline = airlineProvider.airlines.firstWhereOrNull(
-                  (a) => a.code == log.airlineCode
-          );
+          final airline = airlineOfLog(log, airlineProvider.airlines);
 
           return GestureDetector(
             onTap: airline != null ? () {
@@ -1050,7 +1003,7 @@ class FlightChecklist {
                           ? ClipRRect(
                         borderRadius: BorderRadius.circular(8),
                         child: Image.asset(
-                          'assets/avcodes_banners/${airline.code3}.png',
+                          airlineBannerPath(airline),
                           fit: BoxFit.contain,
                           errorBuilder: (context, error, stackTrace) {
                             return const Icon(Icons.flight, color: Color(0xFFAB47BC)); // Purple
@@ -1124,10 +1077,10 @@ class FlightChecklist {
           final iataCode = targetAirports[index];
           final bool isVisited = visitedAirports.contains(iataCode);
 
-          final airport = airportProvider.allAirports.firstWhere(
+          final airport = airportProvider.allAirports.firstWhereOrNull(
                 (a) => a.iataCode == iataCode,
-            orElse: () => airportProvider.allAirports.first,
           );
+          if (airport == null) return const SizedBox.shrink();
 
           return Container(
             margin: const EdgeInsets.only(bottom: 12),
@@ -1175,6 +1128,7 @@ class FlightChecklist {
     }
 
     if ((achievement.id == 'top10_airlines' || achievement.id.startsWith('airline_')) && achievement.targetIsoCodes != null) {
+      // 뱃지 판정(BadgeProvider)과 같은 기준으로 센다.
       final visitedAirlines = airlineProvider.airlines.where((a) => a.totalTimes > 0).map((a) => a.code).toSet();
       final targetAirlines = achievement.targetIsoCodes!.toList();
 
@@ -1190,9 +1144,11 @@ class FlightChecklist {
               final code = targetAirlines[index];
               final bool isVisited = visitedAirlines.contains(code);
 
-              final airline = airlineProvider.airlines.firstWhereOrNull(
-                      (a) => a.code == code
-              );
+              // Some carriers share a code with a much larger alliance member.
+              final sameCode = airlineProvider.airlines.where((a) => a.code == code);
+              final airline =
+                  sameCode.firstWhereOrNull((a) => allianceOf(a) != null) ??
+                  sameCode.firstOrNull;
 
               return Container(
                 margin: const EdgeInsets.only(bottom: 12),
@@ -1230,7 +1186,7 @@ class FlightChecklist {
                           ? ClipRRect(
                         borderRadius: BorderRadius.circular(8),
                         child: Image.asset(
-                          'assets/avcodes_banners/${airline.code3}.png',
+                          airlineBannerPath(airline),
                           fit: BoxFit.contain,
                           errorBuilder: (context, error, stackTrace) {
                             return const Icon(
@@ -1267,7 +1223,7 @@ class FlightChecklist {
     }
     if (achievement.id.startsWith('airlines_')) {
       final airlines = airlineProvider.airlines
-          .where((a) => a.totalTimes > 0)
+          .where((a) => a.flownTimes > 0)
           .toList()
         ..sort((a, b) => a.name.compareTo(b.name));
 
@@ -1347,7 +1303,7 @@ class FlightChecklist {
                   child: airline.code3 != null
                       ? ClipRRect(
                     borderRadius: BorderRadius.circular(8),
-                    child: Image.asset('assets/avcodes_banners/${airline.code3}.png',
+                    child: Image.asset(airlineBannerPath(airline),
                       fit: BoxFit.contain,
                       errorBuilder: (context, error, stackTrace) {
                         return const Icon(
@@ -1376,7 +1332,7 @@ class FlightChecklist {
                 subtitle: Padding(
                   padding: const EdgeInsets.only(top: 4),
                   child: Text(
-                    tr('${airline.totalTimes} flights'),
+                    tr('${airline.flownTimes} flights'),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
@@ -1504,10 +1460,7 @@ class FlightChecklist {
         ..sort((a, b) => (_icaoToName[a] ?? a).compareTo(_icaoToName[b] ?? b)); // 이름 순 정렬
 
       // 2. Get set of airlines user has visited (using ICAO Code3)
-      final visitedAirlineCode3s = airlineProvider.airlines
-          .where((a) => a.totalTimes > 0 && a.code3 != null)
-          .map((a) => a.code3!)
-          .toSet();
+      final visitedAirlineCode3s = BadgeProvider.allianceCode3sOf(airlineProvider.airlines);
 
       return ListView.builder(
         shrinkWrap: true,
@@ -1521,7 +1474,7 @@ class FlightChecklist {
 
           // Find airline object to get the logo code if available (Code3 매칭)
           final airline = airlineProvider.airlines.firstWhereOrNull(
-                  (a) => a.code3 == icaoCode
+                  (a) => a.code3 == icaoCode && allianceOf(a) != null
           );
 
           // Fallback: If not found by Code3, try Name (for backward compatibility or display)
@@ -1562,7 +1515,7 @@ class FlightChecklist {
                   child: (displayAirline != null && displayAirline.code3 != null)
                       ? ClipRRect(
                     borderRadius: BorderRadius.circular(8),
-                    child: Image.asset('assets/avcodes_banners/${displayAirline.code3}.png',
+                    child: Image.asset(airlineBannerPath(displayAirline),
                       fit: BoxFit.contain,
                       errorBuilder: (context, error, stackTrace) {
                         return Icon(
@@ -1694,7 +1647,7 @@ class FlightChecklist {
                     ? ClipRRect(
                   borderRadius: BorderRadius.circular(8),
                   child: Image.asset(
-                    'assets/avcodes_banners/${airline.code3}.png',
+                    airlineBannerPath(airline),
                     fit: BoxFit.contain,
                     errorBuilder: (context, error, stackTrace) {
                       return const Icon(
@@ -1800,10 +1753,10 @@ class FlightChecklist {
       itemBuilder: (context, index) {
         final iataCode = targetIataCodes[index];
 
-        final airport = airportProvider.allAirports.firstWhere(
+        final airport = airportProvider.allAirports.firstWhereOrNull(
               (a) => a.iataCode == iataCode,
-          orElse: () => airportProvider.allAirports.first,
         );
+        if (airport == null) return const SizedBox.shrink();
 
         final double rating = airportProvider.getRating(iataCode);
         final countryProvider = Provider.of<CountryProvider>(context, listen: false);

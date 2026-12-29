@@ -87,6 +87,7 @@ class _EconomyStatsScreenState extends State<EconomyStatsScreen> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
       Provider.of<EconomyProvider>(context, listen: false).loadEconomyData();
       _loadGiniData();
       _loadGoldData();
@@ -97,6 +98,7 @@ class _EconomyStatsScreenState extends State<EconomyStatsScreen> {
     try {
       final String response = await StatisticsRepository.instance.loadLegacyString('assets/gold.json');
       final List<dynamic> data = json.decode(response);
+      if (!mounted) return;
       setState(() {
         _goldReservesData = {
           for (var item in data)
@@ -107,13 +109,16 @@ class _EconomyStatsScreenState extends State<EconomyStatsScreen> {
     } catch (e) {
       final String errorMessage = 'Gold Reserves Error: $e';
       debugPrint(errorMessage);
+      if (!mounted) return;
       setState(() {
         _goldError = errorMessage;
       });
     } finally {
-      setState(() {
-        _isLoadingGold = false;
-      });
+      if (mounted) {
+        setState(() {
+          _isLoadingGold = false;
+        });
+      }
     }
   }
 
@@ -121,6 +126,7 @@ class _EconomyStatsScreenState extends State<EconomyStatsScreen> {
     try {
       final String response = await StatisticsRepository.instance.loadLegacyString('assets/gini_data.json');
       final List<dynamic> data = json.decode(response);
+      if (!mounted) return;
       setState(() {
         _giniIndexData = {
           for (var item in data)
@@ -131,13 +137,16 @@ class _EconomyStatsScreenState extends State<EconomyStatsScreen> {
     } catch (e) {
       final String errorMessage = 'Gini Index Error: $e';
       debugPrint(errorMessage);
+      if (!mounted) return;
       setState(() {
         _giniError = errorMessage;
       });
     } finally {
-      setState(() {
-        _isLoadingGini = false;
-      });
+      if (mounted) {
+        setState(() {
+          _isLoadingGini = false;
+        });
+      }
     }
   }
 
@@ -1086,7 +1095,7 @@ class _CombinedRankingCardState extends State<_CombinedRankingCard> {
                             selectedBackgroundColor: rankingThemeColor.withOpacity(0.8),
                             backgroundColor: Colors.white,
                             side: BorderSide(color: Colors.grey.shade300, width: 1),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                             padding: const EdgeInsets.symmetric(horizontal: 0, vertical: 6),
                           ),
                         )
@@ -1116,7 +1125,7 @@ class _CombinedRankingCardState extends State<_CombinedRankingCard> {
               child: Padding(
                 padding: const EdgeInsets.all(16.0),
                 child: Text(
-                  tr('No data to display.\n\nIf you selected Gold, Gini, or Trivia, ensure the data files (gold.json, gini_data.json, economics_trivia.json) are correctly placed in the \'assets\' folder and registered in pubspec.yaml, then restart the app.'),
+                  tr('No data to display.'),
                   textAlign: TextAlign.center,
                   style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Colors.grey[600]),
                 ),
@@ -1210,10 +1219,10 @@ class _CombinedSpecialGroupCardState extends State<_CombinedSpecialGroupCard> {
   late SpecialGroupInfo _selectedGroup;
   bool _isExpanded = false;
 
-  static const List<String> _noIncomeTaxCountryCodes = ['ARE', 'BHR', 'BRN', 'MCO', 'BHS', 'BMU', 'CYM', 'VGB', 'TCA', 'KNA', 'AIA', 'VUT', 'WLF', 'ESH', 'SOM'];
+  static const List<String> _noIncomeTaxCountryCodes = ['ARE', 'BHR', 'BRN', 'MCO', 'BHS', 'BMU', 'CYM', 'VGB', 'TCA', 'KNA', 'AIA', 'VUT', 'WLF', 'ESH', 'SOM', 'QAT', 'KWT', 'OMN', 'SAU'];
   static const List<String> _noCorporateTaxCountryCodes = ['BLZ', 'BMU', 'VGB', 'CYM', 'GGY', 'IMN', 'JEY', 'BLM', 'TCA', 'VUT', 'WLF'];
-  static const List<String> _noVatCountryCodes = ['ATG', 'BHS', 'BHR', 'BMU', 'VGB', 'BRN', 'CYM', 'GGY', 'IMN', 'JEY', 'MCO', 'QAT', 'BLM', 'KNA', 'SOM', 'TCA', 'ARE', 'VUT', 'WLF', 'ESH'];
-  static const List<String> _carbonTaxCountryCodes = ['ARG', 'CAN', 'CHL', 'CHN', 'COL', 'DNK', 'EST', 'FIN', 'FRA', 'ISL', 'IRL', 'JPN', 'KAZ', 'KOR', 'LVA', 'LIE', 'LUX', 'MEX', 'NLD', 'NZL', 'NOR', 'SGP', 'SVN', 'ZAF', 'ESP', 'SWE', 'CHE', 'UKR', 'GBR'];
+  static const List<String> _noVatCountryCodes = ['BMU', 'VGB', 'BRN', 'CYM', 'GGY', 'QAT', 'BLM', 'SOM', 'TCA', 'WLF', 'ESH', 'HKG', 'MAC', 'KWT'];
+  static const List<String> _carbonTaxCountryCodes = ['ALB', 'AND', 'ARG', 'CHL', 'COL', 'DNK', 'EST', 'FIN', 'FRA', 'GBR', 'HUN', 'IRL', 'ISL', 'JPN', 'LIE', 'LUX', 'LVA', 'MEX', 'NLD', 'NOR', 'POL', 'PRT', 'SGP', 'SVN', 'SWE', 'CHE', 'UKR', 'URY', 'ZAF'];
 
 
   @override

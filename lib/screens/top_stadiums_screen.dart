@@ -69,7 +69,7 @@ class _TopStadiumsScreenState extends State<TopStadiumsScreen> {
     }
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(tr('${stadium.name} details not found in database')),
+        content: Text(tr('${stadium.name} details not found in database', entities: [stadium.name])),
       ),
     );
   }

@@ -27,9 +27,9 @@ String landmarkMetricText(Landmark item) {
   if (_isItemCategory(item, 'Mountain') || item.attributes.contains('Falls') || item.attributes.contains('Waterfall')) {
     if (item.height != null) return '${fmt.format(item.height)} m';
   } else if (_isItemCategory(item, 'River')) {
-    if (item.length != null) return '${item.length} km';
+    if (item.length?.contains(RegExp(r'[0-9]')) ?? false) return '${item.length} km';
   } else if (_isItemCategory(item, 'Lake')) {
-    if (item.area != null) return '${fmt.format(item.area)} km²';
+    if (item.area != null) return '${NumberFormat('#,##0.###').format(item.area)} km²';
   }
   return '';
 }
@@ -39,10 +39,11 @@ String? landmarkDisplayIsoA2(Landmark site, CountryProvider countryProvider) {
   if (site.city.contains('Hong Kong') || site.countriesIsoA3.contains('HKG')) return 'HK';
   if (site.countriesIsoA3.contains('GRL')) return 'GL';
   if (site.countriesIsoA3.contains('PYF')) return 'PF';
-  if (site.countriesIsoA3.contains('PRI')) return 'BM';
+  if (site.countriesIsoA3.contains('PRI')) return 'PR';
   if (site.countriesIsoA3.contains('BMU')) return 'BM';
   if (site.countriesIsoA3.contains('GIB')) return 'GI';
   if (site.countriesIsoA3.contains('PCN')) return 'PN';
+  if (site.countriesIsoA3.contains('ATA')) return 'AQ';
 
   if (site.countriesIsoA3.length == 1) {
     try {
@@ -86,6 +87,29 @@ List<String> landmarkImageUrlCandidates(Landmark landmark) {
   }
 
   return fileNames.map((name) => '$base$name$suffix').toList();
+}
+
+/// Turning a visit off also deletes its records, so ask first when there are any.
+Future<void> toggleLandmarkVisited(BuildContext context, LandmarksProvider provider, Landmark item) async {
+  final hasRecords = provider.visitedLandmarks.contains(item.name) && item.visitDates.isNotEmpty;
+  if (hasRecords) {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: Text(tr('Remove visit?')),
+        content: Text(tr('This also deletes your visit records for this place.')),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialog, false), child: Text(tr('Cancel'))),
+          TextButton(
+            onPressed: () => Navigator.pop(dialog, true),
+            child: Text(tr('Delete'), style: const TextStyle(color: Colors.red)),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+  }
+  provider.toggleVisitedStatus(item.name);
 }
 
 const _ink = Color(0xFF172247);
@@ -185,7 +209,7 @@ class _LandmarkDetailSheet extends StatelessWidget {
                           const SizedBox(height: 6),
                           for (final (index, visit) in item.visitDates.indexed)
                             LandmarkVisitEditorCard(
-                              key: ValueKey('${item.name}_$index'),
+                              key: ObjectKey(visit),
                               landmarkName: item.name,
                               visitDate: visit,
                               index: index,
@@ -386,7 +410,7 @@ class _LandmarkDetailSheet extends StatelessWidget {
               value: isVisited,
               activeThumbColor: Colors.white,
               activeTrackColor: const Color(0xFF16A34A),
-              onChanged: (_) => _toggleVisited(context, provider, item),
+              onChanged: (_) => toggleLandmarkVisited(context, provider, item),
             ),
           ),
           divider,
@@ -418,29 +442,6 @@ class _LandmarkDetailSheet extends StatelessWidget {
         ],
       ),
     );
-  }
-
-  /// Switching "Visited" off erases the visit records, so ask first if there are any.
-  Future<void> _toggleVisited(BuildContext context, LandmarksProvider provider, Landmark item) async {
-    final hasRecords = provider.visitedLandmarks.contains(item.name) && item.visitDates.isNotEmpty;
-    if (hasRecords) {
-      final confirmed = await showDialog<bool>(
-        context: context,
-        builder: (dialog) => AlertDialog(
-          title: Text(tr('Remove visit?')),
-          content: Text(tr('This also deletes your visit records for this place.')),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(dialog, false), child: Text(tr('Cancel'))),
-            TextButton(
-              onPressed: () => Navigator.pop(dialog, true),
-              child: Text(tr('Delete'), style: const TextStyle(color: Colors.red)),
-            ),
-          ],
-        ),
-      );
-      if (confirmed != true) return;
-    }
-    provider.toggleVisitedStatus(item.name);
   }
 
   Widget _componentsCard(LandmarksProvider provider, Landmark item, Color themeColor) {
@@ -483,8 +484,9 @@ class _LandmarkDetailSheet extends StatelessWidget {
     const body = TextStyle(fontSize: 14.5, height: 1.55, color: Color(0xFF334155));
     const dots = [Color(0xFFEC4899), Color(0xFFEAB308), Color(0xFF22C55E), Color(0xFF3B82F6), Color(0xFF8B5CF6)];
     final history = has(item.history) ? item.history : item.history_significance;
+    final say = trTogether([item.overview, history, item.bestDishes, item.highlights].where(has));
     final highlights = has(item.highlights)
-        ? tr(item.highlights!)
+        ? say(item.highlights!)
             .split('\n')
             .map((line) => line.replaceFirst(RegExp(r'^\s*[•·\-*]\s*'), '').trim())
             .where((line) => line.isNotEmpty)
@@ -492,16 +494,16 @@ class _LandmarkDetailSheet extends StatelessWidget {
         : const <String>[];
 
     final sections = <Widget>[
-      if (has(item.overview)) Text(tr(item.overview!), style: body),
+      if (has(item.overview)) Text(say(item.overview!), style: body),
       if (has(history))
         Column(
           crossAxisAlignment: CrossAxisAlignment.start,
-          children: [_heading(tr('History')), Text(tr(history!), style: body)],
+          children: [_heading(tr('History')), Text(say(history!), style: body)],
         ),
       if (has(item.bestDishes))
         Column(
           crossAxisAlignment: CrossAxisAlignment.start,
-          children: [_heading(tr('Best Dishes')), Text(tr(item.bestDishes!), style: body)],
+          children: [_heading(tr('Best Dishes')), Text(say(item.bestDishes!), style: body)],
         ),
       if (highlights.isNotEmpty)
         Column(

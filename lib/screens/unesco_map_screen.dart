@@ -139,33 +139,36 @@ class _UnescoMapScreenState extends State<UnescoMapScreen> {
   bool _showUnvisited = false;
   bool _showWishlist = false;
 
+  static final Color _defaultWishlistColor = Colors.red.shade700;
+
+  static Map<String, Color> _defaultTypeColors() => {
+    'Cultural': Colors.orange.shade600,
+    'Natural': Colors.green.shade600,
+    'Mixed': Colors.teal.shade600,
+  };
+
+  static List<VisitCountRange> _defaultVisitRanges() => [
+    VisitCountRange(from: 1, color: Colors.lightGreen.shade200),
+    VisitCountRange(from: 2, color: Colors.green.shade400),
+    VisitCountRange(from: 3, color: Colors.green.shade700),
+    VisitCountRange(from: 5, color: Colors.teal.shade900),
+  ];
+
   @override
   void initState() {
     super.initState();
     _visibleItems = widget.allItems;
 
-    _typeColors = {
-      'Cultural': Colors.orange.shade600,
-      'Natural': Colors.green.shade600,
-      'Mixed': Colors.teal.shade600,
-    };
+    _typeColors = _defaultTypeColors();
 
     _colorMode = UnescoColorMode.sameColor;
     _sameColor = _typeColors['Cultural']!;
-    _wishlistColor = Colors.red.shade700;
+    _wishlistColor = _defaultWishlistColor;
     _multiContinentColor = Colors.deepOrange;
     _defaultVisitedColor = Colors.blueGrey;
     _unknownRatingColor = Colors.grey.shade400;
 
-    _byVisitRanges = [
-      VisitCountRange(from: 1, color: Colors.lightGreen.shade200),
-      VisitCountRange(from: 2, color: Colors.green.shade400),
-      VisitCountRange(from: 3, color: Colors.green.shade700),
-      VisitCountRange(from: 5, color: Colors.teal.shade900),
-    ];
-    for (var range in _byVisitRanges) {
-      range.controller = TextEditingController(text: range.from.toString());
-    }
+    _byVisitRanges = _defaultVisitRanges();
 
     _byRatingRanges = [
       RatingCategory(rating: 1.0, color: Colors.red.shade300),
@@ -211,7 +214,7 @@ class _UnescoMapScreenState extends State<UnescoMapScreen> {
         _sameColor = Color(
             prefs.getInt('unescoSameColor') ?? _typeColors['Cultural']!.value);
         _wishlistColor = Color(
-            prefs.getInt('unescoWishlistColor') ?? Colors.red.shade700.value);
+            prefs.getInt('unescoWishlistColor') ?? _defaultWishlistColor.value);
 
         _showUnvisited = prefs.getBool('showUnescoUnvisited') ?? false;
         _showWishlist = prefs.getBool('showUnescoWishlist') ?? false;
@@ -277,11 +280,12 @@ class _UnescoMapScreenState extends State<UnescoMapScreen> {
   void _filterVisibleItems() {
     if (!mounted) return;
     // A chosen region lists all its places, wherever the map is looking.
-    final bounds = _isMapReady && _region.isEmpty
+    // So does a search.
+    final searchQuery = _searchController.text.toLowerCase();
+    final bounds = _isMapReady && _region.isEmpty && searchQuery.isEmpty
         ? _mapController.camera.visibleBounds
         : null;
     final countries = context.read<CountryProvider>();
-    final searchQuery = _searchController.text.toLowerCase();
 
     final newVisibleItems = widget.allItems.where((item) {
       if (!_region.isEmpty && !_region.matches(_placeOf(item, countries))) {
@@ -730,7 +734,9 @@ class _UnescoMapScreenState extends State<UnescoMapScreen> {
       final siteVisited = provider.visitedSites.contains(site.name);
       final partCount = provider.getVisitedSubLocationCount(site.name);
       final wished = provider.wishlistedSites.contains(site.name) &&
-          (_showWishlist || _listFilter == LandmarkListFilter.wishlist);
+          (_showWishlist ||
+              _listFilter == LandmarkListFilter.wishlist ||
+              _colorMode == UnescoColorMode.wishlist);
       if (!siteVisited && partCount == 0 && !wished && !_showUnvisited) {
         continue;
       }
@@ -741,7 +747,11 @@ class _UnescoMapScreenState extends State<UnescoMapScreen> {
         if (partCount > 0 && !partVisited && !_showUnvisited) continue;
         final marked = partCount > 0 ? partVisited : siteVisited || wished;
         var color = _getMarkerColor(site, provider, countryProvider, partVisited);
-        if (!siteVisited && !partVisited && wished) color = theme.wish;
+        if (!siteVisited && !partVisited && wished) {
+          color = _wishlistColor.value == _defaultWishlistColor.value
+              ? theme.wish
+              : _wishlistColor;
+        }
         markers.add(Marker(
           width: 28,
           height: 28,
@@ -841,6 +851,8 @@ class _UnescoMapScreenState extends State<UnescoMapScreen> {
       for (var range in tempByVisitRanges) {
         range.from = int.tryParse(range.controller.text) ?? range.from;
       }
+      // The colour lookup walks these from the highest down.
+      tempByVisitRanges.sort((a, b) => a.from.compareTo(b.from));
       for (var range in _byVisitRanges) range.controller.dispose();
 
       setState(() {
@@ -1060,7 +1072,20 @@ class _UnescoMapScreenState extends State<UnescoMapScreen> {
                 TextButton(
                   child: Text(tr('Reset'), style: GoogleFonts.poppins(color: Colors.redAccent)),
                   onPressed: () {
-                    Navigator.pop(context);
+                    final oldRanges = tempByVisitRanges;
+                    setStateDialog(() {
+                      tempColorMode = UnescoColorMode.sameColor;
+                      tempTypeColors = _defaultTypeColors();
+                      tempSameColor = tempTypeColors['Cultural']!;
+                      tempWishlistColor = _defaultWishlistColor;
+                      tempShowUnvisited = false;
+                      tempShowWishlist = false;
+                      tempByVisitRanges = _defaultVisitRanges();
+                    });
+                    // The fields still hold the old controllers until the next frame.
+                    WidgetsBinding.instance.addPostFrameCallback((_) {
+                      for (var range in oldRanges) range.controller.dispose();
+                    });
                   },
                 ),
                 TextButton(

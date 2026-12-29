@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:jidoapp/l10n/app_localizations.dart';
+import 'package:jidoapp/services/christmas_campaign.dart';
+import 'package:jidoapp/services/new_year_theme.dart';
 import 'package:jidoapp/services/subscription_service.dart';
 import 'package:jidoapp/widgets/christmas/christmas_header.dart';
 import 'package:jidoapp/widgets/subscription_sheet.dart';
 import 'package:provider/provider.dart';
 
-/// Home banner for the Christmas Lifetime sale. Renders nothing unless
+/// Home banner for the seasonal Lifetime sale. Renders nothing unless
 /// [SubscriptionService.christmasOffer] is non-null, which is never the case
 /// for Lifetime owners.
 class ChristmasSaleBanner extends StatelessWidget {
@@ -18,25 +20,30 @@ class ChristmasSaleBanner extends StatelessWidget {
       builder: (context, sub, _) {
         final offer = sub.christmasOffer;
         if (offer == null) return const SizedBox.shrink();
+        final newYear = offer.season == SaleSeason.newYear;
+        final accent = newYear ? NewYearTheme.gold : ChristmasColors.gold;
         return Padding(
           padding: const EdgeInsets.only(bottom: 14),
           child: GestureDetector(
             onTap: () => SubscriptionSheet.show(
               context,
-              triggerContext: 'christmas_home_banner',
+              triggerContext: newYear
+                  ? 'newyear_home_banner'
+                  : 'christmas_home_banner',
             ),
             child: Container(
               clipBehavior: Clip.antiAlias,
               decoration: BoxDecoration(
-                gradient: const LinearGradient(
-                  colors: ChristmasColors.sale,
+                gradient: LinearGradient(
+                  colors: newYear ? NewYearTheme.sale : ChristmasColors.sale,
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
                 ),
                 borderRadius: BorderRadius.circular(20),
                 boxShadow: [
                   BoxShadow(
-                    color: ChristmasColors.red.withValues(alpha: 0.28),
+                    color: (newYear ? NewYearTheme.teal : ChristmasColors.red)
+                        .withValues(alpha: 0.28),
                     blurRadius: 18,
                     offset: const Offset(0, 8),
                   ),
@@ -48,9 +55,11 @@ class ChristmasSaleBanner extends StatelessWidget {
                     padding: const EdgeInsets.fromLTRB(16, 14, 14, 14),
                     child: Row(
                       children: [
-                        const Icon(
-                          Icons.card_giftcard_rounded,
-                          color: ChristmasColors.gold,
+                        Icon(
+                          newYear
+                              ? Icons.celebration_rounded
+                              : Icons.card_giftcard_rounded,
+                          color: accent,
                           size: 34,
                         ),
                         const SizedBox(width: 14),
@@ -88,7 +97,7 @@ class ChristmasSaleBanner extends StatelessWidget {
                                       ),
                                     ),
                                     TextSpan(
-                                      text: '  ·  ${tr('Until Dec 31')}',
+                                      text: '  ·  ${tr(offer.untilLabel)}',
                                     ),
                                   ],
                                 ),

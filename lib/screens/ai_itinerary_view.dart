@@ -2,36 +2,21 @@
 
 import 'package:flutter/material.dart';
 import 'package:jidoapp/l10n/app_localizations.dart';
-import 'package:flutter/services.dart';
 import 'package:jidoapp/models/trip_log_entry.dart';
-import 'package:jidoapp/models/itinerary_entry_model.dart'; // Itinerary 모델 추가
+import 'package:jidoapp/providers/itinerary_provider.dart';
 import 'package:jidoapp/providers/trip_log_provider.dart';
-import 'package:jidoapp/providers/itinerary_provider.dart'; // Provider 추가
+import 'package:jidoapp/services/ai_service.dart';
+import 'package:jidoapp/trips/trip_art.dart';
+import 'package:jidoapp/trips/trip_days.dart';
+import 'package:jidoapp/trips/trip_facts.dart';
+import 'package:jidoapp/trips/trip_style.dart';
 import 'package:provider/provider.dart';
 
-// 데이터 소스 구분을 위한 열거형
+/// Where the itinerary is kept.
 enum ItinerarySourceType { tripLog, itinerary }
 
-class ActivityItem {
-  String emoji;
-  String content;
-  ActivityItem({required this.emoji, required this.content});
-}
-
-class DailyPageModel {
-  String date;
-  String dayName;
-  List<ActivityItem> activities;
-  DailyPageModel({required this.date, required this.dayName, required this.activities});
-}
-
+/// The trip day by day: a strip of days on top, each with its own page.
 class AiItineraryView extends StatefulWidget {
-  // 소스 타입에 따라 ID 타입이 다를 수 있으므로 유연하게 처리
-  final String title;
-  final String entryId; // TripLog는 String, Itinerary는 int(String으로 변환해서 전달)
-  final ItinerarySourceType sourceType;
-  final DateTime? initialDate;
-
   const AiItineraryView({
     super.key,
     required this.title,
@@ -40,405 +25,469 @@ class AiItineraryView extends StatefulWidget {
     this.initialDate,
   });
 
+  final String title;
+
+  /// Itineraries have a number, given here as text.
+  final String entryId;
+  final ItinerarySourceType sourceType;
+
+  /// The day to open at.
+  final DateTime? initialDate;
+
   @override
   State<AiItineraryView> createState() => _AiItineraryViewState();
 }
 
 class _AiItineraryViewState extends State<AiItineraryView> {
-  bool _isLoading = true;
-  String? _errorMessage;
-  List<DailyPageModel> _dailyPages = [];
-  PageController? _pageController;
-  int _currentPage = 0;
+  static const _chip = 66.0;
 
-  static const Color orange = Color(0xFFF97316);
-  static const Color lightOrange = Color(0xFFFED7AA);
+  List<TripDay>? _days;
+  bool _failed = false;
+  int _page = 0;
+  PageController? _pages;
+  ScrollController? _strip;
 
-  // ⭐️ AI가 생성한 이모지 제거용 패턴 (더 강력하게 적용)
-  // 줄의 시작 부분에 있는 이모지 + 공백을 제거
-  final RegExp _aiEmojiPattern = RegExp(r'^[\u{1F300}-\u{1F9FF}\u{2600}-\u{26FF}\u{2700}-\u{27BF}]\s*', unicode: true);
+  bool get _isTrip => widget.sourceType == ItinerarySourceType.tripLog;
 
   @override
   void initState() {
     super.initState();
-    _loadItinerary();
+    _load();
   }
 
   @override
   void dispose() {
-    _pageController?.dispose();
+    _pages?.dispose();
+    _strip?.dispose();
     super.dispose();
   }
 
-  Future<void> _loadItinerary() async {
+  Future<void> _load() async {
     try {
-      String itineraryText = '';
-
-      // ⭐️ 소스 타입에 따라 다른 Provider에서 텍스트 로드
-      if (widget.sourceType == ItinerarySourceType.tripLog) {
-        itineraryText = await Provider.of<TripLogProvider>(context, listen: false)
-            .getOrGenerateItinerary(widget.entryId);
-      } else {
-        // ItineraryEntry는 이미 텍스트를 가지고 있으므로 Provider에서 entry를 찾아 가져옴
-        final intId = int.parse(widget.entryId);
-        final entry = Provider.of<ItineraryProvider>(context, listen: false)
-            .entries.firstWhere((e) => e.id == intId);
-        itineraryText = entry.generatedItinerary;
-      }
-
-      _parseItineraryToState(itineraryText);
-
+      final text = _isTrip
+          ? await context.read<TripLogProvider>().getOrGenerateItinerary(widget.entryId)
+          : context.read<ItineraryProvider>().entries.firstWhere((e) => e.id == int.parse(widget.entryId)).generatedItinerary;
+      if (!mounted) return;
+      if (AiService.isFailure(text)) throw const AiUnavailable();
+      final days = readDays(text);
+      if (days.isEmpty) throw const AiUnavailable();
+      final wanted = widget.initialDate;
+      final at = wanted == null ? -1 : days.indexWhere((d) => d.date != null && DateUtils.isSameDay(d.date, wanted));
       setState(() {
-        _isLoading = false;
+        _days = days;
+        // Lines before the first day are not where the trip begins.
+        _page = at >= 0 ? at : days.indexWhere((d) => d.date != null).clamp(0, days.length);
+        _pages = PageController(initialPage: _page);
+        _strip = ScrollController(initialScrollOffset: (_page - 1).clamp(0, 999) * _chip);
       });
-
-      if (widget.initialDate != null && _dailyPages.isNotEmpty) {
-        final targetDateStr = widget.initialDate!.toIso8601String().substring(0, 10);
-        final foundIndex = _dailyPages.indexWhere((page) => page.date == targetDateStr);
-        if (foundIndex != -1) {
-          _currentPage = foundIndex;
-          _pageController = PageController(initialPage: foundIndex);
-        }
-      }
-      _pageController ??= PageController(initialPage: 0);
-
     } catch (e) {
-      setState(() {
-        _isLoading = false;
-        _errorMessage = 'Failed to load itinerary: $e';
-      });
+      debugPrint('Itinerary not loaded: $e');
+      if (mounted) setState(() => _failed = true);
     }
   }
 
-  void _parseItineraryToState(String itineraryText) {
-    final List<DailyPageModel> pages = [];
-    final lines = itineraryText.split('\n');
-
-    String? currentDate;
-    String? currentDayName;
-    List<ActivityItem> currentActivities = [];
-
-    // 📅 아이콘을 포함하거나 포함하지 않는 날짜 패턴
-    final datePattern = RegExp(r'(?:📅\s*)?(\d{4}-\d{2}-\d{2})\s*\((\w+)\)');
-
-    void saveCurrentDay() {
-      if (currentDate != null) {
-        pages.add(DailyPageModel(
-          date: currentDate!,
-          dayName: currentDayName ?? '',
-          activities: List.from(currentActivities),
-        ));
-      }
-    }
-
-    for (var line in lines) {
-      final trimmed = line.trim();
-      // ❗️ [재수정] 파싱 시 '---' 라인과 빈 줄 확실히 제거
-      if (trimmed.isEmpty || trimmed == '---') continue;
-
-      final match = datePattern.firstMatch(trimmed);
-
-      if (match != null) {
-        saveCurrentDay();
-        currentDate = match.group(1);
-        currentDayName = match.group(2);
-        currentActivities = [];
-      } else if (currentDate != null) {
-        // ⭐️ [이모지 중복 제거 로직]
-        // 1. AI가 붙인 이모지 제거
-        String cleanContent = trimmed.replaceAll(_aiEmojiPattern, '').trim();
-
-        // 2. 뷰어 전용 이모지 결정
-        String emoji = _getEmojiForActivity(cleanContent);
-
-        currentActivities.add(ActivityItem(emoji: emoji, content: cleanContent));
-      }
-    }
-    saveCurrentDay();
-
-    if (pages.isEmpty && lines.isNotEmpty) {
-      // 날짜 파싱 실패 시 통짜 표시 로직 (안전장치 유지)
-      pages.add(DailyPageModel(
-          date: 'Itinerary',
-          dayName: '',
-          activities: lines.where((l) => l.trim().isNotEmpty && l.trim() != '---').map((l) {
-            String clean = l.replaceAll(_aiEmojiPattern, '').trim();
-            return ActivityItem(emoji: _getEmojiForActivity(clean), content: clean);
-          }).toList()
-      ));
-    }
-
-    _dailyPages = pages;
+  void _go(int page) {
+    final calm = MediaQuery.disableAnimationsOf(context);
+    calm ? _pages!.jumpToPage(page) : _pages!.animateToPage(page, duration: const Duration(milliseconds: 320), curve: Curves.easeOutCubic);
   }
 
-  Future<void> _saveChanges() async {
-    StringBuffer buffer = StringBuffer();
-
-    for (int i = 0; i < _dailyPages.length; i++) {
-      final page = _dailyPages[i];
-      buffer.writeln('📅 ${page.date} (${page.dayName})');
-      buffer.writeln();
-
-      for (final activity in page.activities) {
-        // ⭐️ 저장 포맷: [이모지] [내용]
-        buffer.writeln('${activity.emoji} ${activity.content}');
-      }
-
-      if (i < _dailyPages.length - 1) {
-        buffer.writeln();
-        // ❗️ [재수정] 날짜 구분선 '---' 출력 로직 확실히 제거
-        // buffer.writeln('---'); // 이 코드를 출력하지 않음
-        buffer.writeln();
-      }
-    }
-
-    final newItinerary = buffer.toString();
-
-    // ⭐️ 소스 타입에 따라 적절한 Provider 호출
-    if (widget.sourceType == ItinerarySourceType.tripLog) {
-      await Provider.of<TripLogProvider>(context, listen: false)
-          .saveUserEditedItinerary(widget.entryId, newItinerary);
-    } else {
-      await Provider.of<ItineraryProvider>(context, listen: false)
-          .saveUserEditedItinerary(int.parse(widget.entryId), newItinerary);
-    }
-
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-         SnackBar(content: Text(tr('Changes saved successfully!'))),
+  void _turned(int page) {
+    setState(() => _page = page);
+    if (_strip?.hasClients ?? false) {
+      _strip!.animateTo(
+        ((page - 1) * _chip).clamp(0, _strip!.position.maxScrollExtent),
+        duration: const Duration(milliseconds: 260),
+        curve: Curves.easeOut,
       );
     }
   }
 
-  String _getEmojiForActivity(String activity) {
-    // 사용자가 수동으로 설정한 이모지(유니코드)가 맨 앞에 있다면 그대로 사용
-    if (activity.characters.isNotEmpty && activity.characters.first.runes.first > 0x1F000) {
-      // 이 로직은 파싱 단계에서 이미 AI 이모지가 제거되었기 때문에,
-      // 사실상 사용자가 입력 필드에서 이모지를 넣었을 때만 작동합니다.
+  Future<void> _save(List<TripDay> days) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final before = _days;
+    setState(() => _days = days);
+    try {
+      final text = writeDays(days);
+      _isTrip
+          ? await context.read<TripLogProvider>().saveUserEditedItinerary(widget.entryId, text)
+          : await context.read<ItineraryProvider>().saveUserEditedItinerary(int.parse(widget.entryId), text);
+      messenger.showSnackBar(SnackBar(content: Text(tr('Changes saved successfully!'))));
+    } catch (e) {
+      debugPrint('Itinerary not saved: $e');
+      if (mounted) setState(() => _days = before);
+      messenger.showSnackBar(SnackBar(content: Text(tr('Your changes could not be saved. Please try again.'))));
     }
-
-    final lower = activity.toLowerCase();
-    if (lower.contains('airport') || lower.contains('flight') || lower.contains('terminal')) return '🛫';
-    if (lower.contains('arrival') || lower.contains('landed')) return '🛬';
-    if (lower.contains('train') || lower.contains('station')) return '🚄';
-    if (lower.contains('bus')) return '🚌';
-    if (lower.contains('hotel') || lower.contains('check-in')) return '🏨';
-    if (lower.contains('eat') || lower.contains('food') || lower.contains('dinner')) return '🍽️';
-    if (lower.contains('coffee') || lower.contains('cafe')) return '☕';
-    if (lower.contains('museum') || lower.contains('gallery')) return '🏛️';
-    if (lower.contains('shopping') || lower.contains('market')) return '🛍️';
-
-    // ❗️ '✨' 대신 '📍' (핀)으로 통일 (이전 수정 유지)
-    return '📍';
   }
 
-  void _showEditDialog(ActivityItem item) {
-    final textController = TextEditingController(text: item.content);
-    String selectedEmoji = item.emoji;
-
-    final List<String> emojiOptions = [
-      '🛫', '🛬', '✈️', '🚄', '🚌', '🚗', '🏨', '🍽️', '☕',
-      '🏛️', '🌳', '🛍️', '📍', '🌊', '⛰️', '🎡', '📸'
-    ];
-
-    showDialog(
+  /// Changes line [index] of [day]; null adds one.
+  Future<void> _edit(int day, [int? index]) async {
+    final days = _days!;
+    final changed = await showModalBottomSheet<TripActivity>(
       context: context,
-      builder: (ctx) {
-        return StatefulBuilder(
-          builder: (context, setDialogState) {
-            return AlertDialog(
-              title:  Text(tr('Edit Activity')),
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
-                      children: emojiOptions.map((e) {
-                        final isSelected = e == selectedEmoji;
-                        return GestureDetector(
-                          onTap: () {
-                            setDialogState(() { selectedEmoji = e; });
-                          },
-                          child: Container(
-                            margin: const EdgeInsets.symmetric(horizontal: 4),
-                            padding: const EdgeInsets.all(8),
-                            decoration: BoxDecoration(
-                              color: isSelected ? orange.withOpacity(0.2) : Colors.transparent,
-                              border: isSelected ? Border.all(color: orange) : null,
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: Text(tr(e), style: const TextStyle(fontSize: 24)),
-                          ),
-                        );
-                      }).toList(),
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  TextField(
-                    controller: textController,
-                    decoration:  InputDecoration(labelText: tr('Activity Details'), border: OutlineInputBorder()),
-                    maxLines: 2,
-                  ),
-                ],
-              ),
-              actions: [
-                TextButton(onPressed: () => Navigator.pop(ctx), child:  Text(tr('Cancel'))),
-                ElevatedButton(
-                  onPressed: () {
-                    setState(() {
-                      item.content = textController.text;
-                      item.emoji = selectedEmoji;
-                    });
-                    _saveChanges();
-                    Navigator.pop(ctx);
-                  },
-                  style: ElevatedButton.styleFrom(backgroundColor: orange),
-                  child:  Text(tr('Save'), style: TextStyle(color: Colors.white)),
-                ),
-              ],
-            );
-          },
-        );
-      },
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
+      builder: (_) => _ActivityEditor(index == null ? null : days[day].activities[index]),
     );
+    if (changed == null || !mounted) return;
+    final lines = [...days[day].activities];
+    if (index == null) {
+      if (changed.text.isEmpty) return;
+      lines.add(changed);
+    } else if (changed.text.isEmpty) {
+      lines.removeAt(index);
+    } else {
+      lines[index] = changed;
+    }
+    await _save([...days]..[day] = days[day].withActivities(lines));
   }
 
   @override
   Widget build(BuildContext context) {
-    Localizations.maybeLocaleOf(context);
+    final days = _days;
     return Scaffold(
-      backgroundColor: Colors.grey[50],
+      backgroundColor: Colors.white,
       appBar: AppBar(
-        backgroundColor: orange,
-        foregroundColor: Colors.white,
-        title: Text(tr(widget.title), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.bold)), // title 사용
-        // ... (나머지 AppBar 및 Body 코드는 이전과 동일)
-        actions: [
-          // 복사 버튼 등 기존 코드 유지
-        ],
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.white,
+        foregroundColor: tripInk,
+        centerTitle: false,
+        titleSpacing: 0,
+        title: Text(widget.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TripText.title),
       ),
-      body: _isLoading
-          ? const Center(child: CircularProgressIndicator(valueColor: AlwaysStoppedAnimation<Color>(orange)))
-          : _errorMessage != null
-          ? Center(child: Text(tr(_errorMessage!)))
-          : Column(
-        children: [
-          // Top navigation, PageView 등 기존 UI 코드 그대로 사용
-          _buildNavigationHeader(), // (메서드 분리 혹은 인라인 코드 유지)
-          Expanded(
-            child: PageView.builder(
-              controller: _pageController,
-              itemCount: _dailyPages.length,
-              onPageChanged: (index) => setState(() => _currentPage = index),
-              itemBuilder: (context, index) => _buildDayPage(_dailyPages[index], index + 1, _dailyPages.length),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  // 헬퍼 위젯: 상단 네비게이션 (기존 코드와 동일)
-  Widget _buildNavigationHeader() {
-    return Container(
-      color: orange,
-      padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          IconButton(
-            onPressed: _currentPage > 0 ? () => _pageController!.previousPage(duration: const Duration(milliseconds: 300), curve: Curves.easeInOut) : null,
-            icon: Icon(Icons.arrow_back_ios_rounded, color: _currentPage > 0 ? Colors.white : Colors.white.withOpacity(0.3)),
-          ),
-          Expanded(
-            child: Column(
-              children: [
-                Text(tr(_dailyPages[_currentPage].date), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold)),
-                if (_dailyPages[_currentPage].dayName.isNotEmpty)
-                  Text(tr(_dailyPages[_currentPage].dayName), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: Colors.white.withOpacity(0.9), fontSize: 14)),
-              ],
-            ),
-          ),
-          IconButton(
-            onPressed: _currentPage < _dailyPages.length - 1 ? () => _pageController!.nextPage(duration: const Duration(milliseconds: 300), curve: Curves.easeInOut) : null,
-            icon: Icon(Icons.arrow_forward_ios_rounded, color: _currentPage < _dailyPages.length - 1 ? Colors.white : Colors.white.withOpacity(0.3)),
-          ),
-        ],
-      ),
-    );
-  }
-
-  // 헬퍼 위젯: 페이지 빌더 (기존 코드와 동일)
-  Widget _buildDayPage(DailyPageModel pageData, int pageNum, int totalPages) {
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(16.0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Day Header
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(24),
-            decoration: BoxDecoration(
-              gradient: LinearGradient(colors: [orange, lightOrange], begin: Alignment.topLeft, end: Alignment.bottomRight),
-              borderRadius: BorderRadius.circular(20),
-              boxShadow: [BoxShadow(color: orange.withOpacity(0.3), blurRadius: 12, offset: const Offset(0, 4))],
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-                      decoration: BoxDecoration(color: Colors.white.withOpacity(0.3), borderRadius: BorderRadius.circular(20)),
-                      child: Text(tr('DAY $pageNum'), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12)),
-                    ),
-                    Text(tr('$pageNum / $totalPages'), style: TextStyle(color: Colors.white.withOpacity(0.8), fontSize: 14)),
-                  ],
-                ),
-                const SizedBox(height: 14),
-                Text(tr(pageData.date), style: const TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.bold)),
-              ],
-            ),
-          ),
-          const SizedBox(height: 24),
-          // Activities
-          ...pageData.activities.map((item) {
-            return GestureDetector(
-              onTap: () => _showEditDialog(item),
-              child: Container(
-                margin: const EdgeInsets.only(bottom: 12),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(16),
-                  boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.04), blurRadius: 8, offset: const Offset(0, 2))],
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Row(
-                    children: [
-                      Container(
-                        width: 44, height: 44,
-                        decoration: BoxDecoration(color: orange.withOpacity(0.1), borderRadius: BorderRadius.circular(12)),
-                        child: Center(child: Text(tr(item.emoji), style: const TextStyle(fontSize: 22))),
-                      ),
-                      const SizedBox(width: 14),
-                      Expanded(
-                        child: Text(tr(item.content), style: const TextStyle(fontSize: 15, height: 1.6, color: Colors.black87, fontWeight: FontWeight.w500)),
-                      ),
-                      Icon(Icons.edit, size: 16, color: Colors.grey[300]),
-                    ],
-                  ),
+      body: days != null
+          ? _loaded(days)
+          : Center(
+              child: Padding(
+                padding: const EdgeInsets.all(32),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: _failed
+                      ? [
+                          const Icon(Icons.event_busy_outlined, size: 44, color: tripMuted),
+                          const SizedBox(height: 16),
+                          Text(
+                            tr('The itinerary could not be made. Please try again later.'),
+                            textAlign: TextAlign.center,
+                            style: TripText.body,
+                          ),
+                          const SizedBox(height: 20),
+                          FilledButton(
+                            onPressed: () {
+                              setState(() => _failed = false);
+                              _load();
+                            },
+                            style: tripPrimary(),
+                            child: TripLabel(tr('Try again')),
+                          ),
+                        ]
+                      : [
+                          const CircularProgressIndicator(color: tripInk, strokeWidth: 3),
+                          const SizedBox(height: 20),
+                          Text(tr('Putting your days in order'), textAlign: TextAlign.center, style: TripText.meta.copyWith(fontSize: 15)),
+                        ],
                 ),
               ),
-            );
-          }).toList(),
-          const SizedBox(height: 80),
-        ],
+            ),
+    );
+  }
+
+  Widget _loaded(List<TripDay> days) {
+    final entry = _isTrip ? context.watch<TripLogProvider>().entryById(widget.entryId) : null;
+    final facts = entry == null ? null : context.tripFacts(entry);
+    return Column(
+      children: [
+        if (days.length > 1)
+          SingleChildScrollView(
+            controller: _strip,
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
+            child: Row(children: [for (final (i, d) in days.indexed) _dayChip(d, i)]),
+          ),
+        const Divider(height: 1, color: tripLine),
+        Expanded(
+          child: PageView.builder(
+            controller: _pages,
+            itemCount: days.length,
+            onPageChanged: _turned,
+            itemBuilder: (context, i) => _dayPage(days, i, entry, facts),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _dayChip(TripDay day, int i) {
+    final on = i == _page;
+    final color = on ? Colors.white : tripInk;
+    return Padding(
+      padding: const EdgeInsetsDirectional.only(end: 8),
+      child: Semantics(
+        selected: on,
+        button: true,
+        child: Material(
+          color: on ? tripInk : tripPaper,
+          borderRadius: BorderRadius.circular(18),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: () => _go(i),
+            child: MediaQuery.withClampedTextScaling(
+              maxScaleFactor: 1.2,
+              child: SizedBox(
+                width: _chip - 8,
+                height: 74,
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    if (day.date case final d?) ...[
+                      Text(tripWeekday(d), maxLines: 1, style: TripText.label.copyWith(color: color.withValues(alpha: .7))),
+                      Text('${d.day}', style: TripText.section.copyWith(color: color, fontSize: 22)),
+                      Text(tripMonth(d), maxLines: 1, style: TripText.label.copyWith(fontSize: 11.5, color: color.withValues(alpha: .7))),
+                    ] else
+                      Icon(Icons.notes_rounded, color: color),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }
+
+  Widget _dayPage(List<TripDay> days, int i, TripLogEntry? entry, TripFacts? facts) {
+    final day = days[i];
+    final stop = day.date == null ? null : stopOn(facts?.stops ?? const [], day.date!);
+    return ListView(
+      padding: EdgeInsets.fromLTRB(20, 20, 20, 32 + MediaQuery.paddingOf(context).bottom),
+      children: [
+        if (stop != null)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 20),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(24),
+              child: AspectRatio(
+                aspectRatio: 1.9,
+                child: ArtImage(
+                  [...TripArt.stop(stop, note: entry?.stops[stop.name]), ...TripArt.sights(stop)],
+                  flag: stop.iso,
+                  decode: 1000,
+                  fallback: const ColoredBox(color: tripPaper),
+                ),
+              ),
+            ),
+          ),
+        Text(
+          [
+            if (day.date != null || days.length == 1)
+              tr('Day {0}').replaceAll('{0}', tripNumber(days.first.date == null && days.length > 1 ? i : i + 1)),
+            if (stop != null) placeName(stop.name),
+          ].join(' · '),
+          style: TripText.meta.copyWith(color: tripAccent, fontWeight: FontWeight.w600),
+        ),
+        const SizedBox(height: 4),
+        Text(day.date == null ? tr('Itinerary') : tripLongDay(day.date!), style: TripText.display.copyWith(fontSize: 27)),
+        const SizedBox(height: 18),
+        for (final (n, a) in day.activities.indexed)
+          _Activity(a, first: n == 0, last: n == day.activities.length - 1, onTap: () => _edit(i, n)),
+        const SizedBox(height: 8),
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: FilledButton.icon(
+            onPressed: () => _edit(i),
+            style: tripSecondary(height: 46),
+            icon: const Icon(Icons.add_rounded, size: 20),
+            label: TripLabel(tr('Add activity'), size: 14.5),
+          ),
+        ),
+        if (days.length > 1)
+          Padding(
+            padding: const EdgeInsets.only(top: 28),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                _turn(Icons.arrow_back_rounded, 'Previous day', i > 0 ? () => _go(i - 1) : null),
+                Text('${tripNumber(i + 1)} / ${tripNumber(days.length)}', style: TripText.meta),
+                _turn(Icons.arrow_forward_rounded, 'Next day', i < days.length - 1 ? () => _go(i + 1) : null),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _turn(IconData icon, String label, VoidCallback? onTap) => IconButton(
+    onPressed: onTap,
+    tooltip: tr(label),
+    style: IconButton.styleFrom(
+      backgroundColor: tripPaper,
+      foregroundColor: tripInk,
+      disabledBackgroundColor: tripPaper,
+      fixedSize: const Size.square(48),
+    ),
+    icon: Icon(icon, size: 22),
+  );
+}
+
+/// One thing done, hung on a line that runs through the day.
+class _Activity extends StatelessWidget {
+  const _Activity(this.activity, {required this.first, required this.last, required this.onTap});
+
+  final TripActivity activity;
+  final bool first, last;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => InkWell(
+    onTap: onTap,
+    borderRadius: BorderRadius.circular(16),
+    child: Stack(
+      children: [
+        PositionedDirectional(
+          start: 21,
+          top: first ? 28 : 0,
+          bottom: last ? null : 0,
+          height: last ? 28 : null,
+          child: const SizedBox(width: 2, child: ColoredBox(color: tripLine)),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 44,
+                height: 44,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(color: tripPaper, shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 2)),
+                child: Text(activity.emoji, textScaler: TextScaler.noScaling, style: const TextStyle(fontSize: 20)),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 9, bottom: 6),
+                  child: Text(tr(activity.text), style: TripText.body),
+                ),
+              ),
+              const Padding(
+                padding: EdgeInsets.only(top: 13, left: 8, right: 4),
+                child: Icon(Icons.edit_outlined, size: 17, color: Color(0xFFB3BCC8)),
+              ),
+            ],
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+class _ActivityEditor extends StatefulWidget {
+  const _ActivityEditor(this.activity);
+
+  final TripActivity? activity;
+
+  @override
+  State<_ActivityEditor> createState() => _ActivityEditorState();
+}
+
+class _ActivityEditorState extends State<_ActivityEditor> {
+  late final _text = TextEditingController(text: widget.activity?.text);
+  late String? _emoji = widget.activity?.emoji;
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  void _done() {
+    final text = _text.text.trim().replaceAll('\n', ' ');
+    Navigator.of(context).pop(TripActivity(_emoji ?? emojiFor(text), text));
+  }
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+    child: SafeArea(
+      top: false,
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.only(bottom: 16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const TripHandle(),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 8, 12),
+              child: Row(
+                children: [
+                  Expanded(child: Text(tr(widget.activity == null ? 'Add activity' : 'Edit Activity'), style: TripText.section)),
+                  if (widget.activity != null)
+                    IconButton(
+                      onPressed: () => Navigator.of(context).pop(const TripActivity('', '')),
+                      tooltip: tr('Delete'),
+                      icon: const Icon(Icons.delete_outline_rounded, color: Colors.red),
+                    ),
+                ],
+              ),
+            ),
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Row(
+                children: [
+                  for (final e in tripEmojis)
+                    GestureDetector(
+                      onTap: () => setState(() => _emoji = e),
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 160),
+                        width: 48,
+                        height: 48,
+                        margin: const EdgeInsets.symmetric(horizontal: 4),
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: tripPaper,
+                          shape: BoxShape.circle,
+                          border: Border.all(color: e == _emoji ? tripInk : tripPaper, width: 2),
+                        ),
+                        child: Text(e, textScaler: TextScaler.noScaling, style: const TextStyle(fontSize: 22)),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 16, 20, 18),
+              child: TextField(
+                controller: _text,
+                autofocus: widget.activity == null,
+                minLines: 2,
+                maxLines: 5,
+                onChanged: (_) => setState(() {}),
+                textCapitalization: TextCapitalization.sentences,
+                style: TripText.body,
+                decoration: InputDecoration(
+                  hintText: tr('What did you do?'),
+                  hintStyle: TripText.body.copyWith(color: tripMuted),
+                  filled: true,
+                  fillColor: tripPaper,
+                  contentPadding: const EdgeInsets.all(16),
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(20), borderSide: BorderSide.none),
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              child: FilledButton(
+                onPressed: _text.text.trim().isEmpty ? null : _done,
+                style: tripPrimary(height: 54),
+                child: TripLabel(tr(widget.activity == null ? 'Add' : 'Save'), size: 16.5),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
 }

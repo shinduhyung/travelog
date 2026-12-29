@@ -13,6 +13,9 @@ import 'package:jidoapp/providers/country_provider.dart';
 import 'package:jidoapp/providers/subregion_provider.dart';
 import 'package:jidoapp/services/admin_region_repository.dart';
 import 'package:jidoapp/screens/country_detail_screen.dart';
+import 'package:jidoapp/models/state_dex.dart';
+import 'package:jidoapp/screens/state_dex_list_view.dart';
+import 'package:jidoapp/screens/state_dex_screen.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -26,7 +29,10 @@ enum SortOption {
 }
 
 class CountryDexScreen extends StatefulWidget {
-  const CountryDexScreen({super.key});
+  const CountryDexScreen({super.key, this.showStates = false});
+
+  /// Opens on StateDex, whatever was open last.
+  final bool showStates;
 
   @override
   State<CountryDexScreen> createState() => _CountryDexScreenState();
@@ -44,6 +50,11 @@ class _CountryDexScreenState extends State<CountryDexScreen> {
   // SharedPreferences Keys
   static const _sortOptionKey = 'countryDexSortOption';
   static const _visitOrderDirectionKey = 'countryDexVisitOrderDirection';
+  static const _showStatesKey = 'countryDexShowStates';
+
+  // true면 나라 대신 주·도 목록(StateDex)을 보여 준다.
+  bool _showStates = false;
+  StateDexListSort _stateSort = StateDexListSort.country;
 
   // Mint Theme Colors
   static const Color mintPrimary = Color(0xFF4ECDC4);
@@ -86,6 +97,7 @@ class _CountryDexScreenState extends State<CountryDexScreen> {
       setState(() {
         _sortOption = SortOption.values[defaultSortIndex];
         _visitOrderIsNewestFirst = defaultVisitOrderDirection;
+        _showStates = StateDexRepository.enabled && (widget.showStates || (prefs.getBool(_showStatesKey) ?? false));
       });
     }
   }
@@ -119,7 +131,7 @@ class _CountryDexScreenState extends State<CountryDexScreen> {
       if (arrival != null &&
           departure != null &&
           !departure.isBefore(arrival)) {
-        totalDays += departure.difference(arrival).inDays + 1;
+        totalDays += calendarDaysBetween(arrival, departure) + 1;
       }
     }
     return totalDays;
@@ -134,7 +146,9 @@ class _CountryDexScreenState extends State<CountryDexScreen> {
         elevation: 0,
         backgroundColor: Colors.white,
         automaticallyImplyLeading: false, // 이 부분이 뒤로가기 버튼을 제거합니다.
-        title: Row(
+        // 왼쪽은 화면 위에 떠 있는 뒤로 가기 버튼 자리.
+        titleSpacing: StateDexRepository.enabled ? 52 : null,
+        title: StateDexRepository.enabled ? _dexSwitch() : Row(
           children: [
             Container(
               padding: const EdgeInsets.all(8),
@@ -170,7 +184,7 @@ class _CountryDexScreenState extends State<CountryDexScreen> {
               color: mintCard,
               borderRadius: BorderRadius.circular(12),
             ),
-            child: PopupMenuButton<SortOption>(
+            child: _showStates ? _stateSortButton() : PopupMenuButton<SortOption>(
               icon: const Icon(Icons.tune_rounded, color: mintDark),
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(16),
@@ -194,7 +208,79 @@ class _CountryDexScreenState extends State<CountryDexScreen> {
           ),
         ],
       ),
-      body: _buildBody(context),
+      // 휴대폰 하단 버튼 줄 뒤로 목록이 들어가지 않게 한다.
+      body: SafeArea(
+        top: false,
+        child: _showStates ? StateDexListView(sort: _stateSort, accent: mintDark) : _buildBody(context),
+      ),
+    );
+  }
+
+  Widget _stateSortButton() => PopupMenuButton<StateDexListSort>(
+        icon: const Icon(Icons.tune_rounded, color: mintDark),
+        tooltip: tr('Sort'),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        onSelected: (s) => setState(() => _stateSort = s),
+        itemBuilder: (_) => [
+          for (final e in const {
+            StateDexListSort.country: 'Country',
+            StateDexListSort.name: 'Name',
+            StateDexListSort.population: 'Population',
+            StateDexListSort.landmarks: 'Most landmarks',
+          }.entries)
+            CheckedPopupMenuItem(value: e.key, checked: _stateSort == e.key, child: Text(tr(e.value))),
+        ],
+      );
+
+  /// 제목 자리의 CountryDex ↔ StateDex 전환. 마지막에 고른 쪽을 기억한다.
+  Widget _dexSwitch() {
+    Widget half(String label, bool states) {
+      final on = _showStates == states;
+      return Flexible(
+        child: Semantics(
+          selected: on,
+          button: true,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: on
+                ? null
+                : () {
+                    setState(() => _showStates = states);
+                    SharedPreferences.getInstance().then((p) => p.setBool(_showStatesKey, states));
+                  },
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 180),
+              height: 36,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: on ? Colors.white : Colors.transparent,
+                borderRadius: BorderRadius.circular(10),
+                boxShadow: on ? [BoxShadow(color: Colors.black.withOpacity(0.10), blurRadius: 4, offset: const Offset(0, 1))] : null,
+              ),
+              child: Text(tr(label),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: on ? FontWeight.w800 : FontWeight.w600,
+                      color: on ? mintDark : Colors.grey.shade600)),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: Container(
+        padding: const EdgeInsets.all(3),
+        decoration: BoxDecoration(color: const Color(0xFFEFF3F4), borderRadius: BorderRadius.circular(13)),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          half('CountryDex', false),
+          half('StateDex', true),
+        ]),
+      ),
     );
   }
 
@@ -446,7 +532,7 @@ class _CountryDexScreenState extends State<CountryDexScreen> {
           final isLived = details?.hasLived ?? false;
 
           if (isHome || isLived) {
-            groupedData.putIfAbsent('Home / Lived', () => []).add(country);
+            groupedData.putIfAbsent('Living / Lived', () => []).add(country);
           } else {
             final count = details?.visitCount ?? 0;
             final String key;
@@ -975,7 +1061,7 @@ class _CountryDexScreenState extends State<CountryDexScreen> {
       builder: (context, _) {
         if (!CountryRegionAccess.isUnlocked(country.isoA2)) {
           return InkWell(
-            onTap: () => showCountryRegionsPremiumDialog(context),
+            onTap: () => showCountryRegionsPremiumDialog(context, country: country),
             child:  Padding(
               padding: EdgeInsets.symmetric(horizontal: 6, vertical: 2),
               child: Row(
@@ -1003,6 +1089,33 @@ class _CountryDexScreenState extends State<CountryDexScreen> {
           provider.visitedRegionCount(country.isoA3, regions),
       builder: (context, visited, _) {
         final active = visited > 0;
+        // StateDex가 있는 나라: 누르면 주 도감으로 바로 간다.
+        if (StateDexRepository.supports(country.isoA2)) {
+          final fg = active ? mintDark : Colors.grey.shade500;
+          return Material(
+            color: active ? mintCard : Colors.grey.shade100,
+            borderRadius: BorderRadius.circular(6),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(6),
+              onTap: () => StateDexScreen.open(context, country),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(6, 2, 2, 2),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.map_outlined, size: 12, color: fg),
+                    const SizedBox(width: 3),
+                    Text(
+                      tr('$visited/${regions.length}'),
+                      style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: fg),
+                    ),
+                    Icon(Icons.chevron_right_rounded, size: 14, color: fg),
+                  ],
+                ),
+              ),
+            ),
+          );
+        }
         return Container(
           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
           decoration: BoxDecoration(

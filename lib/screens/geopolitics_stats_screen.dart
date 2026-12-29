@@ -125,7 +125,7 @@ class _CombinedMembershipCardState extends State<_CombinedMembershipCard> {
       GroupInfo(
         title: 'UN',
         icon: Icons.public,
-        memberCodes: const ['AFG', 'ALB', 'DZA', 'AND', 'AGO', 'ATG', 'ARG', 'ARM', 'AUS', 'AUT', 'AZE', 'BHS', 'BHR', 'BGD', 'BRB', 'BLR', 'BEL', 'BLZ', 'BEN', 'BTN', 'BOL', 'BIH', 'BWA', 'BRA', 'BRN', 'BGR', 'BFA', 'BDI', 'CPV', 'KHM', 'CMR', 'CAN', 'CAF', 'TCD', 'CHL', 'CHN', 'COL', 'COM', 'COG', 'CRI', 'CIV', 'HRV', 'CUB', 'CYP', 'CZE', 'PRK', 'COD', 'DNK', 'DJI', 'DMA', 'DOM', 'ECU', 'EGY', 'SLV', 'GNQ', 'ERI', 'EST', 'SWZ', 'ETH', 'FJI', 'FIN', 'FRA', 'GAB', 'GMB', 'GEO', 'DEU', 'GHA', 'GRC', 'GRD', 'GTM', 'GIN', 'GNB', 'GUY', 'HTI', 'HND', 'HUN', 'ISL', 'IND', 'IDN', 'IRN', 'IRQ', 'IRL', 'ISR', 'ITA', 'JAM', 'JPN', 'JOR', 'KAZ', 'KEN', 'KIR', 'KWT', 'KGZ', 'LAO', 'LVA', 'LBN', 'LSO', 'LBR', 'LBY', 'LIE', 'LTU', 'LUX', 'MDG', 'MWI', 'MYS', 'MDV', 'MLI', 'MLT', 'MHL', 'MRT', 'MUS', 'MEX', 'FSM', 'MCO', 'MNG', 'MNE', 'MAR', 'MOZ', 'MMR', 'NAM', 'NRU', 'NPL', 'NLD', 'NZL', 'NIC', 'NER', 'NGA', 'NIU', 'MKD', 'NOR', 'OMN', 'PAK', 'PLW', 'PAN', 'PNG', 'PRY', 'PER', 'PHL', 'POL', 'PRT', 'QAT', 'KOR', 'MDA', 'ROU', 'RUS', 'RWA', 'KNA', 'LCA', 'WSM', 'SMR', 'STP', 'SAU', 'SEN', 'SRB', 'SYC', 'SLE', 'SGP', 'SVK', 'SVN', 'SLB', 'SOM', 'ZAF', 'SSD', 'ESP', 'LKA', 'SDN', 'SUR', 'SWE', 'CHE', 'SYR', 'TJK', 'TZA', 'THA', 'TLS', 'TGO', 'TON', 'TTO', 'TUN', 'TUR', 'TKM', 'TUV', 'UGA', 'UKR', 'ARE', 'GBR', 'USA', 'URY', 'UZB', 'VUT', 'VEN', 'VNM', 'YEM', 'ZMB', 'ZWE'],
+        memberCodes: const ['AFG', 'ALB', 'DZA', 'AND', 'AGO', 'ATG', 'ARG', 'ARM', 'AUS', 'AUT', 'AZE', 'BHS', 'BHR', 'BGD', 'BRB', 'BLR', 'BEL', 'BLZ', 'BEN', 'BTN', 'BOL', 'BIH', 'BWA', 'BRA', 'BRN', 'BGR', 'BFA', 'BDI', 'CPV', 'KHM', 'CMR', 'CAN', 'CAF', 'TCD', 'CHL', 'CHN', 'COL', 'COM', 'COG', 'CRI', 'CIV', 'HRV', 'CUB', 'CYP', 'CZE', 'PRK', 'COD', 'DNK', 'DJI', 'DMA', 'DOM', 'ECU', 'EGY', 'SLV', 'GNQ', 'ERI', 'EST', 'SWZ', 'ETH', 'FJI', 'FIN', 'FRA', 'GAB', 'GMB', 'GEO', 'DEU', 'GHA', 'GRC', 'GRD', 'GTM', 'GIN', 'GNB', 'GUY', 'HTI', 'HND', 'HUN', 'ISL', 'IND', 'IDN', 'IRN', 'IRQ', 'IRL', 'ISR', 'ITA', 'JAM', 'JPN', 'JOR', 'KAZ', 'KEN', 'KIR', 'KWT', 'KGZ', 'LAO', 'LVA', 'LBN', 'LSO', 'LBR', 'LBY', 'LIE', 'LTU', 'LUX', 'MDG', 'MWI', 'MYS', 'MDV', 'MLI', 'MLT', 'MHL', 'MRT', 'MUS', 'MEX', 'FSM', 'MCO', 'MNG', 'MNE', 'MAR', 'MOZ', 'MMR', 'NAM', 'NRU', 'NPL', 'NLD', 'NZL', 'NIC', 'NER', 'NGA', 'MKD', 'NOR', 'OMN', 'PAK', 'PLW', 'PAN', 'PNG', 'PRY', 'PER', 'PHL', 'POL', 'PRT', 'QAT', 'KOR', 'MDA', 'ROU', 'RUS', 'RWA', 'KNA', 'LCA', 'VCT', 'WSM', 'SMR', 'STP', 'SAU', 'SEN', 'SRB', 'SYC', 'SLE', 'SGP', 'SVK', 'SVN', 'SLB', 'SOM', 'ZAF', 'SSD', 'ESP', 'LKA', 'SDN', 'SUR', 'SWE', 'CHE', 'SYR', 'TJK', 'TZA', 'THA', 'TLS', 'TGO', 'TON', 'TTO', 'TUN', 'TUR', 'TKM', 'TUV', 'UGA', 'UKR', 'ARE', 'GBR', 'USA', 'URY', 'UZB', 'VUT', 'VEN', 'VNM', 'YEM', 'ZMB', 'ZWE'],
         subMemberCodes: const ['CHN', 'FRA', 'RUS', 'GBR', 'USA'],
         themeColor: Colors.blue.shade700,
         subThemeColor: Colors.teal.shade700,
@@ -186,7 +186,7 @@ class _CombinedMembershipCardState extends State<_CombinedMembershipCard> {
       GroupInfo(
         title: 'BRICS',
         icon: Icons.handshake,
-        memberCodes: const ['BRA', 'RUS', 'IND', 'CHN', 'ZAF', 'EGY', 'ETH', 'IRN', 'SAU', 'ARE'],
+        memberCodes: const ['BRA', 'RUS', 'IND', 'CHN', 'ZAF', 'EGY', 'ETH', 'IDN', 'IRN', 'SAU', 'ARE'],
         themeColor: Colors.green.shade700,
         mapLegend: 'BRICS Member',
       ),
@@ -207,21 +207,21 @@ class _CombinedMembershipCardState extends State<_CombinedMembershipCard> {
       GroupInfo(
         title: 'SCO',
         icon: Icons.sync,
-        memberCodes: const ['CHN', 'IND', 'IRN', 'KAZ', 'KGZ', 'PAK', 'RUS', 'TJK', 'UZB'],
+        memberCodes: const ['BLR', 'CHN', 'IND', 'IRN', 'KAZ', 'KGZ', 'PAK', 'RUS', 'TJK', 'UZB'],
         themeColor: Colors.cyan.shade700,
         mapLegend: 'SCO Member',
       ),
       GroupInfo(
         title: 'ASEAN',
         icon: Icons.holiday_village,
-        memberCodes: const ['BRN', 'KHM', 'IDN', 'LAO', 'MYS', 'MMR', 'PHL', 'SGP', 'THA', 'VNM'],
+        memberCodes: const ['BRN', 'KHM', 'IDN', 'LAO', 'MYS', 'MMR', 'PHL', 'SGP', 'THA', 'TLS', 'VNM'],
         themeColor: Colors.orange.shade700,
         mapLegend: 'ASEAN Member',
       ),
       GroupInfo(
         title: 'OPEC',
         icon: Icons.oil_barrel,
-        memberCodes: const ['DZA', 'COG', 'GNQ', 'GAB', 'IRN', 'IRQ', 'KWT', 'LBY', 'NGA', 'SAU', 'ARE', 'VEN'],
+        memberCodes: const ['DZA', 'COG', 'GNQ', 'GAB', 'IRN', 'IRQ', 'KWT', 'LBY', 'NGA', 'SAU', 'VEN'],
         themeColor: Colors.red.shade700,
         mapLegend: 'OPEC Member',
       ),
@@ -465,7 +465,7 @@ class _CombinedRecognitionCardState extends State<_CombinedRecognitionCard> {
       GroupInfo(
         title: 'Kosovo Recognition',
         icon: Icons.flag_circle_outlined,
-        memberCodes: const ['USA', 'PAK', 'BGD', 'JPN', 'EGY', 'TUR', 'DEU', 'THA', 'TZA', 'GBR', 'FRA', 'ITA', 'COL', 'KOR', 'AFG', 'YEM', 'CAN', 'POL', 'MYS', 'PER', 'SAU', 'CIV', 'NER', 'AUS', 'BFA', 'TWN', 'MWI', 'TCD', 'SOM', 'SEN', 'NLD', 'GIN', 'BEN', 'HTI', 'BEL', 'JOR', 'DOM', 'ARE', 'HND', 'SWE', 'CZE', 'PRT', 'HUN', 'ISR', 'AUT', 'CHE', 'LBY', 'BGR', 'SLV', 'DNK', 'SGP', 'LBR', 'FIN', 'NOR', 'MRT', 'IRL', 'NZL', 'CRI', 'KWT', 'PAN', 'HRV', 'QAT', 'LTU', 'GMB', 'ALB', 'GAB', 'SVN', 'LVA', 'MKD', 'BHR', 'TLS', 'EST', 'SWZ', 'DJI', 'FJI', 'GUY', 'LUX', 'MNE', 'MLT', 'MDV', 'BRN', 'BLZ', 'ISL', 'VUT', 'BRB', 'WSM', 'LCA', 'KIR', 'FSM', 'AND', 'LIE', 'MCO', 'MHL', 'SMR', 'COK', 'TUV'],
+        memberCodes: const ['USA', 'PAK', 'BGD', 'JPN', 'EGY', 'TUR', 'DEU', 'THA', 'TZA', 'GBR', 'FRA', 'ITA', 'COL', 'KOR', 'AFG', 'YEM', 'CAN', 'POL', 'MYS', 'PER', 'SAU', 'CIV', 'NER', 'AUS', 'BFA', 'TWN', 'MWI', 'TCD', 'SOM', 'SEN', 'NLD', 'GIN', 'BEN', 'HTI', 'BEL', 'JOR', 'DOM', 'ARE', 'HND', 'SWE', 'CZE', 'PRT', 'HUN', 'ISR', 'AUT', 'CHE', 'LBY', 'BGR', 'SLV', 'DNK', 'SGP', 'LBR', 'FIN', 'NOR', 'MRT', 'IRL', 'NZL', 'CRI', 'KWT', 'PAN', 'HRV', 'QAT', 'LTU', 'GMB', 'ALB', 'GAB', 'SVN', 'LVA', 'MKD', 'BHR', 'TLS', 'EST', 'SWZ', 'DJI', 'FJI', 'GUY', 'LUX', 'MNE', 'MLT', 'MDV', 'BRN', 'BLZ', 'ISL', 'VUT', 'BRB', 'WSM', 'LCA', 'KIR', 'FSM', 'AND', 'LIE', 'MCO', 'MHL', 'SMR', 'COK', 'TUV', 'KEN', 'SDN', 'SYR', 'ATG', 'KNA', 'BHS', 'TON'],
         themeColor: Colors.indigoAccent.shade200,
         mapLegend: 'Recognizes Kosovo',
       ),
@@ -479,7 +479,7 @@ class _CombinedRecognitionCardState extends State<_CombinedRecognitionCard> {
       GroupInfo(
         title: 'Palestine Recognition',
         icon: Icons.flag,
-        memberCodes: const ['AFG', 'ALB', 'DZA', 'AGO', 'ATG', 'ARG', 'ARM', 'AZE', 'BHS', 'BHR', 'BGD', 'BRB', 'BLR', 'BLZ', 'BEN', 'BTN', 'BOL', 'BIH', 'BWA', 'BRA', 'BRN', 'BGR', 'BFA', 'BDI', 'KHM', 'CPV', 'CAF', 'TCD', 'CHL', 'CHN', 'COL', 'COM', 'COG', 'CRI', 'CIV', 'CUB', 'CYP', 'CZE', 'PRK', 'COD', 'DJI', 'DMA', 'DOM', 'ECU', 'EGY', 'SLV', 'GNQ', 'ERI', 'ETH', 'GAB', 'GMB', 'GEO', 'GHA', 'GRD', 'GTM', 'GIN', 'GNB', 'GUY', 'HTI', 'VAT', 'HND', 'HUN', 'ISL', 'IND', 'IDN', 'IRN', 'IRQ', 'IRL', 'JAM', 'JOR', 'KAZ', 'KEN', 'KWT', 'KGZ', 'LAO', 'LBN', 'LSO', 'LBR', 'LBY', 'MDG', 'MWI', 'MYS', 'MDV', 'MLI', 'MLT', 'MRT', 'MUS', 'MEX', 'MNG', 'MNE', 'MAR', 'MOZ', 'MMR', 'NAM', 'NPL', 'NIC', 'NER', 'NGA', 'NOR', 'OMN', 'PAK', 'PNG', 'PER', 'PHL', 'POL', 'QAT', 'ROU', 'RUS', 'RWA', 'KNA', 'LCA', 'VCT', 'WSM', 'SMR', 'STP', 'SAU', 'SEN', 'SRB', 'SYC', 'SLE', 'SGP', 'SVK', 'SVN', 'SOM', 'ZAF', 'SSD', 'ESP', 'LKA', 'SDN', 'SUR', 'SWE', 'SYR', 'TJK', 'TZA', 'THA', 'TLS', 'TGO', 'TTO', 'TUN', 'TUR', 'TKM', 'UGA', 'UKR', 'ARE', 'URY', 'UZB', 'VEN', 'VNM', 'YEM', 'ZMB', 'ZWE'],
+        memberCodes: const ['AFG', 'AGO', 'ALB', 'AND', 'ARE', 'ARG', 'ARM', 'ATG', 'AUS', 'AZE', 'BDI', 'BEN', 'BFA', 'BGD', 'BGR', 'BHR', 'BHS', 'BIH', 'BLR', 'BLZ', 'BOL', 'BRA', 'BRB', 'BRN', 'BTN', 'BWA', 'CAF', 'CAN', 'CHL', 'CHN', 'CIV', 'COD', 'COG', 'COL', 'COM', 'CPV', 'CRI', 'CUB', 'CYP', 'CZE', 'DJI', 'DMA', 'DOM', 'DZA', 'ECU', 'EGY', 'ESP', 'ETH', 'FRA', 'GAB', 'GBR', 'GEO', 'GHA', 'GIN', 'GMB', 'GNB', 'GNQ', 'GRD', 'GTM', 'GUY', 'HND', 'HTI', 'HUN', 'IDN', 'IND', 'IRL', 'IRN', 'IRQ', 'ISL', 'JAM', 'JOR', 'KAZ', 'KEN', 'KGZ', 'KHM', 'KNA', 'KWT', 'LAO', 'LBN', 'LBR', 'LBY', 'LCA', 'LKA', 'LSO', 'LUX', 'MAR', 'MCO', 'MDG', 'MDV', 'MEX', 'MLI', 'MLT', 'MNE', 'MNG', 'MOZ', 'MRT', 'MUS', 'MWI', 'MYS', 'NAM', 'NER', 'NGA', 'NIC', 'NOR', 'NPL', 'OMN', 'PAK', 'PER', 'PHL', 'PNG', 'POL', 'PRK', 'PRT', 'PRY', 'QAT', 'ROU', 'RUS', 'RWA', 'SAU', 'SDN', 'SEN', 'SLE', 'SLV', 'SMR', 'SOM', 'SRB', 'SSD', 'STP', 'SUR', 'SVK', 'SVN', 'SWE', 'SWZ', 'SYC', 'SYR', 'TCD', 'TGO', 'THA', 'TJK', 'TKM', 'TLS', 'TTO', 'TUN', 'TUR', 'TZA', 'UGA', 'UKR', 'URY', 'UZB', 'VCT', 'VEN', 'VNM', 'VUT', 'YEM', 'ZAF', 'ZMB', 'ZWE', 'VAT'],
         themeColor: Colors.brown.shade500,
         mapLegend: 'Recognizes Palestine',
       ),
@@ -711,16 +711,21 @@ class _ColdWarGeopoliticsSectionState
       final String response =
       await StatisticsRepository.instance.loadLegacyString('assets/cold_war.json');
       final List<dynamic> data = json.decode(response);
+      if (!mounted) return;
       setState(() {
         _coldWarData = {
           for (var item in data)
             item['iso_a3'] as String: _mapColdWarStatus(item['cold'] as String)
         };
       });
+    } catch (e) {
+      debugPrint('Cold War data load error: $e');
     } finally {
-      setState(() {
-        _isLoadingColdWarData = false;
-      });
+      if (mounted) {
+        setState(() {
+          _isLoadingColdWarData = false;
+        });
+      }
     }
   }
 

@@ -127,8 +127,10 @@ class _OverviewTabScreenState extends State<OverviewTabScreen> {
       final bool hasLived = details.hasLived;
       final bool hasTransfer = details.visitDateRanges.any((r) => r.isTransfer);
       final bool hasLayover = details.visitDateRanges.any((r) => r.isLayover);
-      final bool isNormalVisit =
-          !isHome && !hasLived && !hasTransfer && !hasLayover;
+      // 환승 기록이 섞여 있어도 실제 방문이 한 번이라도 있으면 일반 방문이다.
+      final bool hasActualVisit = details.visitDateRanges.isEmpty ||
+          details.visitDateRanges.any((r) => !r.isTransfer && !r.isLayover);
+      final bool isNormalVisit = !isHome && !hasLived && hasActualVisit;
 
       if (isNormalVisit) {
         return true;
@@ -166,26 +168,31 @@ class _OverviewTabScreenState extends State<OverviewTabScreen> {
 
   bool _isVisitInDateRange(
       VisitDetails details, String rangeOption, DateTimeRange? customRange) {
-    if (rangeOption == 'All Time') return true;
+    final now = DateTime.now();
+    final todayEnd = DateTime(now.year, now.month, now.day, 23, 59, 59);
+    if (rangeOption == 'All Time') {
+      if (details.visitDateRanges.isEmpty) return true;
+      return details.visitDateRanges.any((r) => r.arrival == null || r.arrival!.isBeforeOrSame(todayEnd));
+    }
     if (details.visitDateRanges.isEmpty) return false;
 
-    final now = DateTime.now();
+    final todayStart = DateTime(now.year, now.month, now.day);
     DateTime filterStart;
-    DateTime filterEnd = now;
+    DateTime filterEnd = todayEnd;
 
     switch (rangeOption) {
       case 'Last 365 days':
-        filterStart = now.subtract(const Duration(days: 365));
+        filterStart = todayStart.subtract(const Duration(days: 365));
         break;
       case 'Last 30 Days':
-        filterStart = now.subtract(const Duration(days: 30));
+        filterStart = todayStart.subtract(const Duration(days: 30));
         break;
       case 'This Year':
         filterStart = DateTime(now.year, 1, 1);
         break;
       case 'Custom':
         if (customRange == null) return false;
-        filterStart = customRange.start;
+        filterStart = DateTime(customRange.start.year, customRange.start.month, customRange.start.day);
         filterEnd = customRange.end;
         break;
       default:
@@ -214,7 +221,7 @@ class _OverviewTabScreenState extends State<OverviewTabScreen> {
     final range = await showAppDateRangePicker(
       context: context,
       firstDate: DateTime(1900),
-      lastDate: now,
+      lastDate: DateTime(now.year + 10, 12, 31),
       initialDateRange: _customDateRange ??
           DateTimeRange(
             start: now.subtract(const Duration(days: 7)),
@@ -1493,7 +1500,7 @@ class _OverviewTabScreenState extends State<OverviewTabScreen> {
                 touchCallback: (FlTouchEvent event, ScatterTouchResponse? response) {
                   if (response != null && response.touchedSpot != null && event is FlTapUpEvent) {
                     final spot = response.touchedSpot!;
-                    final country = spotIndexToCountry[spots.indexOf(spot.spot)];
+                    final country = spotIndexToCountry[spot.spotIndex];
                     if (country != null) {
                       setState(() {
                         _selectedCountry = country;
@@ -1667,7 +1674,7 @@ class _OverviewTabScreenState extends State<OverviewTabScreen> {
           return (economyData.gdpNominal * 1e9) /
               (economyData.population * 1e6);
         }
-        return 0.0;
+        return null;
       default:
         return null;
     }
@@ -1824,9 +1831,8 @@ class _OverviewRankingCardState extends State<_OverviewRankingCard> {
   @override
   void didUpdateWidget(covariant _OverviewRankingCard oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!listEquals(widget.countries, oldWidget.countries)) {
-      _prepareList();
-    }
+    // 나라 목록이 같아도 방문 기록(횟수·일수)은 바뀔 수 있다.
+    _prepareList();
   }
 
   void _prepareList() {

@@ -7,7 +7,11 @@ import 'package:jidoapp/l10n/app_localizations.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:jidoapp/models/airport_model.dart';
 import 'package:jidoapp/models/airline_model.dart';
+import 'package:jidoapp/widgets/flight_design/flight_parts.dart' show airlineOfLog;
 import 'package:jidoapp/my_tile_layer.dart';
+import 'package:jidoapp/flight_plus/flight_plus.dart';
+import 'package:jidoapp/flight_plus/flight_replay.dart';
+import 'package:jidoapp/flight_plus/passport_stats.dart';
 import 'package:jidoapp/providers/airline_provider.dart';
 import 'package:jidoapp/providers/airport_provider.dart';
 import 'package:latlong2/latlong.dart';
@@ -123,10 +127,21 @@ class _FlightRouteMapScreenState extends State<FlightRouteMapScreen>
     double lat2 = end.latitudeInRad;
     double lon2 = end.longitudeInRad;
     double d = math.acos(
-      math.sin(lat1) * math.sin(lat2) +
-          math.cos(lat1) * math.cos(lat2) * math.cos(lon2 - lon1),
+      (math.sin(lat1) * math.sin(lat2) +
+              math.cos(lat1) * math.cos(lat2) * math.cos(lon2 - lon1))
+          .clamp(-1.0, 1.0),
     );
     if (d < 0.01) return [start, end];
+    if ((math.pi - d).abs() < .001) {
+      final dLon = ((end.longitude - start.longitude + 540) % 360) - 180;
+      return [
+        for (int i = 0; i <= steps; i++)
+          LatLng(
+            start.latitude + (end.latitude - start.latitude) * (i / steps),
+            ((start.longitude + dLon * (i / steps) + 540) % 360) - 180,
+          ),
+      ];
+    }
     List<LatLng> points = [];
     for (int i = 0; i <= steps; i++) {
       double f = i / steps;
@@ -163,12 +178,15 @@ class _FlightRouteMapScreenState extends State<FlightRouteMapScreen>
     if (splitIndex == -1) return [allPoints];
     final List<LatLng> segment1 = allPoints.sublist(0, splitIndex + 1);
     final List<LatLng> segment2 = allPoints.sublist(splitIndex + 1);
-    final lastLon = segment1.last.longitude;
-    final boundaryLon1 = lastLon > 0 ? 180.0 : -180.0;
-    segment1.last = LatLng(segment1.last.latitude, boundaryLon1);
-    final firstLon = segment2.first.longitude;
-    final boundaryLon2 = firstLon > 0 ? 180.0 : -180.0;
-    segment2.insert(0, LatLng(segment2.first.latitude, boundaryLon2));
+    // Both halves run to the date line, at the latitude where it is crossed.
+    final last = segment1.last, first = segment2.first;
+    final boundaryLon = last.longitude > 0 ? 180.0 : -180.0;
+    final before = (boundaryLon - last.longitude).abs();
+    final after = (-boundaryLon - first.longitude).abs();
+    final t = before + after == 0 ? 0.0 : before / (before + after);
+    final lat = last.latitude + (first.latitude - last.latitude) * t;
+    segment1.add(LatLng(lat, boundaryLon));
+    segment2.insert(0, LatLng(lat, -boundaryLon));
     return [segment1, segment2];
   }
 
@@ -204,6 +222,7 @@ class _FlightRouteMapScreenState extends State<FlightRouteMapScreen>
     final Map<String, List<FlightLog>> groupedRoutes = {};
 
     for (final log in allLogs) {
+      if (log.isCanceled) continue;
       final depIata = log.departureIata;
       final arrIata = log.arrivalIata;
       if (depIata != null &&
@@ -708,6 +727,24 @@ class _FlightRouteMapScreenState extends State<FlightRouteMapScreen>
                                     const Key('route-back'),
                                   ),
                                 const Spacer(),
+                                if (kFlightPlus && lines.length > 1)
+                                  round(
+                                    Icons.play_arrow_rounded,
+                                    'Replay every flight',
+                                    () => Navigator.push(
+                                      context,
+                                      MaterialPageRoute(
+                                        builder: (_) => FlightReplayScreen(
+                                          stats: PassportStats.of(
+                                            airlineProvider.allFlightLogs,
+                                            _airportMap,
+                                            now: DateTime.now(),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                    const Key('route-replay'),
+                                  ),
                                 NewTagged(
                                   id: 'route_design',
                                   top: -5,
@@ -793,12 +830,8 @@ class _FlightRouteMapScreenState extends State<FlightRouteMapScreen>
         .length;
 
     Color airlineColor(FlightLog log) => _colorFromHex(
-      airlineProvider.airlines
-          .firstWhere(
-            (a) => a.code == log.airlineCode || a.name == log.airlineName,
-            orElse: () =>
-                Airline(name: 'Unknown', code: '', themeColorHex: '#6D4AE0'),
-          )
+      (airlineOfLog(log, airlineProvider.airlines) ??
+              Airline(name: 'Unknown', code: '', themeColorHex: '#6D4AE0'))
           .themeColorHex,
     );
 

@@ -8,9 +8,10 @@ import 'package:jidoapp/models/visit_details_model.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/material.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:jidoapp/services/user_doc_loader.dart';
+import 'package:jidoapp/services/user_records.dart';
+import 'package:jidoapp/utils/record_loading.dart';
 
 Color _parseThemeColor(String? hexColor, String? colorName) {
   if (hexColor != null && hexColor.startsWith('#')) {
@@ -691,8 +692,10 @@ List<Country> _parseAndProcessCountries(Map<String, dynamic> args) {
   return countries;
 }
 
-class CountryProvider with ChangeNotifier {
-  final FirebaseFirestore _firestore = FirebaseFirestore.instance;
+/// 방문 기록을 지운 횟수. 입력 카드의 키에 써서, 지운 기록이 남아 보이지 않게 한다.
+int countryDateRangeRemovals = 0;
+
+class CountryProvider with ChangeNotifier, RecordLoading {
   final FirebaseAuth _auth = FirebaseAuth.instance;
 
   // [DEBUG] 이 인스턴스를 다른 인스턴스와 로그에서 구분하기 위한 식별자.
@@ -817,6 +820,8 @@ class CountryProvider with ChangeNotifier {
 
   bool get isLoading => _isLoading;
 
+  List<Country> get rawCountries => List.unmodifiable(_rawCountries);
+
   List<Country> get allCountries {
     if (_includeTerritories) {
       return _rawCountries;
@@ -878,12 +883,14 @@ class CountryProvider with ChangeNotifier {
   bool get useDefaultRankingBarColor => _useDefaultRankingBarColor;
   String? get homeCountryIsoA3 => _homeCountryIsoA3;
 
+  late final Future<void> _firstLoad;
+
   CountryProvider() {
     // [DEBUG] city_provider.dart와 동일한 패턴 — 계정 전환/리마운트 테스트에서
     // 이 인스턴스가 몇 번, 어떤 유저 기준으로 생성됐는지 추적.
     debugPrint(
         '🆕 [CountryProvider#$_instanceId] constructed (currentUser=${_auth.currentUser?.uid})');
-    _initializeData();
+    _firstLoad = _initializeData();
   }
 
   VisitDetails? getVisitDetails(String countryName) {
@@ -1034,6 +1041,7 @@ class CountryProvider with ChangeNotifier {
 
   Future<void> _initializeData() async {
     final stopwatch = Stopwatch()..start();
+    beginLoading();
     debugPrint(
         '▶️ [CountryProvider#$_instanceId] _initializeData START (user=${_auth.currentUser?.uid})');
     try {
@@ -1095,9 +1103,7 @@ class CountryProvider with ChangeNotifier {
         'jsons': jsons,
       });
 
-      await _loadSettings();
-      await _loadVisitDetails();
-      await _loadHomeCountry();
+      await _loadRecords();
 
       // [DEBUG] 핵심 데이터 준비 완료 시점의 visitedCountries 개수 —
       // 계정 전환 테스트에서 어느 계정 데이터가 실제로 반영됐는지 확인용.
@@ -1126,51 +1132,107 @@ class CountryProvider with ChangeNotifier {
     }
   }
 
-  Future<void> _loadSettings() async {
-    final user = _auth.currentUser;
+  // 기기 기록을 먼저 보여 주고, 서버를 읽는 데 성공하면 서버 값으로 바꾼다. 그동안 바꾼
+  // 것은 applyLoaded가 읽은 기록 위에 얹는다.
+  Future<void> _loadRecords() async {
     final prefs = await SharedPreferences.getInstance();
-    _includeTerritories = prefs.getBool('includeTerritories') ?? true;
-    _useDefaultRankingBarColor =
-        prefs.getBool('useDefaultRankingBarColor') ?? false;
+    final user = _auth.currentUser;
+    applyLoaded(prefs, () => _readRecords(prefs, null), done: false);
+    if (user == null) {
+      applyLoaded(prefs, () => _readRecords(prefs, null));
+      return;
+    }
+    notifyListeners();
+    Map<String, dynamic>? server;
+    var noDocument = false;
+    try {
+      final doc = await UserDocLoader.instance.load(user.uid);
+      server = doc.data();
+      noDocument = !doc.exists;
+    } catch (e) {
+      debugPrint("⚠️ Failed to load server records: $e");
+    }
+    applyLoaded(prefs, () => _readRecords(prefs, server));
+    if (noDocument) _saveSettings();
+    // 온보딩에서 고른 고향이 서버에 아직 없으면 올린다.
+    if (_homeCountryIsoA3 != null &&
+        (noDocument || server?.containsKey('homeCountryIsoA3') == false)) {
+      _saveHomeCountry();
+    }
+  }
 
-    if (user != null) {
-      try {
-        final doc = await UserDocLoader.instance.load(user.uid);
-        if (doc.exists) {
-          final data = doc.data();
-          if (data != null) {
-            if (data.containsKey('includeTerritories')) {
-              _includeTerritories =
-                  data['includeTerritories'] as bool? ?? _includeTerritories;
-              await prefs.setBool('includeTerritories', _includeTerritories);
-            }
-            if (data.containsKey('useDefaultRankingBarColor')) {
-              _useDefaultRankingBarColor =
-                  data['useDefaultRankingBarColor'] as bool? ??
-                      _useDefaultRankingBarColor;
-              await prefs.setBool(
-                  'useDefaultRankingBarColor', _useDefaultRankingBarColor);
-            }
-          }
-        } else {
-          await _saveSettings();
-        }
-      } catch (e) {
-        if (kDebugMode) {
-          debugPrint("⚠️ Failed to load server settings: $e");
-        }
+  /// await 없이 한 번에 끝나야 한다 (RecordLoading.applyLoaded).
+  void _readRecords(SharedPreferences prefs, Map<String, dynamic>? server) {
+    _readSettings(prefs, server);
+    _readVisitDetails(prefs, server);
+    _homeCountryIsoA3 = prefs.getString('homeCountryIsoA3');
+    if (server != null && server.containsKey('homeCountryIsoA3')) {
+      _homeCountryIsoA3 = server['homeCountryIsoA3'] as String?;
+      if (_homeCountryIsoA3 != null) {
+        prefs.setString('homeCountryIsoA3', _homeCountryIsoA3!);
+      } else {
+        prefs.remove('homeCountryIsoA3');
       }
     }
   }
 
+  void _readSettings(SharedPreferences prefs, Map<String, dynamic>? server) {
+    _includeTerritories = prefs.getBool('includeTerritories') ?? true;
+    _useDefaultRankingBarColor =
+        prefs.getBool('useDefaultRankingBarColor') ?? false;
+    if (server?['includeTerritories'] case final bool value) {
+      _includeTerritories = value;
+      prefs.setBool('includeTerritories', value);
+    }
+    if (server?['useDefaultRankingBarColor'] case final bool value) {
+      _useDefaultRankingBarColor = value;
+      prefs.setBool('useDefaultRankingBarColor', value);
+    }
+    _mergedCountriesCache = null;
+  }
+
+  @override
+  String get recordsName => 'country';
+
+  @override
+  Map<String, Object?> encodeRecords() => {
+        'country_visits_v2': _encodeVisitDetails(),
+        'homeCountryIsoA3': _homeCountryIsoA3,
+        'includeTerritories': _includeTerritories,
+        'useDefaultRankingBarColor': _useDefaultRankingBarColor,
+      };
+
+  @override
+  void decodeRecords(Map<String, Object?> values) {
+    _visitDetails = _decodeVisitDetails(values['country_visits_v2'] as String? ?? '{}');
+    _homeCountryIsoA3 = values['homeCountryIsoA3'] as String?;
+    _includeTerritories = values['includeTerritories'] as bool? ?? true;
+    _useDefaultRankingBarColor = values['useDefaultRankingBarColor'] as bool? ?? false;
+    _mergedCountriesCache = null;
+  }
+
+  @override
+  void saveRecords(Set<String> changed) {
+    if (changed.contains('country_visits_v2')) _saveVisitDetails();
+    if (changed.contains('homeCountryIsoA3')) _saveHomeCountry();
+    if (changed.contains('includeTerritories') ||
+        changed.contains('useDefaultRankingBarColor')) {
+      _saveSettings();
+    }
+  }
+
   Future<void> _saveSettings() async {
+    if (holdSave()) return;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('includeTerritories', _includeTerritories);
+    await prefs.setBool('useDefaultRankingBarColor', _useDefaultRankingBarColor);
     final user = _auth.currentUser;
     if (user != null) {
       try {
-        await _firestore.collection('users').doc(user.uid).set({
+        UserRecords.instance.write(user.uid, {
           'includeTerritories': _includeTerritories,
           'useDefaultRankingBarColor': _useDefaultRankingBarColor,
-        }, SetOptions(merge: true));
+        });
       } catch (e) {
         if (kDebugMode) {
           debugPrint("⚠️ Failed to save server settings: $e");
@@ -1179,19 +1241,8 @@ class CountryProvider with ChangeNotifier {
     }
   }
 
-  Future<void> loadSettings() async {
-    await _loadSettings();
-  }
-
-  Future<void> loadRankingBarColorSetting() async {
-    await _loadSettings();
-    notifyListeners();
-  }
-
   Future<void> setUseDefaultRankingBarColor(bool value) async {
     _useDefaultRankingBarColor = value;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool('useDefaultRankingBarColor', value);
     await _saveSettings();
     notifyListeners();
   }
@@ -1199,55 +1250,51 @@ class CountryProvider with ChangeNotifier {
   Future<void> toggleIncludeTerritories() async {
     _includeTerritories = !_includeTerritories;
     _mergedCountriesCache = null;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool('includeTerritories', _includeTerritories);
     await _saveSettings();
     notifyListeners();
   }
 
-  Future<void> _loadVisitDetails() async {
-    final user = _auth.currentUser;
-    final prefs = await SharedPreferences.getInstance();
-    String? localJson = prefs.getString('visit_details_v2');
+  void _readVisitDetails(SharedPreferences prefs, Map<String, dynamic>? server) {
+    final String? localJson = prefs.getString('visit_details_v2');
 
     if (localJson != null) {
-      final Map<String, dynamic> decoded = json.decode(localJson);
-      _visitDetails = decoded.map(
-              (k, v) => MapEntry(k, VisitDetails.fromJson(v as Map<String, dynamic>)));
+      try {
+        _visitDetails = _decodeVisitDetails(localJson);
+      } catch (e) {
+        // 기기 기록이 깨져도 서버 기록은 읽는다.
+        debugPrint("⚠️ Failed to read local visit details: $e");
+      }
     }
 
-    if (user != null) {
+    if (server?['country_visits_v2'] case final String serverJson) {
       try {
-        final doc = await UserDocLoader.instance.load(user.uid);
-        if (doc.exists && doc.data()!.containsKey('country_visits_v2')) {
-          final String serverJson = doc.data()!['country_visits_v2'] as String;
-          final Map<String, dynamic> decoded = json.decode(serverJson);
-          _visitDetails = decoded.map((k, v) =>
-              MapEntry(k, VisitDetails.fromJson(v as Map<String, dynamic>)));
-          await prefs.setString('visit_details_v2', serverJson);
-        }
+        _visitDetails = _decodeVisitDetails(serverJson);
+        prefs.setString('visit_details_v2', serverJson);
       } catch (e) {
-        if (kDebugMode) {
-          debugPrint("⚠️ Failed to load server visit details: $e");
-        }
+        debugPrint("⚠️ Failed to read server visit details: $e");
       }
     }
   }
 
+  static Map<String, VisitDetails> _decodeVisitDetails(String text) =>
+      (json.decode(text) as Map<String, dynamic>).map(
+          (k, v) => MapEntry(k, VisitDetails.fromJson(v as Map<String, dynamic>)));
+
+  String _encodeVisitDetails() =>
+      json.encode(_visitDetails.map((k, v) => MapEntry(k, v.toJson())));
+
   Future<void> _saveVisitDetails() async {
+    if (holdSave()) return;
     final prefs = await SharedPreferences.getInstance();
-    final Map<String, dynamic> encodedMap =
-    _visitDetails.map((k, v) => MapEntry(k, v.toJson()));
-    final String jsonString = json.encode(encodedMap);
+    final String jsonString = _encodeVisitDetails();
     await prefs.setString('visit_details_v2', jsonString);
 
     final user = _auth.currentUser;
     if (user != null) {
       try {
-        await _firestore.collection('users').doc(user.uid).set({
+        UserRecords.instance.write(user.uid, {
           'country_visits_v2': jsonString,
-          'lastUpdated': FieldValue.serverTimestamp(),
-        }, SetOptions(merge: true));
+        });
         // [DEBUG] 어느 계정 문서에 국가 방문 기록이 저장됐는지 추적.
         debugPrint(
             '💾 [CountryProvider#$_instanceId] visit details SAVED to Firestore '
@@ -1260,38 +1307,8 @@ class CountryProvider with ChangeNotifier {
     }
   }
 
-  Future<void> _loadHomeCountry() async {
-    final user = _auth.currentUser;
-    final prefs = await SharedPreferences.getInstance();
-    _homeCountryIsoA3 = prefs.getString('homeCountryIsoA3');
-
-    if (user != null) {
-      try {
-        final doc = await UserDocLoader.instance.load(user.uid);
-        if (doc.exists && doc.data()!.containsKey('homeCountryIsoA3')) {
-          _homeCountryIsoA3 = doc.data()!['homeCountryIsoA3'] as String?;
-          if (_homeCountryIsoA3 != null) {
-            await prefs.setString('homeCountryIsoA3', _homeCountryIsoA3!);
-          } else {
-            await prefs.remove('homeCountryIsoA3');
-          }
-        } else if (_homeCountryIsoA3 != null) {
-          // 🔧 FIX: 서버 문서에 homeCountryIsoA3 필드가 아예 없는데
-          // 로컬(SharedPreferences)엔 값이 있는 경우 — 온보딩이 로그인 전
-          // 상태에서만 진행되는 구조상, 이 값이 로그인 시점의 upload 로직을
-          // 놓치면 영영 서버에 반영될 기회가 없었음. 여기서 즉시 업로드해서
-          // 앱을 다시 켜기만 해도(재로그인 없이) 자동으로 채워지도록 함.
-          await _saveHomeCountry();
-        }
-      } catch (e) {
-        if (kDebugMode) {
-          debugPrint("⚠️ Failed to load server home country: $e");
-        }
-      }
-    }
-  }
-
   Future<void> _saveHomeCountry() async {
+    if (holdSave()) return;
     final prefs = await SharedPreferences.getInstance();
     if (_homeCountryIsoA3 == null) {
       await prefs.remove('homeCountryIsoA3');
@@ -1302,9 +1319,9 @@ class CountryProvider with ChangeNotifier {
     final user = _auth.currentUser;
     if (user != null) {
       try {
-        await _firestore.collection('users').doc(user.uid).set({
+        UserRecords.instance.write(user.uid, {
           'homeCountryIsoA3': _homeCountryIsoA3,
-        }, SetOptions(merge: true));
+        });
       } catch (e) {
         if (kDebugMode) {
           debugPrint("⚠️ Failed to save server home country: $e");
@@ -1349,7 +1366,7 @@ class CountryProvider with ChangeNotifier {
 
   void toggleLivedStatus(String countryName) {
     final details = _visitDetails.putIfAbsent(
-        countryName, () => VisitDetails(hasLived: true, isVisited: true));
+        countryName, () => VisitDetails(hasLived: false, isVisited: true));
     details.hasLived = !details.hasLived;
     details.isVisited = true;
 
@@ -1403,6 +1420,7 @@ class CountryProvider with ChangeNotifier {
   }
 
   void removeDateRange(String countryName, int index) {
+    countryDateRangeRemovals++;
     if (_visitDetails.containsKey(countryName)) {
       _visitDetails[countryName]!.visitDateRanges.removeAt(index);
       _visitDetails[countryName]!.visitCount =
@@ -1608,17 +1626,10 @@ class CountryProvider with ChangeNotifier {
     debugPrint(
         '⚠️ [CountryProvider#$_instanceId] reloadFromServer() called directly — '
             'expected path is now remount via main.dart, verify caller (user=${_auth.currentUser?.uid})');
-    await _loadSettings();
-    await _loadVisitDetails();
-    await _loadHomeCountry();
+    await restartLoading(_firstLoad);
+    await _loadRecords();
     notifyListeners();
   }
 
-  // ─── 케이스 1: 로컬 데이터를 Firestore로 업로드 ─────────────────────────
-  Future<void> uploadLocalToFirestore() async {
-    await _saveSettings();
-    await _saveVisitDetails();
-    await _saveHomeCountry();
-  }
 
 }

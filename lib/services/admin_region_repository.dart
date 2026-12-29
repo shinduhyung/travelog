@@ -11,6 +11,9 @@ import 'package:latlong2/latlong.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:jidoapp/models/admin_region.dart';
 
+/// 정식 주·준주가 아니라 숨기는 호주 조각. 기록 키는 파일에 남겨 둔다.
+const _notStates = {'Jervis Bay Territory', 'Macquarie Island', 'Lord Howe Island'};
+
 Map<String, List<AdminRegion>> _parseRegionsByCountry(String jsonStr) {
   final data = json.decode(jsonStr);
   final features = data['features'] as List;
@@ -19,6 +22,7 @@ Map<String, List<AdminRegion>> _parseRegionsByCountry(String jsonStr) {
     final region = AdminRegion.fromFeature(f as Map<String, dynamic>);
     // 이름 없는 분쟁/미분류 구역(MX-X01~, RU-X01~ 등)은 제외
     if (region.name.isEmpty || region.countryIsoA2.isEmpty) continue;
+    if (region.countryIsoA2 == 'AU' && _notStates.contains(region.name)) continue;
     byCountry.putIfAbsent(region.countryIsoA2, () => []).add(region);
   }
   for (final list in byCountry.values) {
@@ -60,10 +64,13 @@ class AdminRegionRepository {
     'FJ': LatLngBounds(const LatLng(-21.0, 175.0), const LatLng(-12.0, 180.0)),
     'KI': LatLngBounds(const LatLng(-3.0, 169.0), const LatLng(4.0, 177.0)),
     'US': LatLngBounds(const LatLng(24.0, -125.0), const LatLng(49.5, -66.5)),
+    'JP': LatLngBounds(const LatLng(24.0, 122.9), const LatLng(45.6, 146.0)),
+    'IN': LatLngBounds(const LatLng(6.5, 68.0), const LatLng(37.2, 97.5)),
     'FR': LatLngBounds(const LatLng(41.3, -5.2), const LatLng(51.1, 9.6)),
     'RU': LatLngBounds(const LatLng(41.0, 19.5), const LatLng(77.0, 180.0)),
     'ES': LatLngBounds(const LatLng(35.9, -9.4), const LatLng(43.8, 4.4)),
     'PT': LatLngBounds(const LatLng(36.9, -9.6), const LatLng(42.2, -6.1)),
+    'NO': LatLngBounds(const LatLng(57.8, 4.4), const LatLng(71.3, 31.2)),
     'NL': LatLngBounds(const LatLng(50.7, 3.3), const LatLng(53.6, 7.3)),
   };
 

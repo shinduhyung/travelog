@@ -1,6 +1,7 @@
 import 'package:jidoapp/ads/banner_ads.dart';
 import 'package:jidoapp/widgets/automatic_back_guard.dart';
 import 'package:jidoapp/services/social_notification_service.dart';
+import 'package:jidoapp/services/user_records.dart';
 import 'dart:async';
 import 'package:jidoapp/widgets/subscription_sheet.dart';
 import 'package:jidoapp/services/screen_tracking.dart';
@@ -65,9 +66,9 @@ import 'package:jidoapp/providers/trip_log_provider.dart';
 import 'package:jidoapp/services/ai_service.dart';
 import 'package:jidoapp/services/home_widget_service.dart';
 import 'package:jidoapp/services/ad_service.dart';
+import 'package:jidoapp/services/trip_ads.dart';
 import 'package:jidoapp/widgets/native_back_scope.dart';
 import 'package:jidoapp/services/subscription_service.dart';
-import 'package:jidoapp/services/game_scores_sync_service.dart';
 
 import 'package:jidoapp/screens/badge_collected_screen.dart';
 import 'package:jidoapp/screens/rank_collected_screen.dart';
@@ -83,6 +84,7 @@ import 'package:timezone/data/latest.dart' as tz;
 import 'package:app_tracking_transparency/app_tracking_transparency.dart';
 import 'package:facebook_app_events/facebook_app_events.dart';
 import 'package:jidoapp/social/social_hub.dart' show socialRouteName, SocialHub;
+import 'package:jidoapp/utils/visit_photos.dart';
 
 const MaterialColor mintSwatch = MaterialColor(0xFF3DDAD7, <int, Color>{
   50: Color(0xFFE0F7F7),
@@ -118,27 +120,35 @@ final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
 // 갱신할 수 있게 해줍니다.
 class _AppNavObserver extends NavigatorObserver with ChangeNotifier {
   // 맨 위 화면 (다이얼로그/바텀시트는 제외). 소셜 화면은 자체 뒤로가기가 있어서 버튼을 숨긴다.
-  Route? _topPage;
+  Route? get _topPage => _pages.isEmpty ? null : _pages.last;
+  final List<Route> _pages = [];
   bool get onSocialPage => _topPage?.settings.name == socialRouteName;
 
   @override
   void didPush(Route route, Route? previousRoute) {
-    if (route is! PopupRoute) _topPage = route;
+    if (route is! PopupRoute) _pages.add(route);
     notifyListeners();
   }
 
   @override
   void didPop(Route route, Route? previousRoute) {
-    if (route is! PopupRoute) _topPage = previousRoute;
+    _pages.remove(route);
     notifyListeners();
   }
 
   @override
-  void didRemove(Route route, Route? previousRoute) => notifyListeners();
+  void didRemove(Route route, Route? previousRoute) {
+    _pages.remove(route);
+    notifyListeners();
+  }
 
   @override
   void didReplace({Route? newRoute, Route? oldRoute}) {
-    if (newRoute is! PopupRoute) _topPage = newRoute;
+    final index = oldRoute == null ? -1 : _pages.indexOf(oldRoute);
+    if (index != -1) _pages.removeAt(index);
+    if (newRoute != null && newRoute is! PopupRoute) {
+      _pages.insert(index == -1 ? _pages.length : index, newRoute);
+    }
     notifyListeners();
   }
 }
@@ -178,7 +188,7 @@ class _FloatingBackButton extends StatelessWidget {
                       customBorder: const CircleBorder(),
                       onTap: () {
                         if (navigatorKey.currentState?.canPop() ?? false) {
-                          navigatorKey.currentState!.pop();
+                          navigatorKey.currentState!.maybePop();
                         }
                       },
                       child: const SizedBox(
@@ -214,12 +224,27 @@ Future<void> _saveFcmToken() async {
   });
   try {
     final messaging = FirebaseMessaging.instance;
+    final String platform = Platform.isIOS ? 'ios' : 'android';
+    messaging.onTokenRefresh.listen((newToken) async {
+      final refreshedPrefs = await SharedPreferences.getInstance();
+      final refreshedQuizMode =
+          refreshedPrefs.getString('daily_quiz_default_mode') == 'expert'
+          ? 'expert'
+          : 'normal';
+      await FirebaseFirestore.instance
+          .collection('fcm_tokens')
+          .doc(newToken)
+          .set({
+            'token': newToken,
+            'updatedAt': FieldValue.serverTimestamp(),
+            'platform': platform,
+            'quizMode': refreshedQuizMode,
+          }, SetOptions(merge: true));
+    });
+
     final token = await messaging.getToken();
     if (token == null) return;
 
-    debugPrint('📱 [FCM] Token: $token');
-
-    final String platform = Platform.isIOS ? 'ios' : 'android';
     final prefs = await SharedPreferences.getInstance();
     final quizMode = prefs.getString('daily_quiz_default_mode') == 'expert'
         ? 'expert'
@@ -242,23 +267,6 @@ Future<void> _saveFcmToken() async {
     } catch (e) {
       debugPrint('[FCM] lang not saved: $e');
     }
-
-    messaging.onTokenRefresh.listen((newToken) async {
-      final refreshedPrefs = await SharedPreferences.getInstance();
-      final refreshedQuizMode =
-          refreshedPrefs.getString('daily_quiz_default_mode') == 'expert'
-          ? 'expert'
-          : 'normal';
-      await FirebaseFirestore.instance
-          .collection('fcm_tokens')
-          .doc(newToken)
-          .set({
-            'token': newToken,
-            'updatedAt': FieldValue.serverTimestamp(),
-            'platform': platform,
-            'quizMode': refreshedQuizMode,
-          }, SetOptions(merge: true));
-    });
   } catch (e) {
     debugPrint('⚠️ [FCM] Token save error: $e');
   }
@@ -374,6 +382,7 @@ void main() {
 
       WidgetsFlutterBinding.ensureInitialized();
       await AppLocale.instance.load();
+      await initVisitPhotos();
       unawaited(L10nAudit.start());
       debugPrint('🟢 [DEBUG] 1) WidgetsFlutterBinding.ensureInitialized 완료');
 
@@ -440,13 +449,8 @@ void main() {
         debugPrint('🔴 Stack:\n$st');
       }
 
-      try {
-        await _saveFcmToken();
-        debugPrint('🟢 [DEBUG] 8) _saveFcmToken 완료');
-      } catch (e, st) {
-        debugPrint('🔴 [DEBUG] 8) _saveFcmToken 실패: $e');
-        debugPrint('🔴 Stack:\n$st');
-      }
+      // 오프라인이면 Firestore 쓰기가 끝나지 않는다. 첫 화면을 막지 않게 기다리지 않는다.
+      unawaited(_saveFcmToken());
 
       try {
         await FirebaseMessaging.instance
@@ -469,7 +473,10 @@ void main() {
       // 끝난 뒤 AdService가 직접 호출한다 (AdService._finishConsentFlow).
 
       try {
-        await SubscriptionService.instance.initialize();
+        // 저장된 구독 상태는 바로 읽힌다. 스토어 응답이 늦으면 뒤에서 이어진다.
+        await SubscriptionService.instance.initialize().timeout(
+          const Duration(seconds: 4),
+        );
         debugPrint('🟢 [DEBUG] 11) SubscriptionService.initialize 완료');
       } catch (e, st) {
         debugPrint('🔴 [DEBUG] 11) SubscriptionService.initialize 실패: $e');
@@ -477,7 +484,9 @@ void main() {
       }
 
       try {
-        await AdService.instance.initialize();
+        await AdService.instance.initialize().timeout(
+          const Duration(seconds: 5),
+        );
         debugPrint('🟢 [DEBUG] 12) AdService.initialize 완료');
       } catch (e, st) {
         debugPrint('🔴 [DEBUG] 12) AdService.initialize 실패: $e');
@@ -612,8 +621,11 @@ class AuthGateRoot extends StatefulWidget {
   State<AuthGateRoot> createState() => _AuthGateRootState();
 }
 
-class _AuthGateRootState extends State<AuthGateRoot> {
-  int _sessionKey = 0;
+class _AuthGateRootState extends State<AuthGateRoot>
+    with WidgetsBindingObserver {
+  // 화면 쪽(WidgetUpdateWrapper)도 읽는다: Navigator가 GlobalKey라 트리를 새로
+  // 만들어도 화면 상태는 남으므로, 탭 화면은 이 값으로 따로 새로 만든다.
+  static int _sessionKey = 0;
   bool _wasAuthenticated = false;
 
   // [FIX] 기존 계정으로 "다시" 로그인(reload 케이스)했을 때, 같은 uid에 대해
@@ -625,6 +637,43 @@ class _AuthGateRootState extends State<AuthGateRoot> {
   // 변화(예: isSigningIn 토글)만으로도 계속 호출된다. 실제 "트리 재생성"과
   // 헷갈리지 않도록, sessionKey가 실제로 바뀐 경우에만 로그를 찍기 위한 값.
   int? _lastLoggedSessionKey;
+
+  Timer? _recordsRetry;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _recordsRetry = Timer.periodic(
+      const Duration(seconds: 45),
+      (_) => _retryRecords(),
+    );
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _recordsRetry?.cancel();
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _retryRecords();
+  }
+
+  bool get _onHomeScreen =>
+      !isOnboardingActive &&
+      !(navigatorKey.currentState?.canPop() ?? true);
+
+  /// 로그인·시작 때 서버를 못 읽어 기록을 맞추지 못했으면 다시 맞춘다. 맞춘 뒤에는
+  /// Provider를 새로 만들어야 하므로 사용자가 첫 화면에 있을 때만 한다.
+  Future<void> _retryRecords() async {
+    final records = UserRecords.instance;
+    if (!records.needsRetry || !_onHomeScreen) return;
+    // 서버를 읽는 사이 다른 화면을 열었으면 다음 번에 한다.
+    if (await records.retry(ready: () => _onHomeScreen) && mounted) setState(() => _sessionKey++);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -655,8 +704,9 @@ class _AuthGateRootState extends State<AuthGateRoot> {
           }
           _wasAuthenticated = auth.isAuthenticated;
 
-          // [FIX] 기존 계정으로 로그인(케이스 2, pendingLoginAction == 'reload')한
-          // 경우에도 프로바이더 트리를 통째로 새로 만든다.
+          // [FIX] 로그인하면(pendingLoginAction == 'reload') 프로바이더 트리를 통째로
+          // 새로 만든다. 이때 기기 기록은 이미 이 계정 것으로 맞춰져 있다
+          // (AuthProvider._finishSignIn → UserRecords.open).
           //
           // 왜 필요한가:
           // 로그아웃/재설치/새 기기 상태에서 앱이 뜨면 CityProvider/CountryProvider
@@ -674,14 +724,6 @@ class _AuthGateRootState extends State<AuthGateRoot> {
           // CityProvider/CountryProvider 등은 처음부터 "로그인된 상태"로 생성자가
           // 돌기 때문에 경쟁 자체가 발생하지 않는다. 개별 provider 파일들을 전부
           // 수정할 필요가 없다.
-          //
-          // auth.isAuthenticated를 함께 확인하는 이유: pendingLoginAction은
-          // AuthProvider._prepareLoginAction()에서 Firebase 로그인이 완전히
-          // 끝나기 *전*에 미리 세팅된다 (UID로 Firestore를 먼저 조회해서 케이스를
-          // 판단하기 때문). 그래서 isAuthenticated가 true가 되기 전에 리마운트하면
-          // 새로 생성된 provider들이 여전히 "로그인 안 된" _auth.currentUser를
-          // 참조하게 될 수 있다. 따라서 실제 Firebase 인증 전환이 끝난 뒤에만
-          // 리마운트해야 한다.
           if (auth.isAuthenticated &&
               auth.pendingLoginAction == 'reload' &&
               _lastHandledReloadUid != auth.user!.uid) {
@@ -695,8 +737,8 @@ class _AuthGateRootState extends State<AuthGateRoot> {
                 debugPrint(
                   '🔁 [AuthGateRoot] remount triggered: reason=reload, uid=$newUid, prevSessionKey=$_sessionKey',
                 );
+                isOnboardingActive = false;
                 setState(() => _sessionKey++);
-                unawaited(GameScoresSyncService.instance.reloadFromServer());
                 auth.clearPendingLoginAction();
               }
             });
@@ -785,15 +827,16 @@ class _AuthGateRootState extends State<AuthGateRoot> {
               ChangeNotifierProvider(create: (_) => CalendarProvider()),
               ChangeNotifierProvider(create: (_) => PersonalityProvider()),
               Provider<AiService>(create: (_) => AiService()),
-              ChangeNotifierProxyProvider<CountryProvider, TripLogProvider>(
+              ChangeNotifierProxyProvider2<CountryProvider, CityProvider, TripLogProvider>(
                 create: (context) => TripLogProvider(context.read<AiService>()),
-                update: (context, countryProvider, tripLogProvider) {
+                update: (context, countryProvider, cityProvider, tripLogProvider) {
                   tripLogProvider ??= TripLogProvider(
                     context.read<AiService>(),
                   );
                   tripLogProvider.updateCountryData(
                     countryProvider.countryNameToIsoMap,
                   );
+                  tripLogProvider.updatePlaces(cityProvider.allCities, countryProvider.allCountries);
                   return tripLogProvider;
                 },
               ),
@@ -991,70 +1034,16 @@ class _WidgetUpdateWrapperState extends State<WidgetUpdateWrapper> {
 
   void _listenToAuthChanges() {
     final authProvider = context.read<AuthProvider>();
-    _authListener = () => _handlePendingLoginAction(authProvider);
+    // 첫 안내 화면에서 로그인했으면 안내를 닫고 홈으로 간다.
+    _authListener = () {
+      if (authProvider.isAuthenticated &&
+          !authProvider.isHandlingLoginAction &&
+          (_showWelcome || _showTutorial == true)) {
+        _checkTutorial();
+      }
+    };
     authProvider.addListener(_authListener!);
     _listenedAuthProvider = authProvider;
-  }
-
-  bool _isHandlingAction = false;
-
-  Future<void> _handlePendingLoginAction(AuthProvider authProvider) async {
-    final action = authProvider.pendingLoginAction;
-    debugPrint(
-      '🔍 [_handlePendingLoginAction] called, action=$action, _isHandlingAction=$_isHandlingAction, mounted=$mounted',
-    );
-    if (action == null || !mounted) return;
-
-    if (_isHandlingAction) return;
-    _isHandlingAction = true;
-
-    try {
-      final authProvider2 = context.read<AuthProvider>();
-      int waited = 0;
-      while (authProvider2.user == null && waited < 30) {
-        await Future.delayed(const Duration(milliseconds: 100));
-        waited++;
-      }
-      debugPrint(
-        '🔍 [LoginAction] user=${authProvider2.user?.uid}, waited=${waited * 100}ms',
-      );
-
-      if (action == 'upload') {
-        debugPrint('🔼 [LoginAction] upload: Local → Firestore');
-        await Future.wait([
-          context.read<CountryProvider>().uploadLocalToFirestore(),
-          context.read<CityProvider>().uploadLocalToFirestore(),
-          context.read<AirportProvider>().uploadLocalToFirestore(),
-          context.read<AirlineProvider>().uploadLocalToFirestore(),
-          context.read<LandmarksProvider>().uploadLocalToFirestore(),
-          context.read<UnescoProvider>().uploadLocalToFirestore(),
-          context.read<SubregionProvider>().uploadLocalToFirestore(),
-          context.read<CalendarProvider>().uploadLocalToFirestore(),
-          context.read<ItineraryProvider>().uploadLocalToFirestore(),
-          context.read<FlightMapSettingsProvider>().uploadLocalToFirestore(),
-          context.read<PersonalityProvider>().uploadLocalToFirestore(),
-          context.read<PassportProvider>().uploadLocalToFirestore(),
-          context.read<VisaProvider>().uploadLocalToFirestore(),
-          context.read<TripLogProvider>().uploadLocalToFirestore(),
-          // [추가] 미니게임 리더보드/설정(Respawn 홈 국가, Insane 1회
-          // 체험 사용 여부 포함) — Provider가 아닌 단순 싱글턴이라
-          // context.read 없이 바로 호출.
-          GameScoresSyncService.instance.uploadLocalToFirestore(),
-        ]);
-        authProvider.clearPendingLoginAction();
-      }
-      // [FIX] 'reload' 분기는 여기서 제거했습니다.
-      // 기존 계정 로그인(케이스 2)은 이제 AuthGateRoot에서 MultiProvider
-      // 트리 자체를 새로 만드는 방식으로 처리합니다 (main.dart의
-      // _AuthGateRootState 참고). 그러면 새로 생성되는 각 Provider가
-      // 생성자에서부터 이미 로그인된 유저 기준으로 깨끗하게 초기화되므로,
-      // 여기서 개별 reloadFromServer()를 호출해 기존 초기화 작업과
-      // 경쟁시킬 필요가 없어집니다. pendingLoginAction 정리(clear)도
-      // AuthGateRoot 쪽에서 리마운트 직후에 수행합니다.
-    } finally {
-      _isHandlingAction = false;
-      debugPrint('🔍 [_handlePendingLoginAction] DONE, action=$action');
-    }
   }
 
   Future<void> _checkTutorial() async {
@@ -1172,7 +1161,10 @@ class _WidgetUpdateWrapperState extends State<WidgetUpdateWrapper> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       LaunchPaywallService.instance.maybeShow();
     });
-    return const MainScreen(initialIndex: 0);
+    return MainScreen(
+      key: ValueKey(_AuthGateRootState._sessionKey),
+      initialIndex: MainScreen.currentTab,
+    );
   }
 
   void _triggerWidgetUpdate(CountryProvider countryProvider) {
@@ -1271,20 +1263,38 @@ Widget _buildAppShell(Widget home, {GlobalKey<NavigatorState>? navKey}) {
           visualDensity: VisualDensity.adaptivePlatformDensity,
           colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF3DDAD7)),
           useMaterial3: true,
+          popupMenuTheme: PopupMenuThemeData(
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          ),
+          menuTheme: MenuThemeData(
+            style: MenuStyle(
+              shape: WidgetStatePropertyAll(RoundedRectangleBorder(borderRadius: BorderRadius.circular(16))),
+            ),
+          ),
         ),
         builder: (context, child) {
           return Listener(
             behavior: HitTestBehavior.translucent,
             onPointerDown: (_) {
               AdService.instance.recordGlobalTouch();
+              TripAds.instance.recordTouch();
             },
             child: BadgeGlobalListener(
               child: GlobalBottomBannerSlot(
-                child: Stack(
-                  children: [
-                    child ?? const SizedBox.shrink(),
-                    if (navKey != null) _FloatingBackButton(navigatorKey: navKey),
-                  ],
+                child: ColoredBox(
+                  color: Colors.white,
+                  child: SafeArea(
+                    left: false,
+                    top: false,
+                    right: false,
+                    child: Stack(
+                      children: [
+                        child ?? const SizedBox.shrink(),
+                        if (navKey != null)
+                          _FloatingBackButton(navigatorKey: navKey),
+                      ],
+                    ),
+                  ),
                 ),
               ),
             ),

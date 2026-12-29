@@ -11,7 +11,9 @@ import 'package:jidoapp/screens/airline_detail_screen.dart';
 import 'package:jidoapp/screens/airline_stats_screen.dart';
 import 'package:jidoapp/providers/auth_provider.dart';
 import 'package:jidoapp/screens/login_prompt_screen.dart';
+import 'package:jidoapp/widgets/flight_design/airline_banner.dart';
 import 'package:jidoapp/widgets/flight_design/airport_stats_parts.dart';
+import 'package:jidoapp/widgets/flight_design/flight_parts.dart' show FlownFlights;
 import 'package:provider/provider.dart';
 
 enum SortOption {
@@ -39,8 +41,8 @@ class _AirlinesListScreenState extends State<AirlinesListScreen> {
   AllianceFilter _alliance = AllianceFilter.all;
   bool _flownOnly = false;
 
-  /// Country of the airlines we know it for (the world top 100), by code.
-  Map<String, String> _countries = const {};
+  /// The airlines whose country we know (the world top 100).
+  List<({String name, String code, String country})> _ranked = const [];
 
   @override
   void initState() {
@@ -54,11 +56,14 @@ class _AirlinesListScreenState extends State<AirlinesListScreen> {
     final records = jsonDecode(raw)['tables'][0]['records'] as List;
     if (!mounted) return;
     setState(() {
-      _countries = {
+      _ranked = [
         for (final record in records)
-          record['values']['code'] as String:
-              record['dimensions']['country_code'] as String,
-      };
+          (
+            name: record['dimensions']['name'] as String,
+            code: record['values']['code'] as String,
+            country: record['dimensions']['country_code'] as String,
+          ),
+      ];
     });
   }
 
@@ -100,7 +105,7 @@ class _AirlinesListScreenState extends State<AirlinesListScreen> {
           (query.isEmpty ||
               airline.name.toLowerCase().contains(query) ||
               airline.code.toLowerCase().contains(query)) &&
-          (!_flownOnly || airline.totalTimes > 0) &&
+          (!_flownOnly || airline.flownTimes > 0) &&
           (_sort != SortOption.favorites || airline.isFavorite);
     }).toList();
     switch (_sort) {
@@ -108,7 +113,7 @@ class _AirlinesListScreenState extends State<AirlinesListScreen> {
       case SortOption.favorites:
         list.sort((a, b) => a.name.compareTo(b.name));
       case SortOption.byCounts:
-        list.sort((a, b) => b.totalTimes.compareTo(a.totalTimes));
+        list.sort((a, b) => b.flownTimes.compareTo(a.flownTimes));
       case SortOption.byRatings:
         list.sort((a, b) => b.rating.compareTo(a.rating));
       case SortOption.lastFlightDate:
@@ -228,6 +233,11 @@ class _AirlinesListScreenState extends State<AirlinesListScreen> {
                 }
                 final list = _visible(provider.airlines);
                 if (list.isEmpty) return _empty();
+                final ranking = RankedAirlines(provider.airlines);
+                final countries = {
+                  for (final r in _ranked)
+                    ?ranking.find(r.name, r.code)?.name: r.country,
+                };
                 return ListView.builder(
                   padding: EdgeInsets.fromLTRB(
                     16,
@@ -237,7 +247,7 @@ class _AirlinesListScreenState extends State<AirlinesListScreen> {
                   ),
                   itemCount: list.length,
                   itemBuilder: (context, index) =>
-                      _row(list[index], provider),
+                      _row(list[index], provider, countries),
                 );
               },
             ),
@@ -306,8 +316,12 @@ class _AirlinesListScreenState extends State<AirlinesListScreen> {
     ),
   );
 
-  Widget _row(Airline airline, AirlineProvider provider) {
-    final country = _countries[airline.code];
+  Widget _row(
+    Airline airline,
+    AirlineProvider provider,
+    Map<String, String> countries,
+  ) {
+    final country = countries[airline.name];
     return Padding(
       padding: const EdgeInsets.only(bottom: 7),
       child: Material(
@@ -330,7 +344,7 @@ class _AirlinesListScreenState extends State<AirlinesListScreen> {
                   width: 84,
                   height: 36,
                   child: Image.asset(
-                    'assets/avcodes_banners/${airline.code3}.png',
+                    airlineBannerPath(airline),
                     fit: BoxFit.contain,
                     errorBuilder: (_, _, _) =>
                         const Icon(Icons.flight, color: Color(0xFFCBD3E1)),
@@ -391,7 +405,7 @@ class _AirlinesListScreenState extends State<AirlinesListScreen> {
                 ),
                 SizedBox(
                   width: 44,
-                  child: airline.totalTimes == 0
+                  child: airline.flownTimes == 0
                       ? null
                       : Column(
                           crossAxisAlignment: CrossAxisAlignment.end,
@@ -399,7 +413,7 @@ class _AirlinesListScreenState extends State<AirlinesListScreen> {
                             FittedBox(
                               fit: BoxFit.scaleDown,
                               child: Text(
-                                '${airline.totalTimes}',
+                                '${airline.flownTimes}',
                                 style: const TextStyle(
                                   fontSize: 19,
                                   fontWeight: FontWeight.w900,

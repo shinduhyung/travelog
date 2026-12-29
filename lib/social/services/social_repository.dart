@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 
 import '../models/duel.dart';
 import '../models/social_profile.dart';
+import 'trip_summaries.dart';
 
 class InvitePreview {
   const InvitePreview({
@@ -49,6 +50,7 @@ class SocialRepository {
       userRef.collection('quiz_history').get(),
       userRef.collection('quiz_history_expert').get(),
       _profileRef(uid).get(),
+      userRef.collection('trip_logs').get(),
     ]);
     final userDoc = results[0] as DocumentSnapshot<Map<String, dynamic>>;
     final badgesDoc = results[1] as DocumentSnapshot<Map<String, dynamic>>;
@@ -56,8 +58,14 @@ class SocialRepository {
     final quizNormal = results[3] as QuerySnapshot<Map<String, dynamic>>;
     final quizExpert = results[4] as QuerySnapshot<Map<String, dynamic>>;
     final existing = results[5] as DocumentSnapshot<Map<String, dynamic>>;
+    final tripDocs = results[6] as QuerySnapshot<Map<String, dynamic>>;
+    final logs = summarizeTrips([
+      for (final d in tripDocs.docs) {...d.data(), 'id': d.id},
+    ]);
 
     final summary = ProfileSummaryBuilder.build(
+      trips: logs.trips,
+      tripCount: logs.count,
       uid: uid,
       displayName: '',
       user: userDoc.data(),
@@ -92,13 +100,17 @@ class SocialRepository {
       );
     }
 
-    await _profileRef(uid).set({
+    final fields = <String, dynamic>{
       ...summary.toSummaryFields(privacy),
       if (!existing.exists || existing.data()?['displayName'] == null)
         'displayName': _defaultName(user),
       if (user.photoURL != null) 'photoUrl': user.photoURL,
       'updatedAt': FieldValue.serverTimestamp(),
-    }, SetOptions(merge: true));
+    };
+    // merge: true는 맵(cityInfo 등) 안에서 지워진 항목을 남기므로 필드를 통째로 바꾼다
+    await _profileRef(
+      uid,
+    ).set(fields, SetOptions(mergeFields: fields.keys.toList()));
     try {
       await _call('socialRefreshFriendIdentities');
     } catch (e) {
@@ -106,11 +118,16 @@ class SocialRepository {
     }
   }
 
+  /// 소셜을 써 본 사용자만 요약을 다시 올린다 (안 쓴 사용자의 프로필은 만들지 않는다).
+  Future<void> refreshMyProfile(User user) async {
+    final mine = await _profileRef(user.uid).get(const GetOptions(source: Source.server));
+    if (mine.exists) await syncMyProfile(user);
+  }
+
   String _defaultName(User user) {
     final name = user.displayName?.trim();
     if (name != null && name.isNotEmpty) return name;
-    final email = user.email;
-    if (email != null && email.contains('@')) return email.split('@').first;
+    // 이메일 앞부분은 친구에게 보이면 안 되는 개인정보라 쓰지 않는다
     return 'Traveler';
   }
 
@@ -118,12 +135,15 @@ class SocialRepository {
     uid,
   ).set({'displayName': name.trim()}, SetOptions(merge: true));
 
-  /// 공개 범위를 바꾸고 바로 다시 동기화해서 꺼진 항목을 지운다.
-  Future<void> updatePrivacy(User user, PrivacySettings privacy) async {
-    await _profileRef(
+  /// 공개 범위를 바꾸면서 꺼진 항목을 한 번에 비운다. 다시 켠 항목은 동기화가 채운다.
+  Future<void> updatePrivacy(User user, PrivacySettings privacy) {
+    final fields = <String, dynamic>{
+      'privacy': privacy.toMap(),
+      ...SocialProfile.hiddenFields(privacy),
+    };
+    return _profileRef(
       user.uid,
-    ).set({'privacy': privacy.toMap()}, SetOptions(merge: true));
-    await syncMyProfile(user);
+    ).set(fields, SetOptions(mergeFields: fields.keys.toList()));
   }
 
   /// 여러 명의 프로필을 한 번에 (랭킹, 홈 화면). 순서는 [uids]와 같고 없는 사람은 빠진다.

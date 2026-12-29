@@ -96,7 +96,7 @@ class _HistoryStatsScreenState extends State<HistoryStatsScreen> {
     'Syria': 185180, 'Greece': 131957, 'Bulgaria': 110994, 'Romania': 200000,
     'Algeria': 350000, 'Tunisia': 150000, 'Libya': 400000, 'Serbia': 88361,
     'Jordan': 89342, 'Israel': 22072, 'Lebanon': 10452, 'Palestine': 6020,
-    'Hungary': 90000, 'Croatia': 30000, 'Bosnia and Herzegovina': 51197,
+    'Hungary': 90000, 'Croatia': 30000, 'Bosnia & Herz.': 51197,
     'Albania': 28748, 'North Macedonia': 25713, 'Montenegro': 10000,
     'Kosovo': 10908, 'Cyprus': 9251,
   };
@@ -109,7 +109,7 @@ class _HistoryStatsScreenState extends State<HistoryStatsScreen> {
     'Bulgaria': 110994, 'Portugal': 92090, 'Israel': 22072, 'Jordan': 89342,
     'Lebanon': 10452, 'Cyprus': 9251, 'Switzerland': 41284, 'Austria': 60000,
     'Hungary': 40000, 'Croatia': 56594, 'Slovenia': 20273, 'Serbia': 88361,
-    'Albania': 28748, 'Libya': 200000, 'Belgium': 30528, 'Netherlands': 150000,
+    'Albania': 28748, 'Libya': 200000, 'Belgium': 30528, 'Netherlands': 15000,
   };
 
 // 4. 알렉산더 제국 데이터
@@ -493,7 +493,7 @@ class _CombinedHistoricalUnionCardState extends State<_CombinedHistoricalUnionCa
   // 🚨 역사적 그룹 코드
   static const List<String> _ussrCodes = ['RUS', 'UKR', 'BLR', 'MDA', 'LVA', 'LTU', 'EST', 'GEO', 'AZE', 'ARM', 'KAZ', 'UZB', 'TKM', 'KGZ', 'TJK'];
   static const List<String> _yugoslaviaCodes = ['SVN', 'HRV', 'BIH', 'SRB', 'MNE', 'MKD', 'KOS'];
-  static const List<String> _commonwealthOriginalCodes = ['GUY', 'GRD', 'DMA', 'BRB', 'BHS', 'BLZ', 'LCA', 'VCT', 'KNA', 'ATG', 'JAM', 'CAN', 'TTO', 'MYS', 'MDV', 'BGD', 'BRN', 'LKA', 'SGP', 'IND', 'PAK', 'GHA', 'GMB', 'NGA', 'ZAF', 'LSO', 'RWA', 'MWI', 'MUS', 'BWA', 'SYC', 'SLE', 'SWZ', 'UGA', 'ZMB', 'CMR', 'KEN', 'TZA', 'NRU', 'NZL', 'VUT', 'WSM', 'SLB', 'KIR', 'TON', 'TUV', 'PNG', 'FJI', 'AUS', 'MLT', 'CYP'];
+  static const List<String> _commonwealthOriginalCodes = ['GBR', 'GUY', 'GRD', 'DMA', 'BRB', 'BHS', 'BLZ', 'LCA', 'VCT', 'KNA', 'ATG', 'JAM', 'CAN', 'TTO', 'MYS', 'MDV', 'BGD', 'BRN', 'LKA', 'SGP', 'IND', 'PAK', 'GHA', 'GMB', 'NGA', 'ZAF', 'LSO', 'MWI', 'MUS', 'BWA', 'SYC', 'SLE', 'SWZ', 'UGA', 'ZMB', 'CMR', 'KEN', 'TZA', 'NRU', 'NZL', 'VUT', 'WSM', 'SLB', 'KIR', 'TON', 'TUV', 'PNG', 'FJI', 'AUS', 'MLT', 'CYP'];
   static const List<String> _commonwealthLaterCodes = ['RWA', 'NAM', 'GAB', 'TGO', 'MOZ'];
   static const List<String> _allCommonwealthCodes = [..._commonwealthOriginalCodes, ..._commonwealthLaterCodes];
 

@@ -6,8 +6,10 @@ import 'package:flutter/material.dart';
 class LanguageInfo {
   final String language;
   final Color color;
+  /// 그 나라에서 주로 쓰이는 언어인지. false면 '비지배 언어'로 본다.
+  final bool dominant;
 
-  LanguageInfo({required this.language, required this.color});
+  LanguageInfo({required this.language, required this.color, this.dominant = true});
 
   factory LanguageInfo.fromJson(Map<String, dynamic> json) {
     // Hex 코드를 Color 객체로 변환
@@ -16,6 +18,7 @@ class LanguageInfo {
     return LanguageInfo(
       language: json['language'] as String,
       color: Color(colorValue),
+      dominant: json['dominant'] as bool? ?? true,
     );
   }
 }

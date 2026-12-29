@@ -308,6 +308,7 @@ class _FormsOfGovernmentSectionState extends State<_FormsOfGovernmentSection> {
     try {
       final String response = await StatisticsRepository.instance.loadLegacyString('assets/gov.json');
       final List<dynamic> data = json.decode(response);
+      if (!mounted) return;
       setState(() {
         _govData = {
           for (var item in data)
@@ -317,9 +318,11 @@ class _FormsOfGovernmentSectionState extends State<_FormsOfGovernmentSection> {
     } catch (e) {
       debugPrint('🚨🚨🚨 Government Data Load Error: $e');
     } finally {
-      setState(() {
-        _isLoadingGovData = false;
-      });
+      if (mounted) {
+        setState(() {
+          _isLoadingGovData = false;
+        });
+      }
     }
   }
 
@@ -658,9 +661,11 @@ class _RankingCategoryCardState extends State<_RankingCategoryCard> {
         !setEquals(widget.visitedCountryNames, oldWidget.visitedCountryNames) ||
         !listEquals(widget.rankings, oldWidget.rankings)) {
 
-      if(!listEquals(widget.rankings, oldWidget.rankings)) {
-        _selectedRanking = widget.rankings.first;
-      }
+      // 부모가 다시 그릴 때마다 목록이 새로 만들어지므로 제목으로 선택을 유지한다.
+      _selectedRanking = widget.rankings.firstWhere(
+        (r) => r.title == _selectedRanking.title,
+        orElse: () => widget.rankings.first,
+      );
       _prepareList();
     }
   }
@@ -921,9 +926,9 @@ class _CombinedSpecialGroupCardState extends State<_CombinedSpecialGroupCard> {
   ];
 
   static const List<String> _activeExecutionCodes = ['NGA', 'SSD', 'TWN', 'USA', 'MYS', 'MMR', 'BHR', 'BGD', 'VNM', 'BLR', 'BWA', 'PRK', 'SAU', 'SOM', 'SDN', 'SYR', 'SGP', 'ARE', 'AFG', 'YEM', 'OMN', 'JOR', 'IRQ', 'IRN', 'EGY', 'IND', 'IDN', 'JPN', 'CHN', 'QAT', 'KWT', 'THA', 'PAK', 'PSE'];
-  static const List<String> _maintainedNoExecutionCodes = ['GUY', 'GMB', 'GTM', 'GRD', 'NER', 'KOR', 'DMA', 'LAO', 'LBR', 'RUS', 'LBN', 'LSO', 'LBY', 'MWI', 'MLI', 'MAR', 'MRT', 'MDV', 'BRB', 'BHS', 'BLZ', 'BRN', 'VCT', 'LCA', 'KNA', 'LKA', 'DZA', 'ATG', 'ERI', 'SWZ', 'ETH', 'UGA', 'JAM', 'ZWE', 'CMR', 'KEN', 'COM', 'CUB', 'TJK', 'TZA', 'TON', 'TUN', 'TTO'];
-  static const List<String> _specialCircumstancesCodes = ['BRA', 'SLV', 'ISR', 'CHL', 'PER', 'BFA'];
-  static const List<String> _leftHandTrafficCountryCodes = ['AIA', 'ATG', 'AUS', 'BHS', 'BGD', 'BRB', 'BMU', 'BTN', 'BWA', 'VGB', 'BRN', 'CYM', 'COK', 'CYP', 'DMA', 'TLS', 'SWZ', 'FLK', 'FJI', 'GGY', 'GRD', 'GUY', 'HKG', 'IND', 'IDN', 'IRL', 'IMN', 'JAM', 'JPN', 'JEY', 'KEN', 'KIR', 'LSO', 'MAC', 'MWI', 'MYS', 'MDV', 'MLT', 'MUS', 'MSR', 'MOZ', 'NAM', 'NRU', 'NPL', 'NZL', 'NIU', 'NFK', 'PAK', 'PNG', 'PCN', 'KNA', 'LCA', 'VCT', 'WSM', 'SYC', 'SGP', 'SLB', 'ZAF', 'LKA', 'SUR', 'TZA', 'THA', 'TKL', 'TON', 'TUN', 'TTO', 'TCA', 'TUV', 'UGA', 'GBR', 'VIR', 'ZMB', 'ZWE'];
+  static const List<String> _maintainedNoExecutionCodes = ['GUY', 'GMB', 'GTM', 'GRD', 'NER', 'KOR', 'DMA', 'LAO', 'LBR', 'RUS', 'LBN', 'LSO', 'LBY', 'MWI', 'MLI', 'MAR', 'MRT', 'MDV', 'BRB', 'BHS', 'BLZ', 'BRN', 'VCT', 'LCA', 'KNA', 'LKA', 'DZA', 'ATG', 'ERI', 'SWZ', 'ETH', 'UGA', 'JAM', 'CMR', 'KEN', 'COM', 'CUB', 'TJK', 'TZA', 'TON', 'TUN', 'TTO'];
+  static const List<String> _specialCircumstancesCodes = ['BRA', 'SLV', 'ISR', 'CHL', 'PER', 'BFA', 'ZWE'];
+  static const List<String> _leftHandTrafficCountryCodes = ['AIA', 'ATG', 'AUS', 'BHS', 'BGD', 'BRB', 'BMU', 'BTN', 'BWA', 'VGB', 'BRN', 'CYM', 'COK', 'CYP', 'DMA', 'TLS', 'SWZ', 'FLK', 'FJI', 'GGY', 'GRD', 'GUY', 'HKG', 'IND', 'IDN', 'IRL', 'IMN', 'JAM', 'JPN', 'JEY', 'KEN', 'KIR', 'LSO', 'MAC', 'MWI', 'MYS', 'MDV', 'MLT', 'MUS', 'MSR', 'MOZ', 'NAM', 'NRU', 'NPL', 'NZL', 'NIU', 'NFK', 'PAK', 'PNG', 'PCN', 'KNA', 'LCA', 'VCT', 'WSM', 'SYC', 'SGP', 'SLB', 'ZAF', 'LKA', 'SUR', 'TZA', 'THA', 'TON', 'TTO', 'TCA', 'TUV', 'UGA', 'GBR', 'VIR', 'ZMB', 'ZWE'];
   static const List<String> _homogeneousCountryCodes = ['SOM', 'TWN', 'PRK', 'EGY', 'LSO', 'DZA', 'BGD', 'MAR', 'VUT', 'ARM', 'TUN', 'ALB', 'JPN', 'POL', 'TON', 'KIR', 'MHL', 'KHM', 'SLB', 'LBN', 'PRT', 'KOR', 'NRU'];
   static const List<String> _euthanasiaPermittedCountryCodes = ['NLD', 'BEL', 'LUX', 'COL', 'CHE', 'CAN', 'NZL', 'ESP', 'AUS', 'DEU', 'AUT'];
 

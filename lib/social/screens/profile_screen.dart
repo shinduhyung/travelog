@@ -11,6 +11,7 @@ import '../widgets/cards.dart';
 import '../widgets/charts.dart';
 import '../widgets/flag.dart';
 import '../widgets/profile_maps.dart';
+import '../widgets/profile_trips.dart';
 import '../widgets/top_landmarks.dart';
 import 'badges_screen.dart';
 import 'category_list_screen.dart';
@@ -134,6 +135,10 @@ class ProfileScreen extends StatelessWidget {
                 TopLandmarksPreview(uids: [p.uid]),
                 const SizedBox(height: 16),
                 BadgesSection(profile: p),
+                if (p.trips.isNotEmpty) ...[
+                  const SizedBox(height: 16),
+                  TripsSection(profile: p),
+                ],
                 const SizedBox(height: 16),
                 _Timeline(p: p, isSelf: isSelf),
                 if (isSelf) ...[
@@ -581,6 +586,12 @@ class _Privacy extends StatelessWidget {
             tr('Countries, cities, and landmarks you want to visit'),
             pr.wishlist,
             (v) => set(pr.copyWith(wishlist: v)),
+          ),
+          sw(
+            tr('🧳 Trips'),
+            tr('Countries, cities, and landmarks of each trip, never your notes'),
+            pr.trips,
+            (v) => set(pr.copyWith(trips: v)),
           ),
         ],
       ),

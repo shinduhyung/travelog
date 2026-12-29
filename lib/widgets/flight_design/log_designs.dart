@@ -144,10 +144,9 @@ class FlightCard extends StatelessWidget {
     child: child,
   );
 
-  Widget _label(String text, {Color color = _muted, String? font}) => Text(
+  Widget _label(String text, {Color color = _muted, String? font}) => FittedBox(fit: BoxFit.scaleDown, alignment: AlignmentDirectional.centerStart, child: Text(
     text,
     maxLines: 1,
-    overflow: TextOverflow.ellipsis,
     style: TextStyle(
       fontSize: 9.5,
       fontWeight: FontWeight.w800,
@@ -156,7 +155,7 @@ class FlightCard extends StatelessWidget {
       fontFamily: font,
       fontFamilyFallback: font == _mono ? _monoFallback : null,
     ),
-  );
+  ));
 
   Widget _code(
     String code,
@@ -373,16 +372,15 @@ class FlightCard extends StatelessWidget {
                 ),
               ),
               if (!expanded)
-                Text(
+                FittedBox(fit: BoxFit.scaleDown, alignment: AlignmentDirectional.centerStart, child: Text(
                   [
                     f.date,
                     f.flightNo,
                     if (f.cancelled) tr('CANCELED'),
                   ].join(' · '),
                   maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
                   style: const TextStyle(color: Colors.white70, fontSize: 11),
-                ),
+                )),
             ],
           ),
         ),
@@ -688,7 +686,7 @@ class FlightCard extends StatelessWidget {
                   StatusTag(f, dark: true),
                   const SizedBox(width: 8),
                   Text(
-                    tr('FLOWN'),
+                    tr(f.upcoming ? 'Planned' : 'FLOWN'),
                     style: const TextStyle(
                       color: Color(0xFF4ADE80),
                       fontSize: 11,
@@ -939,7 +937,13 @@ class FlightCard extends StatelessWidget {
                         borderRadius: BorderRadius.circular(8),
                       ),
                       child: Text(
-                        tr(f.cancelled ? 'CANCELED' : 'FLOWN'),
+                        tr(
+                          f.cancelled
+                              ? 'CANCELED'
+                              : f.upcoming
+                              ? 'Planned'
+                              : 'FLOWN',
+                        ),
                         textAlign: TextAlign.center,
                         style: TextStyle(
                           fontFamily: _mono,
@@ -1245,7 +1249,13 @@ class FlightCard extends StatelessWidget {
                       child: Column(
                         children: [
                           Text(
-                            f.cancelled ? tr('CANCELED') : tr('ARRIVED'),
+                            tr(
+                              f.cancelled
+                                  ? 'CANCELED'
+                                  : f.upcoming
+                                  ? 'Planned'
+                                  : 'ARRIVED',
+                            ),
                             style: TextStyle(
                               color: stamp,
                               fontSize: 10,

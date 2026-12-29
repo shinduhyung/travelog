@@ -10,27 +10,6 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:jidoapp/widgets/bordered_polygon_layer.dart';
 
-// isDominant 헬퍼 함수
-bool isDominant(String language, Country country) {
-  const nonDominantMap = {
-    'English': {'CMR', 'SGP', 'CAN', 'ZAF'},
-    'Chinese': {'MYS', 'SGP'},
-    'Spanish': {'BLZ', 'GNQ'},
-    'French': {'BEL', 'CMR', 'CAN', 'LUX', 'CHE'},
-    'Arabic': {'DZA', 'IRQ', 'MAR', 'TUN'},
-    'Portuguese': {'AGO', 'GNB', 'MOZ', 'TLS'},
-    'German': {'CHE', 'LUX'},
-  };
-
-  if (language == 'Dutch') return country.isoA3 == 'NLD';
-  if (language == 'Russian') return country.isoA3 == 'RUS';
-  if (nonDominantMap.containsKey(language)) {
-    return !nonDominantMap[language]!.contains(country.isoA3);
-  }
-  return true;
-}
-
-
 class LanguageMapScreen extends StatefulWidget {
   final String? languageFilter;
   const LanguageMapScreen({super.key, this.languageFilter});
@@ -96,7 +75,7 @@ class _LanguageMapScreenState extends State<LanguageMapScreen> {
         if (widget.languageFilter != null) {
           try {
             langToDraw = langData.languages.firstWhere((l) => l.language == widget.languageFilter);
-            if (_includeNonDominant || isDominant(langToDraw.language, country)) {
+            if (_includeNonDominant || langToDraw.dominant) {
               shouldDraw = true;
             }
           } catch (e) {
@@ -104,7 +83,7 @@ class _LanguageMapScreenState extends State<LanguageMapScreen> {
           }
         } else {
           langToDraw = langData.languages.first;
-          if (_includeNonDominant || isDominant(langToDraw.language, country)) {
+          if (_includeNonDominant || langToDraw.dominant) {
             shouldDraw = true;
           }
         }

@@ -44,6 +44,16 @@ service cloud.firestore {
       return request.resource.data.diff(resource.data).affectedKeys().hasOnly(allowed);
     }
 
+    // 분석 이벤트 공통 조건 (로그인 전에도 쓰므로 모양만 확인한다).
+    // 이미 나간 앱 버전마다 필드가 조금씩 달라서 이름 대신 개수로 제한한다.
+    function eventOk() {
+      let d = request.resource.data;
+      return d.keys().size() <= 20
+        && d.timestamp == request.time
+        && (d.get('deviceId', null) == null
+          || (d.deviceId is string && d.deviceId.size() <= 200));
+    }
+
     // ── 관리자: 전체 읽기/쓰기 (collectionGroup 쿼리 포함) ─────────────────
     match /{document=**} {
       allow read, write: if isAdmin();
@@ -91,8 +101,22 @@ service cloud.firestore {
       allow get: if resource == null
         || (signedIn() && resource.data.get('uid', null) == request.auth.uid);
 
-      allow create: if request.resource.data.get('uid', null) == null
-        || isSelf(request.resource.data.uid);
+      // 게스트도 구매할 수 있어 로그인은 요구하지 않는다. 대신 앱이 쓰는 모양만 받고,
+      // 서버만 붙이는 표시(무료·늦은 기록·폭죽 등)는 앱이 넣을 수 없다.
+      function orderShapeOk() {
+        let d = request.resource.data;
+        return d.orderId == orderId
+          && d.status == 'purchased'
+          && d.platform in ['android', 'ios']
+          && d.productId is string && d.productId.matches('^travelog_[a-z0-9_]{1,60}$')
+          && (d.get('priceAmountMicros', null) == null
+            || (d.priceAmountMicros is int && d.priceAmountMicros >= 0))
+          && !d.keys().hasAny(['isPromoOverride', 'isAutoDetectedRenewal', 'knownExpiresDate',
+            'lateRecorded', 'recordedAt', 'liveAt', 'source', 'regionCode', 'storeNotFound']);
+      }
+      allow create: if orderShapeOk()
+        && (request.resource.data.get('uid', null) == null
+          || isSelf(request.resource.data.uid));
 
       // iOS는 복원할 때마다 같은 transactionId에 merge로 다시 씀
       allow update: if (resource.data.get('uid', null) == null
@@ -130,28 +154,30 @@ service cloud.firestore {
     }
 
     match /app_open_events/{docId} {
-      allow create: if true;
+      allow create: if eventOk();
     }
 
     match /ad_request_events/{docId} {
-      allow create: if true;
+      allow create: if eventOk();
     }
 
     match /ad_impression_events/{docId} {
-      allow create: if true;
+      allow create: if eventOk();
     }
 
     match /ad_revenue_events/{docId} {
-      allow create: if true;
+      allow create: if eventOk()
+        && request.resource.data.revenue is number
+        && request.resource.data.revenue >= 0;
     }
 
     // 전면광고 띄우기 실패 / 오래된 광고 폐기 기록 (광고 회사·광고 나이 계측용)
     match /ad_show_issue_events/{docId} {
-      allow create: if true;
+      allow create: if eventOk();
     }
 
     match /subscription_funnel_events/{docId} {
-      allow create: if true;
+      allow create: if eventOk();
     }
 
     // 웰컴/튜토리얼 단계별 진입·완료 (단계별 이탈 분석용, 쓰기 전용)
@@ -162,12 +188,31 @@ service cloud.firestore {
 
     // 제휴 링크 클릭 (도시별 순위용, 쓰기 전용). 유저·기기 식별자는 담지 않는다.
     match /affiliate_clicks/{docId} {
-      allow create: if onlyKeys(['city', 'partner', 'source', 'platform', 'day', 'createdAt'])
+      allow create: if onlyKeys(['city', 'partner', 'source', 'link', 'platform', 'day', 'createdAt'])
+        && request.resource.data.get('link', '') is string
+        && request.resource.data.get('link', '').size() <= 100
         && request.resource.data.city is string
         && request.resource.data.city.size() > 0 && request.resource.data.city.size() <= 100
-        && request.resource.data.partner in ['airalo', 'omio', 'getyourguide', 'trip_com',
-            'hotels_com', 'vrbo', 'bounce']
-        && request.resource.data.source in ['city_report', 'city_travel_modal']
+        // 이름 목록 대신 모양만 확인한다. 제휴사나 화면을 추가할 때마다 기록이 거절되지 않게.
+        && request.resource.data.partner is string
+        && request.resource.data.partner.matches('^[a-z0-9_]{1,30}$')
+        && request.resource.data.source is string
+        && request.resource.data.source.matches('^[a-z0-9_]{1,40}$')
+        && request.resource.data.platform in ['android', 'ios']
+        && request.resource.data.day is string
+        && request.resource.data.day.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && request.resource.data.createdAt == request.time;
+    }
+
+    // 화면에 보인 제휴 링크 (화면을 한 번 볼 때마다 문서 하나, 쓰기 전용). 유저·기기 식별자는 담지 않는다.
+    match /affiliate_views/{docId} {
+      allow create: if onlyKeys(['city', 'source', 'links', 'platform', 'day', 'createdAt'])
+        && request.resource.data.city is string
+        && request.resource.data.city.size() > 0 && request.resource.data.city.size() <= 100
+        && request.resource.data.links is list
+        && request.resource.data.links.size() > 0 && request.resource.data.links.size() <= 100
+        && request.resource.data.source is string
+        && request.resource.data.source.matches('^[a-z0-9_]{1,40}$')
         && request.resource.data.platform in ['android', 'ios']
         && request.resource.data.day is string
         && request.resource.data.day.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')

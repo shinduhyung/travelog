@@ -22,7 +22,8 @@ class _TravelogPollsScreenState extends State<TravelogPollsScreen>
   late final TravelogPollGateway _api;
   Map<String, dynamic>? _data;
   String? _choice, _error;
-  bool _loading = false, _voting = false;
+  Future<void>? _inFlight;
+  bool _voting = false;
   Timer? _release, _refresh;
   @override
   void initState() {
@@ -50,9 +51,16 @@ class _TravelogPollsScreenState extends State<TravelogPollsScreen>
     super.dispose();
   }
 
-  Future<void> _load() async {
-    if (_loading) return;
-    _loading = true;
+  Future<void> _load() =>
+      _inFlight ??= _fetch().whenComplete(() => _inFlight = null);
+
+  /// 투표 전에 시작된 새로고침은 투표 전 상태를 돌려주므로, 끝난 뒤 다시 읽는다.
+  Future<void> _reloadAfterVote() async {
+    await _inFlight;
+    if (mounted) await _load();
+  }
+
+  Future<void> _fetch() async {
     try {
       final data = await _api.load();
       if (!mounted) return;
@@ -73,8 +81,6 @@ class _TravelogPollsScreenState extends State<TravelogPollsScreen>
     } catch (_) {
       if (mounted)
         setState(() => _error = tr('Could not load polls. Please try again.'));
-    } finally {
-      _loading = false;
     }
   }
 
@@ -83,7 +89,7 @@ class _TravelogPollsScreenState extends State<TravelogPollsScreen>
     setState(() => _voting = true);
     try {
       await _api.vote(poll['id'] as String, _choice!);
-      await _load();
+      await _reloadAfterVote();
     } catch (_) {
       if (mounted)
         ScaffoldMessenger.of(context).showSnackBar(
@@ -91,7 +97,7 @@ class _TravelogPollsScreenState extends State<TravelogPollsScreen>
             content: Text(tr('Could not confirm your vote. Please try again.')),
           ),
         );
-      await _load();
+      await _reloadAfterVote();
     } finally {
       if (mounted) setState(() => _voting = false);
     }

@@ -35,6 +35,8 @@ class RegionFilterButton extends StatelessWidget {
     this.showCountry = true,
     this.showCity = true,
     this.accent,
+    this.idle,
+    this.idleInk,
   });
 
   final RegionFilter filter;
@@ -45,6 +47,9 @@ class RegionFilterButton extends StatelessWidget {
   final bool showCountry, showCity;
   final Color? accent;
 
+  /// 고른 것이 없을 때의 바탕과 그림 색.
+  final Color? idle, idleInk;
+
   @override
   Widget build(BuildContext context) {
     final color = accent ?? Theme.of(context).primaryColor;
@@ -54,7 +59,7 @@ class RegionFilterButton extends StatelessWidget {
       filter.city,
     ].nonNulls.length;
     final foreground = active == 0
-        ? Colors.grey.shade700
+        ? idleInk ?? Colors.grey.shade700
         : ThemeData.estimateBrightnessForColor(color) == Brightness.dark
         ? Colors.white
         : Colors.black87;
@@ -62,10 +67,10 @@ class RegionFilterButton extends StatelessWidget {
       isLabelVisible: active > 0,
       label: Text('$active'),
       child: Material(
-        color: active == 0 ? Colors.white : color,
+        color: active == 0 ? idle ?? Colors.white : color,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(14),
-          side: BorderSide(color: active == 0 ? Colors.grey.shade300 : color),
+          side: idle != null && active == 0 ? BorderSide.none : BorderSide(color: active == 0 ? Colors.grey.shade300 : color),
         ),
         clipBehavior: Clip.antiAlias,
         child: IconButton(

@@ -1,198 +1,542 @@
 {
-  "version": 1797827518,
+  "version": 1798528007,
   "base_url": "https://firebasestorage.googleapis.com/v0/b/proboscis-2025.firebasestorage.app/o/",
   "prefix": "l10n/",
   "languages": [
     {
+      "code": "af",
+      "name": "Afrikaans",
+      "english_name": "Afrikaans",
+      "file": "af-9a704f95137282e1.json",
+      "sha256": "9a704f95137282e10647dff96c1c6f372a9ba61ac30d7537f2539bb2c466c692",
+      "bundled": false
+    },
+    {
+      "code": "am",
+      "name": "አማርኛ",
+      "english_name": "Amharic",
+      "file": "am-13154059163d7705.json",
+      "sha256": "13154059163d77051fa4064c32c1cc6cd0665297a2a2f68d08017d79bf7d8e7d",
+      "bundled": false
+    },
+    {
       "code": "ar",
       "name": "العربية",
       "english_name": "Arabic",
-      "file": "ar-d9dd7229f028822c.json",
-      "sha256": "d9dd7229f028822caa743825de953c9179943118285d3aba7804ee735927b373",
+      "file": "ar-c30d8ca893e8dcac.json",
+      "sha256": "c30d8ca893e8dcac71cfafcf2f95ee1d8bf08feb5fc4236b41c1e0a68696b2be",
+      "bundled": false
+    },
+    {
+      "code": "az",
+      "name": "Azərbaycan",
+      "english_name": "Azerbaijani",
+      "file": "az-c56612c1b8bdfcee.json",
+      "sha256": "c56612c1b8bdfcee28d582e973ea066c7c7588ed784704297d8af4c36b863838",
+      "bundled": false
+    },
+    {
+      "code": "be",
+      "name": "Беларуская",
+      "english_name": "Belarusian",
+      "file": "be-61b99c381a9200cd.json",
+      "sha256": "61b99c381a9200cd981018641f0f9d9e7067659ecaf508d3ac183f4ded5c8467",
       "bundled": false
     },
     {
       "code": "bg",
       "name": "Български",
       "english_name": "Bulgarian",
-      "file": "bg-e3f475ea0a20d136.json",
-      "sha256": "e3f475ea0a20d136760591856185ea6cbfaadf2bbb45f5ff23b8dd7a52ebffac",
+      "file": "bg-b7aedf1a05c27a0d.json",
+      "sha256": "b7aedf1a05c27a0dba17e3657a156e657d17d6dc0468bde33f7f172da2bb02ab",
+      "bundled": false
+    },
+    {
+      "code": "bn",
+      "name": "বাংলা",
+      "english_name": "Bengali",
+      "file": "bn-68e4f0d5cda050a1.json",
+      "sha256": "68e4f0d5cda050a1a7a04fc1e763b561d92a46381df07263891cfada06aa9cc0",
+      "bundled": false
+    },
+    {
+      "code": "bs",
+      "name": "Bosanski",
+      "english_name": "Bosnian",
+      "file": "bs-8677956f374c862d.json",
+      "sha256": "8677956f374c862d9dbdecedab34365851e4838885ed23c51cb2b0346d5201fe",
       "bundled": false
     },
     {
       "code": "cs",
       "name": "Čeština",
       "english_name": "Czech",
-      "file": "cs-e51593038bb0a87f.json",
-      "sha256": "e51593038bb0a87f71dadcd9c8d6630b2530cc4f2f598f64e19fbcf055bdf6cb",
+      "file": "cs-c69704e46e0688e1.json",
+      "sha256": "c69704e46e0688e16f5cf7eee91a5c791e9bf86496e1bfc813f31d3335c17771",
+      "bundled": false
+    },
+    {
+      "code": "da",
+      "name": "Dansk",
+      "english_name": "Danish",
+      "file": "da-4b1c11f9845f32fa.json",
+      "sha256": "4b1c11f9845f32fa9647bc5926aa876f745386c21b9990253849b5e5281e068a",
       "bundled": false
     },
     {
       "code": "de",
       "name": "Deutsch",
       "english_name": "German",
-      "file": "de-4b4d8825b361a923.json",
-      "sha256": "4b4d8825b361a923c2009b5005905fe43168c4de5ca5c5811690fdf90235ca55",
+      "file": "de-e8259efe75192b28.json",
+      "sha256": "e8259efe75192b28fc594f4f8ec4fd80a1858cb582ab4bc2103698b7d61b46a4",
       "bundled": false
     },
     {
       "code": "el",
       "name": "Ελληνικά",
       "english_name": "Greek",
-      "file": "el-afd8024736c867d5.json",
-      "sha256": "afd8024736c867d5f737d7f4974f176133276236ddb3eb15a734c4d5395923c8",
+      "file": "el-700d87458a405df3.json",
+      "sha256": "700d87458a405df3ecdf809dc2367a9f589e7847b7b718da947b5a956f0d4ab6",
       "bundled": false
     },
     {
       "code": "es",
       "name": "Español",
       "english_name": "Spanish",
-      "file": "es-bb573220dc029118.json",
-      "sha256": "bb573220dc029118740a3f96461fadb5ce2ff8ab68edbb638c84e6c3468620ff",
+      "file": "es-aef259ac29976a26.json",
+      "sha256": "aef259ac29976a263cd1f161898bc1eb0c4568a23d96e3cb3fb32142f7112b0e",
+      "bundled": false
+    },
+    {
+      "code": "es-419",
+      "name": "Español (Latinoamérica)",
+      "english_name": "Spanish (Latin America)",
+      "file": "es-419-c43cd3ad31742ea8.json",
+      "sha256": "c43cd3ad31742ea828b4fe7b080a096076927887a67ce252b6664bbd5378bdd8",
+      "bundled": false
+    },
+    {
+      "code": "et",
+      "name": "Eesti",
+      "english_name": "Estonian",
+      "file": "et-27991f71adc27db8.json",
+      "sha256": "27991f71adc27db884f67fe4b382e1d9b8e78da6b211827ec4b80735ca2ba93c",
+      "bundled": false
+    },
+    {
+      "code": "fa",
+      "name": "فارسی",
+      "english_name": "Persian",
+      "file": "fa-2627fcfd05fe9755.json",
+      "sha256": "2627fcfd05fe97554d697ac838e6f76062a0ff8220cd6af01125aa2f006c4f02",
+      "bundled": false
+    },
+    {
+      "code": "fi",
+      "name": "Suomi",
+      "english_name": "Finnish",
+      "file": "fi-6735aedda7f84329.json",
+      "sha256": "6735aedda7f84329585409a99c2ebbd42c4e5cd374a171bbd617f1e57b63cf2f",
+      "bundled": false
+    },
+    {
+      "code": "fil",
+      "name": "Filipino",
+      "english_name": "Filipino",
+      "file": "fil-8a67be07714b3e27.json",
+      "sha256": "8a67be07714b3e27681d11abcd8e7d21e3e2ef8c66a41c5a3acfe896a91464b6",
       "bundled": false
     },
     {
       "code": "fr",
       "name": "Français",
       "english_name": "French",
-      "file": "fr-39ea5788b6bd10ce.json",
-      "sha256": "39ea5788b6bd10cea10f974044a34081d95b6192a19413a4b717e2ba53e45071",
+      "file": "fr-9c1613521dbdb90b.json",
+      "sha256": "9c1613521dbdb90b950486e52e22d09602bb4deed1137b1aa2fc586f5b8e7e70",
+      "bundled": false
+    },
+    {
+      "code": "fr-CA",
+      "name": "Français (Canada)",
+      "english_name": "French (Canada)",
+      "file": "fr-CA-19beb25e847dbec5.json",
+      "sha256": "19beb25e847dbec593e11b31eae60fe57a623d69ece5d45bc722b9c9dc151e20",
+      "bundled": false
+    },
+    {
+      "code": "he",
+      "name": "עברית",
+      "english_name": "Hebrew",
+      "file": "he-7558a1eb0229cbb6.json",
+      "sha256": "7558a1eb0229cbb636b9d5992cf70f64c5aef5eb93fb154de01fb4308f64f7d1",
+      "bundled": false
+    },
+    {
+      "code": "hi",
+      "name": "हिन्दी",
+      "english_name": "Hindi",
+      "file": "hi-4006e29fa55c7bd8.json",
+      "sha256": "4006e29fa55c7bd8f96409383d1dccf80cc77fac479227731a181a7752e0c94d",
+      "bundled": false
+    },
+    {
+      "code": "hr",
+      "name": "Hrvatski",
+      "english_name": "Croatian",
+      "file": "hr-bc8c348592cafc0b.json",
+      "sha256": "bc8c348592cafc0b0a15244b7cbf656aab7d3364ede325272173fc4038c455e3",
       "bundled": false
     },
     {
       "code": "hu",
       "name": "Magyar",
       "english_name": "Hungarian",
-      "file": "hu-f52e8f64064c03f4.json",
-      "sha256": "f52e8f64064c03f45e95e6aea902e54371ffda40eb45856943d1f3bf2f235a8a",
+      "file": "hu-d0cf438692697cfa.json",
+      "sha256": "d0cf438692697cfa08ab33ddcc143c5332f54d4998250c2a08339e96dfdf5cca",
+      "bundled": false
+    },
+    {
+      "code": "hy",
+      "name": "Հայերեն",
+      "english_name": "Armenian",
+      "file": "hy-a10c8035052bd168.json",
+      "sha256": "a10c8035052bd1683cd8d6553f1f0dcc8ec233e9f2f13bfb011fbdc5908b85af",
       "bundled": false
     },
     {
       "code": "id",
       "name": "Bahasa Indonesia",
       "english_name": "Indonesian",
-      "file": "id-bcecb1d3701dc70e.json",
-      "sha256": "bcecb1d3701dc70e3e1ca3516b72c9d15c58920909f1b75eb24c587f78c26c33",
+      "file": "id-c328a41fa99815c1.json",
+      "sha256": "c328a41fa99815c1089c6a06f2454e5a735fe536df366eb90d2cb6b32c41fd24",
+      "bundled": false
+    },
+    {
+      "code": "is",
+      "name": "Íslenska",
+      "english_name": "Icelandic",
+      "file": "is-dcfa4d83db24bf1b.json",
+      "sha256": "dcfa4d83db24bf1bd28d5893bc71f6aa4e5678369d5f260a74d60075bfe06ad1",
       "bundled": false
     },
     {
       "code": "it",
       "name": "Italiano",
       "english_name": "Italian",
-      "file": "it-a9454a5063edced3.json",
-      "sha256": "a9454a5063edced363319484a6be1505b21cabf60e8f98e79ce2c4d9af32049e",
+      "file": "it-01f29332d0045dd8.json",
+      "sha256": "01f29332d0045dd82b0e69b0eba523668636995bb7263ebd69b0fc838f935603",
       "bundled": false
     },
     {
       "code": "ja",
       "name": "日本語",
       "english_name": "Japanese",
-      "file": "ja-c2266796f5029078.json",
-      "sha256": "c2266796f5029078b4ca3f9866b8db13dbcb51bc2747e37352bd6b6fda723224",
+      "file": "ja-db8f280953b8dd77.json",
+      "sha256": "db8f280953b8dd77ed88f531638c1092f056d1ce3ee993bcbd5d93c28dd8cac7",
+      "bundled": false
+    },
+    {
+      "code": "ka",
+      "name": "ქართული",
+      "english_name": "Georgian",
+      "file": "ka-6a87bd36a23b2ac8.json",
+      "sha256": "6a87bd36a23b2ac8a0973a82eccb83a78300443e5851941ec49d837605c9010f",
+      "bundled": false
+    },
+    {
+      "code": "kk",
+      "name": "Қазақша",
+      "english_name": "Kazakh",
+      "file": "kk-592603d92921a1c9.json",
+      "sha256": "592603d92921a1c905d2ebd0c4c25e1eb9b4a71d383ae6e66ebd1bf5903844e9",
+      "bundled": false
+    },
+    {
+      "code": "km",
+      "name": "ខ្មែរ",
+      "english_name": "Khmer",
+      "file": "km-7b30359c58b93af9.json",
+      "sha256": "7b30359c58b93af9089a4eeb0fe9bebc140feb0bddd6335ff9d2c011ddc791bf",
       "bundled": false
     },
     {
       "code": "ko",
       "name": "한국어",
       "english_name": "Korean",
-      "file": "ko-cdfb520788232204.json",
-      "sha256": "cdfb520788232204b79ae4202f9c6c5c0a7a73a6d24d9007820af8dc928d2f56",
+      "file": "ko-c7ebe29c88426257.json",
+      "sha256": "c7ebe29c8842625769ab34dfbb9d9b88cf999edb25f536be37f2b6c9b5aa57d4",
+      "bundled": false
+    },
+    {
+      "code": "lo",
+      "name": "ລາວ",
+      "english_name": "Lao",
+      "file": "lo-f8fde6100227cad4.json",
+      "sha256": "f8fde6100227cad479066015e0e74cd803661538def4c7b47c6e564ce199d3b4",
+      "bundled": false
+    },
+    {
+      "code": "lt",
+      "name": "Lietuvių",
+      "english_name": "Lithuanian",
+      "file": "lt-0c7ca959b9760ca2.json",
+      "sha256": "0c7ca959b9760ca2974d32a26597d0b7cb5083c91db82fbedcafb1b3a717f6ee",
+      "bundled": false
+    },
+    {
+      "code": "lv",
+      "name": "Latviešu",
+      "english_name": "Latvian",
+      "file": "lv-34db569ae03f61f6.json",
+      "sha256": "34db569ae03f61f66abdfc398881506328f803ceff497bf62cbf8533d66f0dfa",
+      "bundled": false
+    },
+    {
+      "code": "mk",
+      "name": "Македонски",
+      "english_name": "Macedonian",
+      "file": "mk-5021bcaa4d682aaa.json",
+      "sha256": "5021bcaa4d682aaac73254e96c17e0876228b1020fabbd7007cc1a6db022be6f",
+      "bundled": false
+    },
+    {
+      "code": "mn",
+      "name": "Монгол",
+      "english_name": "Mongolian",
+      "file": "mn-96fc7ac7e0635d1e.json",
+      "sha256": "96fc7ac7e0635d1e312401388c4237dead0b8133f32aa10fad09486b8962f3c9",
+      "bundled": false
+    },
+    {
+      "code": "mr",
+      "name": "मराठी",
+      "english_name": "Marathi",
+      "file": "mr-353ef1e29bf45f94.json",
+      "sha256": "353ef1e29bf45f942e7c62264ed9f9671ec6d5d6f1174a869782d974e97cb31c",
       "bundled": false
     },
     {
       "code": "ms",
       "name": "Bahasa Melayu",
       "english_name": "Malay",
-      "file": "ms-c76ae56ddd53a772.json",
-      "sha256": "c76ae56ddd53a772b9f382aa991f824d92b7df82c9d07a13196ce62a139c3e37",
+      "file": "ms-9d0d5173aad5c664.json",
+      "sha256": "9d0d5173aad5c664a643c169ed52ff2f42ef5b3c54a8e404bd9fac79537b7ead",
+      "bundled": false
+    },
+    {
+      "code": "my",
+      "name": "မြန်မာ",
+      "english_name": "Burmese",
+      "file": "my-dc9e8aa7418afb65.json",
+      "sha256": "dc9e8aa7418afb651101eadb6de468d3c758597f6881aca93c836f0eaa210ec2",
+      "bundled": false
+    },
+    {
+      "code": "nb",
+      "name": "Norsk bokmål",
+      "english_name": "Norwegian Bokmål",
+      "file": "nb-60b737072cc89281.json",
+      "sha256": "60b737072cc892816485c87d34046e24fdb78177ee3f2bad320e256182c7b55a",
+      "bundled": false
+    },
+    {
+      "code": "ne",
+      "name": "नेपाली",
+      "english_name": "Nepali",
+      "file": "ne-70206bd4b64d404b.json",
+      "sha256": "70206bd4b64d404b9311e4297f34cc60217e454b16c794f637d936ae4bc44d39",
       "bundled": false
     },
     {
       "code": "nl",
       "name": "Nederlands",
       "english_name": "Dutch",
-      "file": "nl-ab479aa36b82dcd7.json",
-      "sha256": "ab479aa36b82dcd761098390ecf450c44c6bb41c8043e57d3537a99efa1f46d8",
+      "file": "nl-b8cf3a56e249fdf0.json",
+      "sha256": "b8cf3a56e249fdf0aa063a1b4f071a2a67daa00cd488fcc72a44f5bad01d79fc",
       "bundled": false
     },
     {
       "code": "pl",
       "name": "Polski",
       "english_name": "Polish",
-      "file": "pl-1a57a89b96d0a222.json",
-      "sha256": "1a57a89b96d0a22245a8e4bce7b599d149134251924ce45bf81759484a2dadb2",
+      "file": "pl-773f6bbefdbc2a9a.json",
+      "sha256": "773f6bbefdbc2a9acb001f612148c87ae7e1ae2d2366599f6c3f033000f09230",
       "bundled": false
     },
     {
       "code": "pt-BR",
       "name": "Português (Brasil)",
       "english_name": "Portuguese (Brazil)",
-      "file": "pt-BR-5e8454b09fb1f4d7.json",
-      "sha256": "5e8454b09fb1f4d702201b32c62fbb49363370b3916dc129b5cd8f67229053fe",
+      "file": "pt-BR-70d19824e4879d8c.json",
+      "sha256": "70d19824e4879d8c11e34022b91763c8ec402507cb465827fbdb241eef8d4678",
       "bundled": false
     },
     {
       "code": "pt-PT",
       "name": "Português (Portugal)",
       "english_name": "Portuguese (Portugal)",
-      "file": "pt-PT-6c4915651b0c4bbe.json",
-      "sha256": "6c4915651b0c4bbe22853620d8f4febfbaacc947ddc715cd62c25983f09ebc60",
+      "file": "pt-PT-446b0c76e8f4082f.json",
+      "sha256": "446b0c76e8f4082f55c700ecaaa7196dee273da2e5ab3a8c1b0f96395d460741",
       "bundled": false
     },
     {
       "code": "ro",
       "name": "Română",
       "english_name": "Romanian",
-      "file": "ro-3886f74bf0aa12a7.json",
-      "sha256": "3886f74bf0aa12a7371cc9c6fc66aca86d1f393e6e356efccb9bf588f04d38dc",
+      "file": "ro-a229d23ddfe30171.json",
+      "sha256": "a229d23ddfe30171f0f12d6412a4dffdaea628feddf0c70893d9793d6b05c024",
       "bundled": false
     },
     {
       "code": "ru",
       "name": "Русский",
       "english_name": "Russian",
-      "file": "ru-fa5cfbb9c7ff7ca5.json",
-      "sha256": "fa5cfbb9c7ff7ca5c54ce1029e8dfdeddc08e90d2d6c59672aa90b998a721ae7",
+      "file": "ru-66689d81f721709e.json",
+      "sha256": "66689d81f721709e902438933e7493fc788845e5147b41d60cd1fa8f864e5533",
+      "bundled": false
+    },
+    {
+      "code": "si",
+      "name": "සිංහල",
+      "english_name": "Sinhala",
+      "file": "si-4700a8b76b1db4f6.json",
+      "sha256": "4700a8b76b1db4f681d7c955631e77c366726d5f7467ae4d7633f6b6c0788766",
+      "bundled": false
+    },
+    {
+      "code": "sk",
+      "name": "Slovenčina",
+      "english_name": "Slovak",
+      "file": "sk-3c3246f2bc690319.json",
+      "sha256": "3c3246f2bc69031905d3b85beb69c51a21892d67b589c8a6ef62ec04a5614cd2",
+      "bundled": false
+    },
+    {
+      "code": "sl",
+      "name": "Slovenščina",
+      "english_name": "Slovenian",
+      "file": "sl-406cff746b94d99a.json",
+      "sha256": "406cff746b94d99a8ff4f6906c4b5e82f332d2940e9dcf229eac90c6db445486",
+      "bundled": false
+    },
+    {
+      "code": "sq",
+      "name": "Shqip",
+      "english_name": "Albanian",
+      "file": "sq-f399684cc1177cc5.json",
+      "sha256": "f399684cc1177cc5ac04c5f1b924455ad3a4b7b6bb4f5b8e0cd1f8ad50b16122",
       "bundled": false
     },
     {
       "code": "sr",
       "name": "Српски",
       "english_name": "Serbian (Cyrillic)",
-      "file": "sr-f46bdac874cc6503.json",
-      "sha256": "f46bdac874cc6503affa020fca90d8bb1e698f0821a04a2e5030938be52527f4",
+      "file": "sr-93c1d5f29f8eab47.json",
+      "sha256": "93c1d5f29f8eab476fd5078a45a801749f1528516b20df85ff96a28ca81b90eb",
+      "bundled": false
+    },
+    {
+      "code": "sv",
+      "name": "Svenska",
+      "english_name": "Swedish",
+      "file": "sv-21b9eda144261e10.json",
+      "sha256": "21b9eda144261e107e0fcda06e140e7c4d773e57ab0db999808a23526de6118a",
+      "bundled": false
+    },
+    {
+      "code": "sw",
+      "name": "Kiswahili",
+      "english_name": "Swahili",
+      "file": "sw-1b54b1c692e79f25.json",
+      "sha256": "1b54b1c692e79f2528dfe5851d642b1f1bf740ebc4b025d5a8574884de66e8ae",
+      "bundled": false
+    },
+    {
+      "code": "ta",
+      "name": "தமிழ்",
+      "english_name": "Tamil",
+      "file": "ta-36ca015f62b223cd.json",
+      "sha256": "36ca015f62b223cdd754ebfa636fe34dd93c899f73a93664a24f23e6b672ea63",
+      "bundled": false
+    },
+    {
+      "code": "te",
+      "name": "తెలుగు",
+      "english_name": "Telugu",
+      "file": "te-3910be3c944b12d4.json",
+      "sha256": "3910be3c944b12d4ea144c149ece01adcfc13ab561a2e9089ddbd4d650ed8aae",
       "bundled": false
     },
     {
       "code": "th",
       "name": "ไทย",
       "english_name": "Thai",
-      "file": "th-cf471da8d591de42.json",
-      "sha256": "cf471da8d591de42c0faa508e50b1e4ad69525172ec69710a1c6ac4fdcfde5f4",
+      "file": "th-ac8cef3e67762fa2.json",
+      "sha256": "ac8cef3e67762fa2ed1afe9a57f53124b0c8d36d02cb175bc40b0a21182b3451",
+      "bundled": false
+    },
+    {
+      "code": "tr",
+      "name": "Türkçe",
+      "english_name": "Turkish",
+      "file": "tr-ece685484bb7c01c.json",
+      "sha256": "ece685484bb7c01c51d8bccacb5727db0db720261140426576a4eba836006636",
+      "bundled": false
+    },
+    {
+      "code": "uk",
+      "name": "Українська",
+      "english_name": "Ukrainian",
+      "file": "uk-e2ccb4225a25f3fe.json",
+      "sha256": "e2ccb4225a25f3fec9a6b3db9eeded534c8c5891724854e7a3665759b0fd87ac",
+      "bundled": false
+    },
+    {
+      "code": "ur",
+      "name": "اردو",
+      "english_name": "Urdu",
+      "file": "ur-956af0fc462a1a7c.json",
+      "sha256": "956af0fc462a1a7cabc7793a5fc579e22185c43d2cbf015515d8c4b1f80d2be6",
+      "bundled": false
+    },
+    {
+      "code": "uz",
+      "name": "Oʻzbekcha",
+      "english_name": "Uzbek",
+      "file": "uz-f183f6b74b985304.json",
+      "sha256": "f183f6b74b985304f1ff240da5492196b0393505bec99d95fa3a2b46eda314b4",
       "bundled": false
     },
     {
       "code": "vi",
       "name": "Tiếng Việt",
       "english_name": "Vietnamese",
-      "file": "vi-a0e3c015a79b3d17.json",
-      "sha256": "a0e3c015a79b3d175053afbba700f384f1a873ecc13d72142c206dd557611576",
+      "file": "vi-cbbb13044c1df020.json",
+      "sha256": "cbbb13044c1df0209c7f89f5f59d83e4d3f7fc2448b016c04d4202b64e050509",
+      "bundled": false
+    },
+    {
+      "code": "zh-HK",
+      "name": "繁體中文（香港）",
+      "english_name": "Traditional Chinese (Hong Kong)",
+      "file": "zh-HK-09007b8cdac92c42.json",
+      "sha256": "09007b8cdac92c423e7563e775b136532ae25a25aeebd8b9879e70358624f1a4",
       "bundled": false
     },
     {
       "code": "zh-Hans",
       "name": "简体中文",
       "english_name": "Simplified Chinese",
-      "file": "zh-Hans-0c849acde7454652.json",
-      "sha256": "0c849acde7454652947d4f520cc7c2ee8719686f1e095f6647d0089842e514cf",
+      "file": "zh-Hans-f2a3780861098953.json",
+      "sha256": "f2a3780861098953a097dc75d45573e607fadd04a9891e328174c36970990a68",
       "bundled": false
     },
     {
       "code": "zh-Hant",
       "name": "繁體中文",
       "english_name": "Traditional Chinese",
-      "file": "zh-Hant-a06b77ee2051c852.json",
-      "sha256": "a06b77ee2051c852a5a8728944dadce5cc3dc9b1dff089240ed58764ef17a21e",
+      "file": "zh-Hant-b5f77f908989f58c.json",
+      "sha256": "b5f77f908989f58c28d589a2644786509c137324d185a3d0533b4b2bf0bbe913",
       "bundled": false
     }
   ]

@@ -7,6 +7,9 @@ import 'package:jidoapp/providers/auth_provider.dart';
 import 'package:jidoapp/providers/landmarks_provider.dart';
 import 'package:jidoapp/screens/top_picks_menu_screen.dart';
 import 'package:jidoapp/screens/top_statues_screen.dart';
+import 'package:jidoapp/services/subscription_service.dart';
+import 'package:jidoapp/utils/premium_lock.dart';
+import 'package:jidoapp/widgets/subscription_sheet.dart';
 import 'package:provider/provider.dart';
 
 class _SignedInUser extends Fake implements User {}
@@ -20,6 +23,9 @@ class _SignedInAuth extends ChangeNotifier implements AuthProvider {
 }
 
 class _Statues extends ChangeNotifier implements LandmarksProvider {
+  @override
+  void notifyListeners() => super.notifyListeners();
+
   @override
   final allLandmarks = [
     Landmark(
@@ -59,6 +65,9 @@ void main() {
         providers: [
           ChangeNotifierProvider<AuthProvider>.value(value: auth),
           ChangeNotifierProvider<LandmarksProvider>.value(value: landmarks),
+          ChangeNotifierProvider<SubscriptionService>.value(
+            value: SubscriptionService.instance,
+          ),
         ],
         child: const MaterialApp(home: TopPicksMenuScreen()),
       ),
@@ -71,9 +80,26 @@ void main() {
       of: title,
       matching: find.byType(ClipRRect),
     );
-    await tester.tap(
-      find.descendant(of: statueCard, matching: find.byType(InkWell)),
+    final openCard = find.descendant(
+      of: statueCard,
+      matching: find.byType(InkWell),
     );
+    // Subscribers only: without Premium the card opens the paywall instead.
+    addTearDown(() => PremiumLock.debugSubscribed = null);
+    PremiumLock.debugSubscribed = false;
+    await tester.tap(openCard);
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.byType(TopStatuesScreen), findsNothing);
+    expect(find.byType(SubscriptionSheet), findsOneWidget);
+    Navigator.of(tester.element(find.byType(SubscriptionSheet))).pop();
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+
+    PremiumLock.debugSubscribed = true;
+    landmarks.notifyListeners(); // redraw the cards unlocked
+    await tester.pump();
+    await tester.tap(openCard);
     await tester.pumpAndSettle();
     expect(find.byType(TopStatuesScreen), findsOneWidget);
 

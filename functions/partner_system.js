@@ -22,7 +22,7 @@ const { onSchedule } = require("firebase-functions/v2/scheduler");
 const admin = require("firebase-admin");
 const { google } = require("googleapis");
 const { renderPartnerPage } = require("./partner_page");
-const { findPartner, createEvent, handlePlayLifecycle, decidePlayReconcile, PLAY } = require("./partner_lifecycle");
+const { findPartner, createEvent, handlePlayLifecycle, handlePlayVoided, decidePlayReconcile, PLAY } = require("./partner_lifecycle");
 const { recordPlayLifecycle, recordPlayVoided } = require("./subscription_lifecycle");
 
 // 모든 구독의 생애주기 기록 (subscription_lifecycle.js). 실패해도 제휴 처리를 막거나 Pub/Sub 재시도를 일으키지 않는다.
@@ -62,7 +62,8 @@ async function backfillPlayOrder(db, orderId, source = "backfill") {
   const money = o.total ?? li.listingPrice ?? null;
   const micros = money ? Number(money.units ?? 0) * 1e6 + Math.round(Number(money.nanos ?? 0) / 1000) : null;
   const productId = li.productId ?? null;
-  const isLifetime = productId === "travelog_lifetime" || productId === "travelog_lifetime_christmas";
+  const isLifetime = ["travelog_lifetime", "travelog_lifetime_christmas", "travelog_lifetime_newyear"]
+    .includes(productId);
   await ref.create({
     orderId,
     originalOrderId: orderId.split("..")[0],
@@ -87,8 +88,18 @@ function summarizeSub(sub) {
   return `state=${sub?.subscriptionState} phase=${phase} expiry=${item.expiryTime} autoRenew=${item.autoRenewingPlan?.autoRenewEnabled} latestOrder=${sub?.latestOrderId} test=${sub?.testPurchase != null}`;
 }
 
+// 구글 조회의 일시 오류면 예외를 던져 Pub/Sub이 같은 알림을 다시 보내게 한다. 없는 토큰(400/404/410)은
+// 다시 물어도 같으므로, 그리고 6시간이 지난 알림은 끝없이 반복하지 않도록 재시도하지 않는다.
+const RETRY_WINDOW_MS = 6 * 3600e3;
+function shouldRetryPlayError(e, eventTime, now = Date.now()) {
+  const status = Number(e?.response?.status ?? e?.status ?? e?.code);
+  if ([400, 404, 410].includes(status)) return false;
+  const sentAt = Date.parse(eventTime);
+  return Number.isFinite(sentAt) && now - sentAt < RETRY_WINDOW_MS;
+}
+
 exports.recordPlayTrial = onMessagePublished(
-  { topic: "play-rtdn", serviceAccount: READER_SA },
+  { topic: "play-rtdn", serviceAccount: READER_SA, retry: true, timeoutSeconds: 540 },
   async (event) => {
     let msg;
     try {
@@ -116,10 +127,11 @@ exports.recordPlayTrial = onMessagePublished(
       console.log("[partner] RTDN test notification received");
       return;
     }
-    // 환불·취소된 주문 (구독 생애주기 기록만, 제휴 처리 없음). 실패해도 재시도시키지 않는다.
+    // 환불·취소된 주문: 구독 생애주기 기록 + 제휴 전환 결제의 환불 반영.
     if (msg.voidedPurchaseNotification && (!msg.packageName || msg.packageName === PACKAGE_NAME)) {
       try { console.log(`[lifecycle] play voided -> ${await recordPlayVoided(admin.firestore(), { msg, messageId: event.data?.message?.messageId })}`); }
       catch (e) { console.error("[lifecycle] play voided record failed:", e); }
+      console.log(`[partner] voided -> ${await handlePlayVoided(admin.firestore(), msg.voidedPurchaseNotification)}`);
       return;
     }
     // 1회성 상품(평생권) 구매: 앱이 결제 직후 꺼져도 orders에 남긴다. 금액은 Orders API로 조회.
@@ -152,7 +164,10 @@ exports.recordPlayTrial = onMessagePublished(
       const partnerType = [PLAY.RENEWED, PLAY.CANCELED, PLAY.EXPIRED, PLAY.REVOKED].includes(n.notificationType);
       let sub = null;
       try { sub = await getSub(); console.log(`[partner] sub-summary type=${n.notificationType} ${summarizeSub(sub)}`); }
-      catch (e) { console.error(`[partner] subscriptionsv2.get failed on type=${n.notificationType}:`, e.message); }
+      catch (e) {
+        console.error(`[partner] subscriptionsv2.get failed on type=${n.notificationType}:`, e.message);
+        if (shouldRetryPlayError(e, event.time)) throw e;
+      }
       await recordLifecycleSafe(db, msg, event, sub);
       if (!partnerType) return;
       const result = await handlePlayLifecycle(db, { type: n.notificationType, purchaseToken: n.purchaseToken, sub });
@@ -160,7 +175,13 @@ exports.recordPlayTrial = onMessagePublished(
       return;
     }
 
-    const sub = await getSub();
+    let sub;
+    try { sub = await getSub(); }
+    catch (e) {
+      console.error("[partner] subscriptionsv2.get failed on PURCHASED:", e.message);
+      if (shouldRetryPlayError(e, event.time)) throw e;
+      return;
+    }
     await recordLifecycleSafe(db, msg, event, sub);
     const item = (sub.lineItems ?? [])[0] ?? {};
     const code = item.signupPromotion?.vanityCode?.promotionCode ?? null;
@@ -187,10 +208,11 @@ exports.recordPlayTrial = onMessagePublished(
       await db.collection("play_subscription_starts").doc(orderId).create(base);
     } catch (e) {
       if (e.code === 6 || /already exists/i.test(e.message ?? "")) {
-        console.log(`[partner] ${orderId} already recorded, skip`);
-        return; // Pub/Sub 재전달
+        // Pub/Sub 재전달. 지난번에 업체 기록 전에 끊겼을 수 있어 계속 진행한다 (업체 기록도 있으면 그대로 둔다).
+        console.log(`[partner] ${orderId} already recorded`);
+      } else {
+        throw e;
       }
-      throw e;
     }
 
     console.log(`[partner] ${orderId} product=${base.productId} code=${code ?? "-"} type=${base.promotionType ?? "-"}`);
@@ -215,9 +237,16 @@ exports.recordPlayTrial = onMessagePublished(
 // 확신할 수 없으면 바꾸지 않는다. Cloud Scheduler가 매일 play-rtdn 주제에 {"reconcile":true}를 보내 깨운다
 // (예약 작업이 함수를 직접 호출하려면 별도 인증 권한이 필요해서, 이미 권한이 있는 알림 수신 경로를 재사용한다).
 async function reconcileAll(db, client) {
-  const snap = await db.collection("partner_events").where("status", "==", "trial").limit(300).get();
+  // 300건씩 문서 ID 순으로 끝까지 읽는다.
+  const query = db.collection("partner_events").where("status", "==", "trial")
+    .orderBy(admin.firestore.FieldPath.documentId()).limit(300);
+  const docs = [];
+  for (let page = await query.get(); ; page = await query.startAfter(page.docs[page.docs.length - 1]).get()) {
+    docs.push(...page.docs);
+    if (page.docs.length < 300) break;
+  }
   let checked = 0, changed = 0, skipped = 0, errors = 0;
-  for (const d of snap.docs) {
+  for (const d of docs) {
     const ev = d.data();
     if (ev.platform !== "android" || !ev.purchaseToken) { skipped++; continue; }
     try {
@@ -240,7 +269,7 @@ async function reconcileAll(db, client) {
 // 매일 06:00(서울)에 reconcileAll을 실행한다. 새로 만든 직후 몇 분은 호출 권한 반영 지연으로 401이 날 수 있으나 곧 정상화된다(실제 확인).
 // 같은 점검은 play-rtdn 주제에 {"reconcile":true}를 한 번 보내 수동으로도 돌릴 수 있다.
 exports.reconcilePlayTrials = onSchedule(
-  { schedule: "every day 06:00", timeZone: "Asia/Seoul", serviceAccount: READER_SA },
+  { schedule: "every day 06:00", timeZone: "Asia/Seoul", serviceAccount: READER_SA, timeoutSeconds: 540 },
   async () => { await reconcileAll(admin.firestore(), await getPlayClient()); }
 );
 

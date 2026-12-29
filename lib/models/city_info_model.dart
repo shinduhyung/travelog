@@ -2,7 +2,7 @@
 
 class CityInfo {
   final String population;
-  final int? areaKm2;
+  final num? areaKm2;
   final String? gdp;
   final String? timezone;
   final bool isCapital;
@@ -34,7 +34,7 @@ class CityInfo {
   factory CityInfo.fromJson(Map<String, dynamic> json) {
     return CityInfo(
       population: json['population'] as String? ?? 'N/A',
-      areaKm2: json['area_km2'] as int?,
+      areaKm2: json['area_km2'] as num?,
       gdp: json['gdp'] as String?,
       timezone: json['timezone'] as String?,
       isCapital: json['is_capital'] as bool? ?? false,

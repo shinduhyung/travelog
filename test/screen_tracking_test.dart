@@ -39,11 +39,11 @@ void main() {
   });
 
   test(
-    'taxonomy has 151 original + 44 later entries; typed active map has 137',
+    'taxonomy has 151 original + 63 later entries; typed active map has 156',
     () {
-      expect(screenGroups.length, 195);
-      expect(screenWidgetNames.length, 137);
-      expect(screenWidgetNames.values.toSet().length, 137);
+      expect(screenGroups.length, 214);
+      expect(screenWidgetNames.length, 156);
+      expect(screenWidgetNames.values.toSet().length, 156);
       expect(screenWidgetNames.values.every(screenGroups.containsKey), isTrue);
       expect(screenGroups['population_stats'], '2-2');
       for (final name in const [

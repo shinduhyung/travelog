@@ -1,6 +1,7 @@
 // lib/widgets/new_tag.dart
 import 'package:flutter/material.dart';
 import 'package:jidoapp/services/christmas_campaign.dart';
+import 'package:jidoapp/services/new_year_theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// The NEW tags already followed, one id per feature.
@@ -31,13 +32,26 @@ class NewTag extends StatelessWidget {
 
   final String id;
 
+  /// Tags added for the New Year release: they wear the party hat already.
+  static const _partyIds = {
+    'trip_logs', 'flight_hub', 'passport', 'cities_add', 'cities_design', 'flight_logs_2027',
+  };
+
   @override
   Widget build(BuildContext context) => ValueListenableBuilder<Set<String>>(
     valueListenable: NewTags.seen,
     builder: (_, seen, _) =>
-        !ChristmasCampaign.themeActive || seen.contains(id)
+        !(ChristmasCampaign.themeActive || NewYearTheme.active) || seen.contains(id)
         ? const SizedBox.shrink()
+        : NewYearTheme.active || _partyIds.contains(id)
+        ? _partyTag()
         : _tag(),
+  );
+
+  /// The New Year tag: a teal pill in a party hat with a small firework.
+  Widget _partyTag() => Transform.translate(
+    offset: const Offset(3, -5),
+    child: Image.asset(NewYearTheme.newTag, width: 45, height: 30, semanticLabel: 'NEW'),
   );
 
   Widget _tag() {

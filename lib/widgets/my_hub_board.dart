@@ -37,15 +37,18 @@ class MyHubItem {
   final bool needsLogin;
 
   final bool isNew;
-  const MyHubItem(this.title, this.icon, this.color, this.builder, {this.needsLogin = true, this.isNew = false});
+
+  /// NEW 표시를 같이 지우는 곳끼리 같은 id를 쓴다.
+  final String? newId;
+  const MyHubItem(this.title, this.icon, this.color, this.builder, {this.needsLogin = true, this.isNew = false, this.newId});
 }
 
 final List<MyHubItem> myHubItems = [
-  MyHubItem('Trip Log', Icons.auto_stories_rounded, const Color(0xFFF97316), (_) => const TripLogListScreen()),
+  MyHubItem('Trip Log', Icons.auto_stories_rounded, const Color(0xFFF97316), (_) => const TripLogListScreen(), isNew: true, newId: 'hub_trip_logs'),
   MyHubItem('Discover', Icons.search_rounded, const Color(0xFF2563EB), (_) => const DiscoverScreen()),
   MyHubItem('Favorites', Icons.favorite_rounded, const Color(0xFFEC4899), (_) => const FavoritesScreen()),
   MyHubItem('Calendar', Icons.calendar_month_rounded, const Color(0xFFEF4444), (_) => const CalendarScreen()),
-  MyHubItem('Passport', Icons.book_rounded, const Color(0xFF8B5CF6), (_) => const PassportScreen()),
+  MyHubItem('Passport', Icons.book_rounded, const Color(0xFF8B5CF6), (_) => const PassportScreen(), isNew: true, newId: 'passport'),
   MyHubItem('Visa', Icons.article_rounded, const Color(0xFF00CDB5), (_) => const VisaScreen()),
   MyHubItem('Settings', Icons.settings_outlined, const Color(0xFF616161), (_) => const SettingsScreen(),
       needsLogin: false),
@@ -81,6 +84,7 @@ class MyHubBoard extends StatelessWidget {
           color: item.color,
           label: tr(item.title),
           isNew: item.isNew,
+          newId: item.newId,
           onTap: () => openMyHubItem(context, item),
         ),
       _ShortcutTile(
@@ -151,6 +155,7 @@ class _ShortcutTile extends StatelessWidget {
   final String label;
   final bool filled;
   final bool isNew;
+  final String? newId;
   final VoidCallback onTap;
 
   const _ShortcutTile({
@@ -160,13 +165,14 @@ class _ShortcutTile extends StatelessWidget {
     required this.onTap,
     this.filled = false,
     this.isNew = false,
+    this.newId,
   });
 
   @override
   Widget build(BuildContext context) {
     return GestureDetector(
       onTap: () {
-        if (isNew) NewTags.open('hub_$label');
+        if (isNew) NewTags.open(newId ?? 'hub_$label');
         onTap();
       },
       behavior: HitTestBehavior.opaque,
@@ -191,7 +197,7 @@ class _ShortcutTile extends StatelessWidget {
             ),
             child: Icon(icon, color: filled ? Colors.white : color, size: 23),
           ),
-              if (isNew) Positioned(top: -8, right: -14, child: NewTag('hub_$label')),
+              if (isNew) Positioned(top: -8, right: -14, child: NewTag(newId ?? 'hub_$label')),
             ],
           ),
           const SizedBox(height: 7),

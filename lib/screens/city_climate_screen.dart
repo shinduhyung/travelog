@@ -10,6 +10,7 @@ import 'dart:math' as math;
 import 'package:jidoapp/screens/city_stats_map_screen.dart';
 import 'package:jidoapp/screens/cities_screen.dart';
 import 'package:jidoapp/widgets/stat_lock_guard.dart';
+import 'package:jidoapp/utils/city_list_v2.dart';
 
 // ====================================================================
 // 국기 이모지 헬퍼
@@ -865,7 +866,7 @@ class _CityChip extends StatelessWidget {
               Text(tr(flag), style: const TextStyle(fontSize: 11)),
               const SizedBox(width: 5),
             ],
-            Text(city.name, style: TextStyle(
+            Text(cityLabel(city.name), style: TextStyle(
               fontSize: 12,
               fontWeight: isVisited ? FontWeight.w700 : FontWeight.w500,
               color: isVisited ? Colors.white : _CT.inkMid,

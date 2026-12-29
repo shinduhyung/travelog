@@ -138,7 +138,7 @@ class DuelTile extends StatelessWidget {
     final store = SocialScope.of(context);
     final theme = Theme.of(context);
     final uid = store.uid;
-    final now = DateTime.now().millisecondsSinceEpoch;
+    final now = SocialScope.of(context).serverNowMs;
     final opponentUid = duel.opponentOf(uid);
     final opponent = store.friend(opponentUid);
     final name = opponent?.displayName ?? tr<String>('Friend');

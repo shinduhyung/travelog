@@ -357,8 +357,9 @@ class QuizHeatmap extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final today = DateTime.now();
-    final start = DateTime(today.year, today.month, today.day).subtract(Duration(days: weeks * 7 - 1 + (today.weekday % 7)));
+    // 퀴즈 기록의 날짜는 UTC 기준이다. 마지막 줄이 이번 주(월요일 시작)가 되게 한다.
+    final today = DateTime.now().toUtc();
+    final start = DateTime.utc(today.year, today.month, today.day - (weeks - 1) * 7 - (today.weekday - 1));
     return LayoutBuilder(builder: (context, c) {
       final cell = math.min((c.maxWidth - (weeks - 1) * 3) / weeks, 14.0);
       return Row(

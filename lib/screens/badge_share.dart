@@ -6,6 +6,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:screenshot/screenshot.dart';
 import 'package:jidoapp/models/badge_model.dart';
+import 'package:jidoapp/widgets/firebase_badge_image.dart';
 
 class BadgeShare {
   static Future<void> share({
@@ -17,9 +18,18 @@ class BadgeShare {
     final controller = ScreenshotController();
 
     try {
+      // 앱에 넣지 않은 뱃지 그림이 많아 화면과 같은 저장소에서 먼저 받아 둔다.
+      final file = await FirebaseBadgeImage.fileOf(achievement.imagePath)
+          .timeout(const Duration(seconds: 10), onTimeout: () => null);
+      final ImageProvider picture =
+          file != null ? FileImage(file) : AssetImage(achievement.imagePath);
+      if (!context.mounted) return;
+      await precacheImage(picture, context, onError: (_, __) {});
+      if (!context.mounted) return;
+
       // 보이지 않는 상태에서 위젯을 렌더링하여 캡처 (비율을 높여 고화질로 캡처)
       final Uint8List imageBytes = await controller.captureFromWidget(
-        _buildShareWidget(achievement, progress, progressDetailText),
+        _buildShareWidget(achievement, picture, progress.clamp(0.0, 1.0), progressDetailText),
         delay: const Duration(milliseconds: 100),
         pixelRatio: 3.0,
         context: context,
@@ -63,6 +73,7 @@ class BadgeShare {
   // 캡처 전용 UI (화면에는 안 보이고 이미지만 생성됨)
   static Widget _buildShareWidget(
       Achievement achievement,
+      ImageProvider picture,
       double progress,
       String progressDetailText,
       ) {
@@ -127,9 +138,10 @@ class BadgeShare {
                               isUnlocked ? Colors.transparent : Colors.grey,
                               isUnlocked ? BlendMode.dst : BlendMode.saturation,
                             ),
-                            child: Image.asset(
-                              achievement.imagePath,
+                            child: Image(
+                              image: picture,
                               fit: BoxFit.cover,
+                              errorBuilder: (_, __, ___) => const SizedBox.shrink(),
                             ),
                           ),
                         ),
@@ -223,7 +235,7 @@ class BadgeShare {
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 Image.asset(
-                  'assets/icons/app_logo_large.png',
+                  'assets/icons/app_logo_large.webp',
                   width: 24,
                   height: 24,
                   errorBuilder: (_, __, ___) => const Icon(Icons.public, color: Colors.grey),

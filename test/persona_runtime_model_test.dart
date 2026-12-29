@@ -63,7 +63,9 @@ void main() {
       const PersonaLandmarkEvidence('Fixture park 0',attributes:['Amusement Park']),temple]);
     final many=model.places.extract([], [
       for(var i=0;i<10;i++) PersonaLandmarkEvidence('Fixture park $i',attributes:const ['Amusement Park']),temple]);
-    expect(one.axes,many.axes);
+    // 더하는 순서만 달라 생기는 1e-16 수준의 소수 오차는 같은 값으로 본다.
+    expect(many.axes.keys.toSet(),one.axes.keys.toSet());
+    for(final e in one.axes.entries) {expect(many.axes[e.key],closeTo(e.value,1e-12),reason:e.key);}
     expect(one.axes,contains('landmark_spiritual_secular'));
   });
   test('high original lead and uniform scores are preserved', () {

@@ -19,6 +19,9 @@ import 'package:jidoapp/providers/trip_log_provider.dart';
 import 'package:jidoapp/providers/unesco_provider.dart';
 import 'package:jidoapp/providers/visa_provider.dart';
 import 'package:jidoapp/services/subscription_service.dart';
+import 'package:jidoapp/services/user_records.dart';
+import 'package:jidoapp/social/services/social_repository.dart';
+import 'package:jidoapp/utils/record_merge.dart';
 import 'package:jidoapp/widgets/map_border_style.dart';
 import 'package:jidoapp/widgets/subscription_sheet.dart';
 import 'package:provider/provider.dart';
@@ -84,6 +87,53 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
+  /// 이 계정의 서버 기록을 모두 지운다. 실패하면 예외.
+  Future<void> _deleteServerRecords(User user) async {
+    const limit = Duration(seconds: 20);
+    await UserRecords.instance.deleteServerRecords(user.uid);
+
+    final firestore = FirebaseFirestore.instance;
+    final userDoc = firestore.collection('users').doc(user.uid);
+    await userDoc.collection('badges').doc('unlocked').delete().timeout(limit);
+    for (final name in ['trip_logs', 'quiz_history', 'quiz_history_expert']) {
+      final docs = (await userDoc.collection(name).get().timeout(limit)).docs;
+      for (var i = 0; i < docs.length; i += 400) {
+        final batch = firestore.batch();
+        for (final doc in docs.skip(i).take(400)) {
+          batch.delete(doc.reference);
+        }
+        await batch.commit().timeout(limit);
+      }
+    }
+
+    // 무료 체험 사용 표시는 기록이 아니므로 남긴다.
+    final scores = firestore.collection('game_scores').doc(user.uid);
+    final keys = (await scores.get().timeout(limit)).data()?.keys ?? const <String>[];
+    final toDelete = {
+      for (final key in keys)
+        if (!key.startsWith('insane_trial_used_')) FieldPath([key]): FieldValue.delete(),
+    };
+    if (toDelete.isNotEmpty) await scores.update(toDelete).timeout(limit);
+  }
+
+  /// 친구에게 보이는 요약도 비운 기록으로 다시 쓴다. 소셜을 쓰지 않으면 할 일이 없다.
+  Future<void> _clearSocialSummary(User user) async {
+    try {
+      final profile = await FirebaseFirestore.instance
+          .collection('profiles')
+          .doc(user.uid)
+          .get()
+          .timeout(const Duration(seconds: 10));
+      if (profile.exists) {
+        await SocialRepository.instance
+            .syncMyProfile(user)
+            .timeout(const Duration(seconds: 20));
+      }
+    } catch (e) {
+      debugPrint('Profile summary not cleared: $e');
+    }
+  }
+
   Future<void> _resetAllData(BuildContext context) async {
     final bool? confirmed = await showDialog<bool>(
       context: context,
@@ -118,74 +168,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
       builder: (_) => const Center(child: CircularProgressIndicator()),
     );
 
+    var cleared = false;
+    final records = UserRecords.instance;
+    // 지우는 동안 화면에 남은 옛 기록이 다시 저장되지 않게 한다.
+    records.pause();
     try {
-      final prefs = await SharedPreferences.getInstance();
-      final tutorialVersion = prefs.getString('onboarding_tutorial_version');
-      await prefs.clear();
-      if (tutorialVersion != null) {
-        await prefs.setString('onboarding_tutorial_version', tutorialVersion);
-      }
-
-      await StorageService.instance.clearLocalDatabase();
-
       final user = FirebaseAuth.instance.currentUser;
-      if (user != null) {
-        final firestore = FirebaseFirestore.instance;
-        final userDoc = firestore.collection('users').doc(user.uid);
+      // 서버부터 지운다. 서버에 닿지 못하면 기기 기록도 그대로 둔다.
+      if (user != null) await _deleteServerRecords(user);
 
-        await userDoc.update({
-          'country_visits_v2': FieldValue.delete(),
-          'city_visit_details_v3': FieldValue.delete(),
-          'saved_custom_cities': FieldValue.delete(),
-          'homeCityName': FieldValue.delete(),
-          'homeCountryIsoA3': FieldValue.delete(),
-          'useDefaultCityRankingBarColor': FieldValue.delete(),
-          'useDefaultRankingBarColor': FieldValue.delete(),
-          'includeTerritories': FieldValue.delete(),
-          'airport_visit_history': FieldValue.delete(),
-          'airport_ratings': FieldValue.delete(),
-          'airport_hubs': FieldValue.delete(),
-          'airport_favorites': FieldValue.delete(),
-          'airport_memos': FieldValue.delete(),
-          'airport_photos': FieldValue.delete(),
-          'saved_airlines_data': FieldValue.delete(),
-          'saved_itineraries_data': FieldValue.delete(),
-          'saved_flight_connections': FieldValue.delete(),
-          'visited_landmarks': FieldValue.delete(),
-          'visited_landmark_sublocations': FieldValue.delete(),
-          'wishlisted_landmarks': FieldValue.delete(),
-          'landmark_ratings': FieldValue.delete(),
-          'landmark_visit_history': FieldValue.delete(),
-          'unesco_visited_sites': FieldValue.delete(),
-          'unesco_wishlisted_sites': FieldValue.delete(),
-          'unesco_sub_locations': FieldValue.delete(),
-          'unesco_ratings': FieldValue.delete(),
-          'unesco_history': FieldValue.delete(),
-          'visited_subregions': FieldValue.delete(),
-          'calendarMemos': FieldValue.delete(),
-          'saved_itineraries': FieldValue.delete(),
-          'route_thickness_by_freq': FieldValue.delete(),
-          'route_show_hubs': FieldValue.delete(),
-          'route_color_1': FieldValue.delete(),
-          'route_color_2': FieldValue.delete(),
-          'hidden_log_ids': FieldValue.delete(),
-          'dna_responses': FieldValue.delete(),
-          'dna_final_scores': FieldValue.delete(),
-          'dna_is_calculated': FieldValue.delete(),
-          'dna_updated_at': FieldValue.delete(),
-          'ai_analysis_result': FieldValue.delete(),
-          'ai_analysis_updated_at': FieldValue.delete(),
-          'selectedPassportIso': FieldValue.delete(),
-          'user_visas': FieldValue.delete(),
-        });
-
-        await userDoc.collection('badges').doc('unlocked').delete();
-
-        final tripLogs = await userDoc.collection('trip_logs').get();
-        for (final doc in tripLogs.docs) {
-          await doc.reference.delete();
-        }
+      final prefs = await SharedPreferences.getInstance();
+      for (final key in prefs.getKeys().toList()) {
+        if (!keepOnFullReset(key)) await prefs.remove(key);
       }
+      await StorageService.instance.clearLocalDatabase();
+      await records.markCleared(user?.uid);
+      cleared = true;
 
       if (context.mounted) {
         await Future.wait([
@@ -203,14 +201,29 @@ class _SettingsScreenState extends State<SettingsScreen> {
           context.read<PassportProvider>().reloadFromServer(),
           context.read<VisaProvider>().reloadFromServer(),
           context.read<TripLogProvider>().reloadFromServer(),
-          context.read<BadgeProvider>().reloadFromServer(),
         ]);
       }
+      // 뱃지는 위 기록으로 계산하므로 마지막에.
+      if (context.mounted) await context.read<BadgeProvider>().reloadFromServer();
+      if (user != null) await _clearSocialSummary(user);
     } catch (e) {
       debugPrint('Reset error: $e');
+    } finally {
+      records.resume();
     }
 
     if (context.mounted) Navigator.of(context).pop();
+
+    if (!cleared) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(tr('Your changes could not be saved. Please try again.')),
+          ),
+        );
+      }
+      return;
+    }
 
     if (context.mounted) {
       await showDialog(
@@ -269,6 +282,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           ? Text(tr('Downloading language…'))
                           : null,
                       trailing: DropdownButton<String>(
+                        borderRadius: BorderRadius.circular(16),
                         value: AppLocale.instance.language ?? 'system',
                         onChanged: (value) => AppLocale.instance.setLanguage(
                           value == 'system' ? null : value,
@@ -378,6 +392,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     leading: const Icon(Icons.palette_outlined),
                     title: Text(tr('Theme'), maxLines: 1, overflow: TextOverflow.ellipsis),
                     trailing: DropdownButton<ThemeMode>(
+                      borderRadius: BorderRadius.circular(16),
                       value: _themeMode,
                       onChanged: _setThemeMode,
                       items: [

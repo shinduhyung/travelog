@@ -11,6 +11,7 @@ import 'package:jidoapp/models/city_visit_detail_model.dart';
 import 'package:fl_chart/fl_chart.dart';
 import 'package:country_flags/country_flags.dart';
 import 'package:collection/collection.dart';
+import 'package:jidoapp/utils/city_list_v2.dart';
 
 class TabState {
   String filter1 = 'all';
@@ -106,10 +107,14 @@ class _CityTiersScreenState extends State<CityTiersScreen> {
     );
   }
 
+  // 별점은 앱 전체에서 5점 만점으로 저장된다. 이 화면은 다른 지표와 함께 10점 만점으로 그린다.
+  // 5보다 큰 값은 예전에 이 화면에서 10점 만점 그대로 저장한 기록이다.
+  double _ratingOutOf10(double rating) => rating > 5 ? rating : rating * 2;
+
   double _getMetricValue(CityVisitDetail? details, String metric) {
     if (details == null) return 0.0;
     switch (metric) {
-      case 'Rating': return details.rating;
+      case 'Rating': return _ratingOutOf10(details.rating);
       case 'Affordability': return details.affordability;
       case 'Safety': return details.safety;
       case 'Food Quality': return details.foodQuality;
@@ -166,7 +171,7 @@ class _CityTiersScreenState extends State<CityTiersScreen> {
 
   void _showEditSlidersDialog(City city, CityProvider provider) {
     final details = provider.visitDetails[city.name];
-    double rat = details?.rating ?? 0.0;
+    double rat = _ratingOutOf10(details?.rating ?? 0.0);
     double aff = details?.affordability ?? 0.0;
     double saf = details?.safety ?? 0.0;
     double foo = details?.foodQuality ?? 0.0;
@@ -196,7 +201,7 @@ class _CityTiersScreenState extends State<CityTiersScreen> {
             titlePadding: const EdgeInsets.fromLTRB(20, 12, 16, 0),
             title: Row(children: [
               const Icon(Icons.location_city, size: 22), const SizedBox(width: 8),
-              Expanded(child: Text(city.name, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold), overflow: TextOverflow.ellipsis)),
+              Expanded(child: Text(cityLabel(city.name), style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold), overflow: TextOverflow.ellipsis)),
               Row(children: List.generate(5, (index) {
                 double starValue = (index + 1) * 2.0;
                 IconData icon = (rat >= starValue) ? Icons.star : (rat >= starValue - 1.0 ? Icons.star_half : Icons.star_border);
@@ -231,7 +236,7 @@ class _CityTiersScreenState extends State<CityTiersScreen> {
                 onPressed: () {
                   provider.updateCityMetrics(
                     city.name,
-                    rating: rat,
+                    rating: rat / 2,
                     affordability: aff,
                     safety: saf,
                     foodQuality: foo,
@@ -257,13 +262,13 @@ class _CityTiersScreenState extends State<CityTiersScreen> {
   void _showAddCityDialog(BuildContext context, CityProvider provider) {
     String q = '';
     showDialog(context: context, builder: (ctx) => StatefulBuilder(builder: (ctx, setDS) {
-      final list = provider.allCities.where((c) => !_currentState.cities.contains(c.name) && (q.isEmpty || c.name.toLowerCase().contains(q.toLowerCase()))).toList();
+      final list = provider.allCities.where((c) => !_currentState.cities.contains(c.name) && (q.isEmpty || cityNameContains(c.name, q.toLowerCase()))).toList();
       return AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         title:  Text(tr('Add City'), style: TextStyle(fontWeight: FontWeight.bold)),
         content: SizedBox(width: 300, height: 350, child: Column(children: [
           TextField(decoration:  InputDecoration(hintText: tr('Search...'), prefixIcon: Icon(Icons.search)), onChanged: (v) => setDS(() => q = v)),
-          Expanded(child: ListView.builder(itemCount: list.length, itemBuilder: (c, idx) => ListTile(dense: true, title: Text(list[idx].name), onTap: () {
+          Expanded(child: ListView.builder(itemCount: list.length, itemBuilder: (c, idx) => ListTile(dense: true, title: Text(cityLabel(list[idx].name)), onTap: () {
             setState(() { _currentState.cities.add(list[idx].name); _currentState.filter1 = 'custom'; });
             Navigator.pop(ctx);
             if (!_hasAnyData(provider.visitDetails[list[idx].name])) _showEditSlidersDialog(list[idx], provider);
@@ -276,8 +281,8 @@ class _CityTiersScreenState extends State<CityTiersScreen> {
   void _showCitySelector(int replaceIndex, CityProvider provider) {
     String q = '';
     showDialog(context: context, builder: (ctx) => StatefulBuilder(builder: (ctx, setDS) {
-      final existing = provider.allCities.where((c) => _hasAnyData(provider.visitDetails[c.name]) && !_chartState.cities.contains(c.name) && (q.isEmpty || c.name.toLowerCase().contains(q.toLowerCase()))).toList();
-      final others = provider.allCities.where((c) => !_hasAnyData(provider.visitDetails[c.name]) && !_chartState.cities.contains(c.name) && (q.isEmpty || c.name.toLowerCase().contains(q.toLowerCase()))).toList();
+      final existing = provider.allCities.where((c) => _hasAnyData(provider.visitDetails[c.name]) && !_chartState.cities.contains(c.name) && (q.isEmpty || cityNameContains(c.name, q.toLowerCase()))).toList();
+      final others = provider.allCities.where((c) => !_hasAnyData(provider.visitDetails[c.name]) && !_chartState.cities.contains(c.name) && (q.isEmpty || cityNameContains(c.name, q.toLowerCase()))).toList();
 
       return AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
@@ -285,8 +290,8 @@ class _CityTiersScreenState extends State<CityTiersScreen> {
         content: SizedBox(width: 300, height: 400, child: Column(children: [
           TextField(decoration:  InputDecoration(hintText: tr('Search...'), prefixIcon: Icon(Icons.search)), onChanged: (v) => setDS(() => q = v)),
           Expanded(child: ListView(children: [
-            if (existing.isNotEmpty) ...[ Padding(padding: EdgeInsets.all(8), child: Text(tr('Existing Data'), style: TextStyle(fontWeight: FontWeight.bold, color: Colors.blue))), ...existing.map((c) => ListTile(dense: true, title: Text(c.name), onTap: () { setState(() => _chartState.cities[replaceIndex] = c.name); Navigator.pop(ctx); }))],
-            if (others.isNotEmpty) ...[ Padding(padding: EdgeInsets.all(8), child: Text(tr('Others'), style: TextStyle(fontWeight: FontWeight.bold, color: Colors.grey))), ...others.map((c) => ListTile(dense: true, title: Text(c.name), onTap: () { setState(() => _chartState.cities[replaceIndex] = c.name); Navigator.pop(ctx); _showEditSlidersDialog(c, provider); }))]
+            if (existing.isNotEmpty) ...[ Padding(padding: EdgeInsets.all(8), child: Text(tr('Existing Data'), style: TextStyle(fontWeight: FontWeight.bold, color: Colors.blue))), ...existing.map((c) => ListTile(dense: true, title: Text(cityLabel(c.name)), onTap: () { setState(() => _chartState.cities[replaceIndex] = c.name); Navigator.pop(ctx); }))],
+            if (others.isNotEmpty) ...[ Padding(padding: EdgeInsets.all(8), child: Text(tr('Others'), style: TextStyle(fontWeight: FontWeight.bold, color: Colors.grey))), ...others.map((c) => ListTile(dense: true, title: Text(cityLabel(c.name)), onTap: () { setState(() => _chartState.cities[replaceIndex] = c.name); Navigator.pop(ctx); _showEditSlidersDialog(c, provider); }))]
           ])),
         ])),
       );
@@ -389,7 +394,7 @@ class _CityTiersScreenState extends State<CityTiersScreen> {
                 final chipColor = _continentColors[city.continent] ?? Theme.of(context).primaryColor;
                 return Chip(
                   avatar: _buildFlag(city.countryIsoA2, countryProvider),
-                  label: Text(city.name, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                  label: Text(cityLabel(city.name), style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
                   backgroundColor: chipColor.withOpacity(0.1),
                   side: BorderSide.none,
                   materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -431,7 +436,7 @@ class _CityTiersScreenState extends State<CityTiersScreen> {
           rows: sortedNames.map((n) {
             final city = provider.getCityDetail(n)!;
             return DataRow(cells: [
-              DataCell(ConstrainedBox(constraints: const BoxConstraints(maxWidth: 160), child: Row(children: [_buildFlag(city.countryIsoA2, countryProvider), const SizedBox(width: 8), Flexible(child: Text(city.name, maxLines: 1, style: const TextStyle(fontSize: 12), overflow: TextOverflow.ellipsis))]))),
+              DataCell(ConstrainedBox(constraints: const BoxConstraints(maxWidth: 160), child: Row(children: [_buildFlag(city.countryIsoA2, countryProvider), const SizedBox(width: 8), Flexible(child: Text(cityLabel(city.name), maxLines: 1, style: const TextStyle(fontSize: 12), overflow: TextOverflow.ellipsis))]))),
               ...active.map((m) => DataCell(m == 'Rating' ? _buildStarRating(_getMetricValue(provider.visitDetails[n], m)) : Text(tr(_getMetricValue(provider.visitDetails[n], m).toStringAsFixed(1)), style: const TextStyle(fontSize: 12)))),
               DataCell(PopupMenuButton<String>(
                 icon: const Icon(Icons.more_vert, size: 18, color: Colors.grey),

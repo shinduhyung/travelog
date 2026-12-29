@@ -31,6 +31,8 @@
 //     assets:
 //       - assets/data/higher_or_lower_countries.json
 
+import 'question_history.dart';
+import 'dart:async';
 import 'dart:convert';
 import 'package:jidoapp/services/screen_tracking.dart';
 import 'dart:math';
@@ -43,6 +45,7 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:jidoapp/services/game_ad_service.dart';
+import 'package:jidoapp/services/game_scores_sync_service.dart';
 import 'package:jidoapp/services/game_insane_trial_service.dart';
 import 'package:jidoapp/services/subscription_service.dart';
 import 'package:jidoapp/widgets/subscription_sheet.dart';
@@ -123,186 +126,191 @@ class _GdpArea {
 }
 
 const List<_GdpArea> _kGdpAreaData = [
-  _GdpArea('China', 'CN', 12600, 9600000),
-  _GdpArea('India', 'IN', 2600, 3287000),
-  _GdpArea('Indonesia', 'ID', 4900, 1905000),
-  _GdpArea('Pakistan', 'PK', 1500, 881000),
-  _GdpArea('Bangladesh', 'BD', 2500, 148000),
-  _GdpArea('Japan', 'JP', 34000, 378000),
-  _GdpArea('Philippines', 'PH', 3800, 300000),
-  _GdpArea('Vietnam', 'VN', 4300, 331000),
-  _GdpArea('Iran', 'IR', 4500, 1648000),
-  _GdpArea('Turkey', 'TR', 10600, 783000),
-  _GdpArea('Thailand', 'TH', 7200, 513000),
-  _GdpArea('Myanmar', 'MM', 1200, 676000),
-  _GdpArea('South Korea', 'KR', 33000, 100000),
-  _GdpArea('Iraq', 'IQ', 5900, 435000),
-  _GdpArea('Afghanistan', 'AF', 500, 653000),
-  _GdpArea('Saudi Arabia', 'SA', 28000, 2150000),
-  _GdpArea('Uzbekistan', 'UZ', 2300, 448000),
-  _GdpArea('Malaysia', 'MY', 11600, 330000),
+  _GdpArea('China', 'CN', 15300, 9600000),
+  _GdpArea('India', 'IN', 2800, 3287000),
+  _GdpArea('Indonesia', 'ID', 5220, 1905000),
+  _GdpArea('Pakistan', 'PK', 1790, 881000),
+  _GdpArea('Bangladesh', 'BD', 2920, 148000),
+  _GdpArea('Japan', 'JP', 35000, 378000),
+  _GdpArea('Philippines', 'PH', 4330, 300000),
+  _GdpArea('Vietnam', 'VN', 5370, 331000),
+  _GdpArea('Iran', 'IR', 3410, 1648000),
+  _GdpArea('Turkey', 'TR', 21300, 783000),
+  _GdpArea('Thailand', 'TH', 8360, 513000),
+  _GdpArea('Myanmar', 'MM', 1530, 676000),
+  _GdpArea('South Korea', 'KR', 43400, 100000),
+  _GdpArea('Iraq', 'IQ', 5330, 435000),
+  _GdpArea('Afghanistan', 'AF', 470, 653000),
+  _GdpArea('Saudi Arabia', 'SA', 38100, 2150000),
+  _GdpArea('Uzbekistan', 'UZ', 4900, 448000),
+  _GdpArea('Malaysia', 'MY', 15400, 330000),
   _GdpArea('Yemen', 'YE', 650, 528000),
-  _GdpArea('Nepal', 'NP', 1300, 147000),
+  _GdpArea('Nepal', 'NP', 1540, 147000),
   _GdpArea('North Korea', 'KP', 1700, 121000),
-  _GdpArea('Sri Lanka', 'LK', 3800, 66000),
-  _GdpArea('Kazakhstan', 'KZ', 11500, 2725000),
-  _GdpArea('Cambodia', 'KH', 1800, 181000),
-  _GdpArea('Jordan', 'JO', 4500, 89000),
-  _GdpArea('Azerbaijan', 'AZ', 7000, 87000),
-  _GdpArea('UAE', 'AE', 49000, 83600),
-  _GdpArea('Tajikistan', 'TJ', 1100, 141000),
-  _GdpArea('Israel', 'IL', 54000, 22000),
-  _GdpArea('Laos', 'LA', 2000, 237000),
-  _GdpArea('Lebanon', 'LB', 4100, 10400),
-  _GdpArea('Kyrgyzstan', 'KG', 1400, 200000),
-  _GdpArea('Turkmenistan', 'TM', 9000, 488000),
-  _GdpArea('Singapore', 'SG', 84700, 728),
-  _GdpArea('Oman', 'OM', 21000, 309500),
-  _GdpArea('Kuwait', 'KW', 33000, 17800),
-  _GdpArea('Georgia', 'GE', 7000, 69700),
-  _GdpArea('Mongolia', 'MN', 5500, 1564000),
-  _GdpArea('Armenia', 'AM', 7000, 29700),
-  _GdpArea('Qatar', 'QA', 87000, 11600),
+  _GdpArea('Sri Lanka', 'LK', 5050, 66000),
+  _GdpArea('Kazakhstan', 'KZ', 19300, 2725000),
+  _GdpArea('Cambodia', 'KH', 3070, 181000),
+  _GdpArea('Jordan', 'JO', 5620, 89000),
+  _GdpArea('Azerbaijan', 'AZ', 8740, 87000),
+  _GdpArea('UAE', 'AE', 60200, 83600),
+  _GdpArea('Tajikistan', 'TJ', 1990, 141000),
+  _GdpArea('Israel', 'IL', 74700, 22000),
+  _GdpArea('Laos', 'LA', 2370, 237000),
+  _GdpArea('Lebanon', 'LB', 8950, 10400),
+  _GdpArea('Kyrgyzstan', 'KG', 3700, 200000),
+  _GdpArea('Turkmenistan', 'TM', 11100, 488000),
+  _GdpArea('Singapore', 'SG', 110600, 728),
+  _GdpArea('Oman', 'OM', 23000, 309500),
+  _GdpArea('Kuwait', 'KW', 30000, 17800),
+  _GdpArea('Georgia', 'GE', 11600, 69700),
+  _GdpArea('Mongolia', 'MN', 8830, 1564000),
+  _GdpArea('Armenia', 'AM', 10900, 29700),
+  _GdpArea('Qatar', 'QA', 71000, 11600),
   _GdpArea('Bahrain', 'BH', 29000, 780),
-  _GdpArea('Timor-Leste', 'TL', 1700, 14900),
-  _GdpArea('Bhutan', 'BT', 3600, 38400),
-  _GdpArea('Brunei', 'BN', 32000, 5800),
-  _GdpArea('Maldives', 'MV', 12000, 300),
+  _GdpArea('Timor-Leste', 'TL', 1550, 14900),
+  _GdpArea('Bhutan', 'BT', 4940, 38400),
+  _GdpArea('Brunei', 'BN', 40800, 5800),
+  _GdpArea('Maldives', 'MV', 15400, 300),
   _GdpArea('Egypt', 'EG', 3800, 1010000),
-  _GdpArea('Syria', 'SY', 800, 185000),
-  _GdpArea('Nigeria', 'NG', 2100, 924000),
-  _GdpArea('Ethiopia', 'ET', 1000, 1104000),
-  _GdpArea('DR Congo', 'CD', 650, 2345000),
-  _GdpArea('Tanzania', 'TZ', 1200, 947000),
-  _GdpArea('South Africa', 'ZA', 6700, 1221000),
-  _GdpArea('Kenya', 'KE', 2100, 580000),
-  _GdpArea('Uganda', 'UG', 1000, 241000),
-  _GdpArea('Algeria', 'DZ', 4200, 2382000),
-  _GdpArea('Sudan', 'SD', 600, 1886000),
-  _GdpArea('Morocco', 'MA', 3800, 447000),
-  _GdpArea('Angola', 'AO', 2900, 1247000),
-  _GdpArea('Mozambique', 'MZ', 500, 801000),
-  _GdpArea('Ghana', 'GH', 2400, 239000),
-  _GdpArea('Madagascar', 'MG', 500, 587000),
-  _GdpArea('Cameroon', 'CM', 1700, 475000),
-  _GdpArea('Ivory Coast', 'CI', 2600, 322000),
-  _GdpArea('Niger', 'NE', 600, 1267000),
-  _GdpArea('Burkina Faso', 'BF', 850, 274000),
-  _GdpArea('Mali', 'ML', 900, 1240000),
-  _GdpArea('Malawi', 'MW', 650, 118000),
-  _GdpArea('Zambia', 'ZM', 1500, 752000),
-  _GdpArea('Senegal', 'SN', 1700, 197000),
-  _GdpArea('Chad', 'TD', 700, 1284000),
-  _GdpArea('Somalia', 'SO', 500, 638000),
-  _GdpArea('Zimbabwe', 'ZW', 1700, 391000),
-  _GdpArea('Guinea', 'GN', 1200, 246000),
-  _GdpArea('Rwanda', 'RW', 1000, 26300),
-  _GdpArea('Benin', 'BJ', 1400, 115000),
-  _GdpArea('Burundi', 'BI', 250, 27800),
-  _GdpArea('Tunisia', 'TN', 3900, 163600),
-  _GdpArea('South Sudan', 'SS', 1100, 644000),
-  _GdpArea('Togo', 'TG', 950, 56800),
-  _GdpArea('Sierra Leone', 'SL', 500, 71700),
-  _GdpArea('Libya', 'LY', 7000, 1760000),
-  _GdpArea('Congo', 'CG', 2400, 342000),
-  _GdpArea('Liberia', 'LR', 700, 111000),
-  _GdpArea('Central African Republic', 'CF', 500, 623000),
-  _GdpArea('Mauritania', 'MR', 2100, 1031000),
-  _GdpArea('Eritrea', 'ER', 600, 117600),
-  _GdpArea('Namibia', 'NA', 4900, 824000),
-  _GdpArea('Gambia', 'GM', 800, 11300),
-  _GdpArea('Botswana', 'BW', 7300, 582000),
-  _GdpArea('Gabon', 'GA', 8600, 267700),
-  _GdpArea('Lesotho', 'LS', 1150, 30400),
-  _GdpArea('Guinea-Bissau', 'GW', 800, 36100),
-  _GdpArea('Equatorial Guinea', 'GQ', 7000, 28000),
-  _GdpArea('Mauritius', 'MU', 11000, 2040),
-  _GdpArea('Eswatini', 'SZ', 4400, 17400),
-  _GdpArea('Djibouti', 'DJ', 3600, 23200),
-  _GdpArea('Comoros', 'KM', 1600, 2235),
-  _GdpArea('Cape Verde', 'CV', 4200, 4033),
-  _GdpArea('Sao Tome and Principe', 'ST', 2500, 964),
-  _GdpArea('Seychelles', 'SC', 16000, 460),
-  _GdpArea('Russia', 'RU', 14000, 17098000),
-  _GdpArea('Germany', 'DE', 52000, 357600),
-  _GdpArea('United Kingdom', 'GB', 46000, 243600),
-  _GdpArea('France', 'FR', 44000, 551700),
-  _GdpArea('Italy', 'IT', 38000, 301300),
-  _GdpArea('Spain', 'ES', 32000, 505900),
-  _GdpArea('Poland', 'PL', 22000, 312700),
-  _GdpArea('Ukraine', 'UA', 5000, 603500),
-  _GdpArea('Romania', 'RO', 17000, 238400),
-  _GdpArea('Netherlands', 'NL', 58000, 41500),
-  _GdpArea('Belgium', 'BE', 52000, 30500),
-  _GdpArea('Czech Republic', 'CZ', 28000, 78900),
-  _GdpArea('Greece', 'GR', 22000, 132000),
-  _GdpArea('Portugal', 'PT', 26000, 92200),
-  _GdpArea('Sweden', 'SE', 57000, 450300),
-  _GdpArea('Hungary', 'HU', 19000, 93000),
-  _GdpArea('Belarus', 'BY', 7500, 207600),
-  _GdpArea('Austria', 'AT', 53000, 83900),
-  _GdpArea('Switzerland', 'CH', 93000, 41300),
-  _GdpArea('Serbia', 'RS', 10000, 88400),
-  _GdpArea('Bulgaria', 'BG', 14000, 111000),
-  _GdpArea('Denmark', 'DK', 68000, 43000),
-  _GdpArea('Finland', 'FI', 52000, 338400),
-  _GdpArea('Slovakia', 'SK', 21000, 49000),
-  _GdpArea('Norway', 'NO', 90000, 385000),
-  _GdpArea('Ireland', 'IE', 102000, 70300),
-  _GdpArea('Croatia', 'HR', 18000, 56600),
-  _GdpArea('Bosnia and Herzegovina', 'BA', 7500, 51200),
-  _GdpArea('Albania', 'AL', 6500, 28700),
-  _GdpArea('Lithuania', 'LT', 26000, 65300),
-  _GdpArea('Moldova', 'MD', 5700, 33800),
-  _GdpArea('Slovenia', 'SI', 31000, 20300),
-  _GdpArea('Latvia', 'LV', 22000, 64600),
-  _GdpArea('North Macedonia', 'MK', 7000, 25700),
-  _GdpArea('Estonia', 'EE', 29000, 45200),
-  _GdpArea('Cyprus', 'CY', 32000, 9250),
-  _GdpArea('Montenegro', 'ME', 10500, 13800),
-  _GdpArea('Luxembourg', 'LU', 130000, 2590),
-  _GdpArea('Malta', 'MT', 34000, 316),
-  _GdpArea('Iceland', 'IS', 76000, 103000),
-  _GdpArea('United States', 'US', 82000, 9834000),
-  _GdpArea('Brazil', 'BR', 10000, 8516000),
-  _GdpArea('Mexico', 'MX', 11500, 1964000),
-  _GdpArea('Colombia', 'CO', 6600, 1142000),
-  _GdpArea('Argentina', 'AR', 13600, 2780000),
-  _GdpArea('Peru', 'PE', 7100, 1285000),
-  _GdpArea('Venezuela', 'VE', 4600, 916000),
-  _GdpArea('Chile', 'CL', 16500, 756000),
-  _GdpArea('Ecuador', 'EC', 6300, 257000),
-  _GdpArea('Guatemala', 'GT', 5600, 108900),
-  _GdpArea('Canada', 'CA', 53000, 9985000),
-  _GdpArea('Bolivia', 'BO', 3600, 1099000),
-  _GdpArea('Haiti', 'HT', 1700, 27750),
+  _GdpArea('Syria', 'SY', 880, 185000),
+  _GdpArea('Nigeria', 'NG', 1660, 924000),
+  _GdpArea('Ethiopia', 'ET', 960, 1104000),
+  _GdpArea('DR Congo', 'CD', 1120, 2345000),
+  _GdpArea('Tanzania', 'TZ', 1400, 947000),
+  _GdpArea('South Africa', 'ZA', 7640, 1221000),
+  _GdpArea('Kenya', 'KE', 2680, 580000),
+  _GdpArea('Uganda', 'UG', 1440, 241000),
+  _GdpArea('Algeria', 'DZ', 7090, 2382000),
+  _GdpArea('Sudan', 'SD', 610, 1886000),
+  _GdpArea('Morocco', 'MA', 5140, 447000),
+  _GdpArea('Angola', 'AO', 4150, 1247000),
+  _GdpArea('Mozambique', 'MZ', 720, 801000),
+  _GdpArea('Ghana', 'GH', 3740, 239000),
+  _GdpArea('Madagascar', 'MG', 660, 587000),
+  _GdpArea('Cameroon', 'CM', 2230, 475000),
+  _GdpArea('Ivory Coast', 'CI', 3460, 322000),
+  _GdpArea('Niger', 'NE', 860, 1267000),
+  _GdpArea('Burkina Faso', 'BF', 1380, 274000),
+  _GdpArea('Mali', 'ML', 1430, 1240000),
+  _GdpArea('Malawi', 'MW', 850, 118000),
+  _GdpArea('Zambia', 'ZM', 1990, 752000),
+  _GdpArea('Senegal', 'SN', 1880, 197000),
+  _GdpArea('Chad', 'TD', 1240, 1284000),
+  _GdpArea('Somalia', 'SO', 780, 638000),
+  _GdpArea('Zimbabwe', 'ZW', 3960, 391000),
+  _GdpArea('Guinea', 'GN', 3070, 246000),
+  _GdpArea('Rwanda', 'RW', 1310, 26300),
+  _GdpArea('Benin', 'BJ', 1900, 115000),
+  _GdpArea('Burundi', 'BI', 540, 27800),
+  _GdpArea('Tunisia', 'TN', 5110, 163600),
+  _GdpArea('South Sudan', 'SS', 670, 644000),
+  _GdpArea('Togo', 'TG', 1560, 56800),
+  _GdpArea('Sierra Leone', 'SL', 990, 71700),
+  _GdpArea('Libya', 'LY', 7720, 1760000),
+  _GdpArea('Congo', 'CG', 3020, 342000),
+  _GdpArea('Liberia', 'LR', 1020, 111000),
+  _GdpArea('Central African Republic', 'CF', 950, 623000),
+  _GdpArea('Mauritania', 'MR', 2760, 1031000),
+  _GdpArea('Eritrea', 'ER', 760, 117600),
+  _GdpArea('Namibia', 'NA', 5920, 824000),
+  _GdpArea('Gambia', 'GM', 1090, 11300),
+  _GdpArea('Botswana', 'BW', 8780, 582000),
+  _GdpArea('Gabon', 'GA', 10200, 267700),
+  _GdpArea('Lesotho', 'LS', 1330, 30400),
+  _GdpArea('Guinea-Bissau', 'GW', 1340, 36100),
+  _GdpArea('Equatorial Guinea', 'GQ', 7550, 28000),
+  _GdpArea('Mauritius', 'MU', 13600, 2040),
+  _GdpArea('Eswatini', 'SZ', 4870, 17400),
+  _GdpArea('Djibouti', 'DJ', 4170, 23200),
+  _GdpArea('Comoros', 'KM', 1990, 2235),
+  _GdpArea('Cape Verde', 'CV', 6460, 4033),
+  _GdpArea('Sao Tome and Principe', 'ST', 4770, 964),
+  _GdpArea('Seychelles', 'SC', 19500, 460),
+  _GdpArea('Russia', 'RU', 19900, 17098000),
+  _GdpArea('Germany', 'DE', 65500, 357600),
+  _GdpArea('United Kingdom', 'GB', 61600, 243600),
+  _GdpArea('France', 'FR', 51800, 551700),
+  _GdpArea('Italy', 'IT', 45800, 301300),
+  _GdpArea('Spain', 'ES', 42700, 505900),
+  _GdpArea('Poland', 'PL', 31000, 312700),
+  _GdpArea('Ukraine', 'UA', 6060, 603500),
+  _GdpArea('Romania', 'RO', 24700, 238400),
+  _GdpArea('Netherlands', 'NL', 79100, 41500),
+  _GdpArea('Belgium', 'BE', 65200, 30500),
+  _GdpArea('Czech Republic', 'CZ', 39200, 78900),
+  _GdpArea('Greece', 'GR', 29300, 132000),
+  _GdpArea('Portugal', 'PT', 35100, 92200),
+  _GdpArea('Sweden', 'SE', 70500, 450300),
+  _GdpArea('Hungary', 'HU', 27800, 93000),
+  _GdpArea('Belarus', 'BY', 11800, 207600),
+  _GdpArea('Austria', 'AT', 67200, 83900),
+  _GdpArea('Switzerland', 'CH', 126100, 41300),
+  _GdpArea('Serbia', 'RS', 16900, 88400),
+  _GdpArea('Bulgaria', 'BG', 22700, 111000),
+  _GdpArea('Denmark', 'DK', 83500, 43000),
+  _GdpArea('Finland', 'FI', 60200, 338400),
+  _GdpArea('Slovakia', 'SK', 30800, 49000),
+  _GdpArea('Norway', 'NO', 117000, 385000),
+  _GdpArea('Ireland', 'IE', 131600, 70300),
+  _GdpArea('Croatia', 'HR', 30000, 56600),
+  _GdpArea('Bosnia and Herzegovina', 'BA', 11800, 51200),
+  _GdpArea('Albania', 'AL', 13800, 28700),
+  _GdpArea('Lithuania', 'LT', 36300, 65300),
+  _GdpArea('Moldova', 'MD', 9250, 33800),
+  _GdpArea('Slovenia', 'SI', 41800, 20300),
+  _GdpArea('Latvia', 'LV', 28500, 64600),
+  _GdpArea('North Macedonia', 'MK', 11600, 25700),
+  _GdpArea('Estonia', 'EE', 37200, 45200),
+  _GdpArea('Cyprus', 'CY', 32600, 9250),
+  _GdpArea('Montenegro', 'ME', 16200, 13800),
+  _GdpArea('Luxembourg', 'LU', 160000, 2590),
+  _GdpArea('Malta', 'MT', 53600, 316),
+  _GdpArea('Iceland', 'IS', 110700, 103000),
+  _GdpArea('United States', 'US', 96000, 9834000),
+  _GdpArea('Brazil', 'BR', 12500, 8516000),
+  _GdpArea('Mexico', 'MX', 16600, 1964000),
+  _GdpArea('Colombia', 'CO', 10800, 1142000),
+  _GdpArea('Argentina', 'AR', 16800, 2780000),
+  _GdpArea('Peru', 'PE', 11700, 1285000),
+  _GdpArea('Venezuela', 'VE', 4370, 916000),
+  _GdpArea('Chile', 'CL', 20400, 756000),
+  _GdpArea('Ecuador', 'EC', 7620, 257000),
+  _GdpArea('Guatemala', 'GT', 7190, 108900),
+  _GdpArea('Canada', 'CA', 60400, 9985000),
+  _GdpArea('Bolivia', 'BO', 4340, 1099000),
+  _GdpArea('Haiti', 'HT', 3350, 27750),
   _GdpArea('Cuba', 'CU', 9500, 109900),
-  _GdpArea('Dominican Republic', 'DO', 10400, 48700),
-  _GdpArea('Honduras', 'HN', 3000, 112500),
-  _GdpArea('Paraguay', 'PY', 6300, 397300),
-  _GdpArea('Nicaragua', 'NI', 2400, 130000),
-  _GdpArea('El Salvador', 'SV', 4900, 21000),
-  _GdpArea('Costa Rica', 'CR', 13300, 51100),
-  _GdpArea('Panama', 'PA', 17400, 75400),
-  _GdpArea('Uruguay', 'UY', 21600, 176000),
-  _GdpArea('Jamaica', 'JM', 5800, 10990),
-  _GdpArea('Trinidad and Tobago', 'TT', 18000, 5130),
-  _GdpArea('Guyana', 'GY', 50000, 214970),
-  _GdpArea('Suriname', 'SR', 6300, 163800),
-  _GdpArea('Belize', 'BZ', 6700, 22970),
-  _GdpArea('Bahamas', 'BS', 35000, 13880),
-  _GdpArea('Barbados', 'BB', 19000, 430),
-  _GdpArea('Australia', 'AU', 65000, 7692000),
-  _GdpArea('Papua New Guinea', 'PG', 3000, 462840),
-  _GdpArea('New Zealand', 'NZ', 48000, 268000),
-  _GdpArea('Fiji', 'FJ', 5500, 18270),
+  _GdpArea('Dominican Republic', 'DO', 12700, 48700),
+  _GdpArea('Honduras', 'HN', 3780, 112500),
+  _GdpArea('Paraguay', 'PY', 9240, 397300),
+  _GdpArea('Nicaragua', 'NI', 3670, 130000),
+  _GdpArea('El Salvador', 'SV', 6210, 21000),
+  _GdpArea('Costa Rica', 'CR', 22500, 51100),
+  _GdpArea('Panama', 'PA', 21400, 75400),
+  _GdpArea('Uruguay', 'UY', 28100, 176000),
+  _GdpArea('Jamaica', 'JM', 8420, 10990),
+  _GdpArea('Trinidad and Tobago', 'TT', 19600, 5130),
+  _GdpArea('Guyana', 'GY', 48500, 214970),
+  _GdpArea('Suriname', 'SR', 9430, 163800),
+  _GdpArea('Belize', 'BZ', 8260, 22970),
+  _GdpArea('Bahamas', 'BS', 45600, 13880),
+  _GdpArea('Barbados', 'BB', 29200, 430),
+  _GdpArea('Australia', 'AU', 77600, 7692000),
+  _GdpArea('Papua New Guinea', 'PG', 3430, 462840),
+  _GdpArea('New Zealand', 'NZ', 51700, 268000),
+  _GdpArea('Fiji', 'FJ', 7070, 18270),
 ];
 
 class _CountryBank {
   static Future<List<_CountryStats>>? _cache;
 
   static Future<List<_CountryStats>> load() {
-    return _cache ??= _loadFromAsset();
+    // A failed load must not be remembered, or the game stays broken until the
+    // app restarts.
+    return _cache ??= _loadFromAsset().catchError((Object e) {
+      _cache = null;
+      throw e;
+    });
   }
 
   static Future<List<_CountryStats>> _loadFromAsset() async {
@@ -442,7 +450,7 @@ class _HolRound {
     required this.aIsBigger,
   });
 
-  static _HolRound? generate(List<_CountryStats> pool, _Metric metric, _Difficulty difficulty, Random rng) {
+  static _HolRound? generate(List<_CountryStats> pool, _Metric metric, _Difficulty difficulty, Random rng, QuestionHistory history) {
     final candidates = pool.where((c) => _statFor(c, metric) != null).toList();
     if (candidates.length < 2) return null;
 
@@ -457,6 +465,10 @@ class _HolRound {
     // game gives up with a "not enough data" error even though valid pairs exist.
     _HolRound? picked;
     var seen = 0;
+    final recentList = [for (final k in history.keys) k];
+    final recentRank = {for (var idx = 0; idx < recentList.length; idx++) recentList[idx]: idx};
+    _HolRound? fallback;
+    var fallbackRank = 1 << 30;
     for (var i = 0; i < candidates.length; i++) {
       final ca = candidates[i];
       final sa = _statFor(ca, metric)!;
@@ -470,14 +482,32 @@ class _HolRound {
         final lo = min(sa.value, sb.value);
         final ratio = hi / lo;
         if (ratio < minRatio || ratio >= maxRatio) continue;
+        // Equal values have no right answer.
+        if (sa.value == sb.value) continue;
+        // 2020 arrivals collapsed with the pandemic, so they can't be compared
+        // with an earlier year.
+        if (metric == _Metric.tourismArrivals &&
+            ((sa.year ?? 0) >= 2020) != ((sb.year ?? 0) >= 2020)) {
+          continue;
+        }
 
+        final rank = recentRank['${ca.cc}:${cb.cc}'] ?? recentRank['${cb.cc}:${ca.cc}'];
+        if (rank != null) {
+          if (rank < fallbackRank) {
+            fallbackRank = rank;
+            fallback = _HolRound(a: ca, b: cb, statA: sa, statB: sb, aIsBigger: sa.value > sb.value);
+          }
+          continue;
+        }
         seen++;
         if (rng.nextInt(seen) == 0) {
           picked = _HolRound(a: ca, b: cb, statA: sa, statB: sb, aIsBigger: sa.value >= sb.value);
         }
       }
     }
-    return picked;
+    final result = picked ?? fallback;
+    if (result == null || rng.nextBool()) return result;
+    return _HolRound(a: result.b, b: result.a, statA: result.statB, statB: result.statA, aIsBigger: !result.aIsBigger);
   }
 }
 
@@ -969,29 +999,28 @@ class _DifficultyScreen extends StatelessWidget {
                       ),
                     );
                   }
-                  return FutureBuilder<bool>(
+                  return ValueListenableBuilder<int>(
+                    valueListenable: GameInsaneTrialService.instance.revision,
+                    builder: (context, _, _) => FutureBuilder<bool>(
                     future: GameInsaneTrialService.instance.hasUsedTrial('higher_or_lower'),
                     builder: (context, snapshot) {
                       final trialUsed = snapshot.data ?? false;
                       return _DifficultyCard(
                         difficulty: _Difficulty.insane,
                         locked: trialUsed,
-                        onTap: () async {
+                        onTap: () {
                           if (trialUsed) {
                             SubscriptionSheet.show(context, triggerContext: 'higher_or_lower_insane');
                           } else {
-                            await GameInsaneTrialService.instance.markTrialUsed('higher_or_lower');
-                            if (context.mounted) {
-                              Navigator.push(
-                                context,
-                                MaterialPageRoute(builder: (_) => AnalyticsScreen(name: 'higher_or_lower_lobby', child: _LobbyScreen(metric: metric, difficulty: _Difficulty.insane))),
-                              );
-                            }
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(builder: (_) => AnalyticsScreen(name: 'higher_or_lower_lobby', child: _LobbyScreen(metric: metric, difficulty: _Difficulty.insane))),
+                            );
                           }
                         },
                       );
                     },
-                  );
+                  ));
                 },
               ),
             ],
@@ -1170,13 +1199,28 @@ class _LobbyScreenState extends State<_LobbyScreen> {
     });
   }
 
+  bool _starting = false;
+
   Future<void> _startGame() async {
-    await GameAdService.instance.requestStartGame();
+    if (_starting) return;
+    _starting = true;
+    try {
+      await GameAdService.instance.requestStartGame();
+      if (!mounted) return;
+      if (widget.difficulty == _Difficulty.insane &&
+          !await GameInsaneTrialService.instance.claimRun('higher_or_lower')) {
+        if (mounted) SubscriptionSheet.show(context, triggerContext: 'higher_or_lower_insane');
+        return;
+      }
+    } finally {
+      _starting = false;
+    }
+    if (!mounted) return;
     await Navigator.push(
       context,
       MaterialPageRoute(builder: (_) => AnalyticsScreen(name: 'higher_or_lower_game', child: _GameScreen(metric: widget.metric, difficulty: widget.difficulty))),
     );
-    _reload();
+    if (mounted) _reload();
   }
 
   @override
@@ -1367,7 +1411,7 @@ class _GameScreenState extends State<_GameScreen> {
   _RoundPhase _phase = _RoundPhase.loading;
   String? _loadError;
   double _remaining = _timeLimit;
-  DateTime? _roundStart;
+  final _roundClock = Stopwatch();
 
   _HolRound? _round;
   String? _selectedSide; // 'a' | 'b'
@@ -1386,6 +1430,8 @@ class _GameScreenState extends State<_GameScreen> {
       _phase = _RoundPhase.loading;
       _loadError = null;
     });
+    await QuestionHistory.prepare();
+    if (!mounted) return;
     try {
       final all = await _CountryBank.load();
       if (!mounted) return;
@@ -1408,8 +1454,10 @@ class _GameScreenState extends State<_GameScreen> {
     }
   }
 
+  late final _history = QuestionHistory('hol_${widget.metric.name}_${widget.difficulty.name}');
+
   void _startRound() {
-    final round = _HolRound.generate(_pool, widget.metric, widget.difficulty, _rng);
+    final round = _HolRound.generate(_pool, widget.metric, widget.difficulty, _rng, _history);
     if (round == null) {
       setState(() {
         _phase = _RoundPhase.error;
@@ -1419,13 +1467,14 @@ class _GameScreenState extends State<_GameScreen> {
       });
       return;
     }
+    _history.record('${round.a.cc}:${round.b.cc}', limit: 40);
     setState(() {
       _round = round;
       _selectedSide = null;
       _lastRoundScore = null;
       _remaining = _timeLimit;
       _phase = _RoundPhase.playing;
-      _roundStart = DateTime.now();
+      _roundClock..reset()..start();
     });
     _tick();
   }
@@ -1433,7 +1482,7 @@ class _GameScreenState extends State<_GameScreen> {
   void _tick() {
     Future.delayed(const Duration(milliseconds: 100), () {
       if (!mounted || _phase != _RoundPhase.playing) return;
-      final elapsed = DateTime.now().difference(_roundStart!).inMilliseconds / 1000.0;
+      final elapsed = _roundClock.elapsedMilliseconds / 1000.0;
       final remaining = _timeLimit - elapsed;
       if (remaining <= 0) {
         setState(() => _remaining = 0);
@@ -1447,7 +1496,12 @@ class _GameScreenState extends State<_GameScreen> {
 
   void _onSelect(String side) {
     if (_phase != _RoundPhase.playing) return;
-    final elapsed = DateTime.now().difference(_roundStart!).inMilliseconds / 1000.0;
+    final elapsed = _roundClock.elapsedMilliseconds / 1000.0;
+    if (elapsed >= _timeLimit) {
+      setState(() => _remaining = 0);
+      _reveal(correct: false);
+      return;
+    }
     final pickedBigger = side == 'a' ? _round!.aIsBigger : !_round!.aIsBigger;
 
     int? score;
@@ -1471,6 +1525,8 @@ class _GameScreenState extends State<_GameScreen> {
 
   void _reveal({required bool correct}) {
     setState(() => _phase = _RoundPhase.revealed);
+    // Saved at once: leaving during the reveal must not lose the run.
+    if (!correct || _roundIndex + 1 >= _maxRounds) _save();
     Future.delayed(Duration(milliseconds: correct ? 1600 : 2600), () {
       if (!mounted) return;
       if (!correct) {
@@ -1508,9 +1564,27 @@ class _GameScreenState extends State<_GameScreen> {
         ),
       );
     } catch (_) {}
+    unawaited(GameScoresSyncService.instance.uploadLocalToFirestore());
   }
 
-  void _retry() {
+  bool _starting = false;
+
+  /// Shows an ad that is still due first, so it can't open mid-round.
+  Future<void> _retry() async {
+    if (_starting) return;
+    _starting = true;
+    try {
+      await GameAdService.instance.requestStartGame();
+      if (!mounted) return;
+      if (widget.difficulty == _Difficulty.insane &&
+          !await GameInsaneTrialService.instance.claimRun('higher_or_lower')) {
+        if (mounted) SubscriptionSheet.show(context, triggerContext: 'higher_or_lower_insane');
+        return;
+      }
+    } finally {
+      _starting = false;
+    }
+    if (!mounted) return;
     BannerAds.resultShowing.value = false;
     setState(() {
       _roundIndex = 0;

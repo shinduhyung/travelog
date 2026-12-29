@@ -4,12 +4,12 @@ import 'package:flutter/material.dart';
 import 'package:jidoapp/utils/app_date_picker.dart';
 import 'package:jidoapp/l10n/app_localizations.dart';
 import 'package:provider/provider.dart';
-import 'dart:io';
 import 'package:image_picker/image_picker.dart';
 
 import 'package:jidoapp/models/visit_date_model.dart';
 import 'package:jidoapp/models/unesco_model.dart';
 import 'package:jidoapp/providers/unesco_provider.dart';
+import 'package:jidoapp/utils/visit_photos.dart';
 
 class UnescoVisitEditorCard extends StatefulWidget {
   final String siteName;
@@ -38,6 +38,24 @@ class _UnescoVisitEditorCardState extends State<UnescoVisitEditorCard> {
   int? _year, _month, _day;
   late String _displayTitle, _displayMemo;
   bool _isEditing = false;
+
+  // Date and place ticks are saved at once; Cancel puts these back.
+  late (int?, int?, int?) _dateBefore;
+  late List<String> _detailsBefore;
+  final Set<String> _placesTicked = {};
+
+  void _rememberBefore() {
+    _dateBefore = (widget.visitDate.year, widget.visitDate.month, widget.visitDate.day);
+    _detailsBefore = List.of(widget.visitDate.visitedDetails);
+    _placesTicked.clear();
+  }
+
+  String get _dateText => _year == null
+      ? tr('Add date')
+      : _month == null || _day == null
+          ? [_year, _month].whereType<int>().join('-')
+          : tr('Date: $_year-$_month-$_day');
+
   final ExpansionTileController _expansionTileController = ExpansionTileController();
 
   @override
@@ -51,6 +69,7 @@ class _UnescoVisitEditorCardState extends State<UnescoVisitEditorCard> {
     _year = widget.visitDate.year;
     _month = widget.visitDate.month;
     _day = widget.visitDate.day;
+    _rememberBefore();
     if (_displayTitle.isEmpty && _displayMemo.isEmpty && _currentPhotos.isEmpty) {
       _isEditing = true;
     }
@@ -81,6 +100,25 @@ class _UnescoVisitEditorCardState extends State<UnescoVisitEditorCard> {
   }
 
   void _cancelEditing() {
+    final provider = context.read<UnescoProvider>();
+    final visit = widget.visitDate;
+    final dateChanged = _dateBefore != (visit.year, visit.month, visit.day);
+    if (dateChanged || _detailsBefore.join('\n') != visit.visitedDetails.join('\n')) {
+      for (final place in _placesTicked) {
+        if (provider.isSubLocationVisited(widget.siteName, place)) provider.toggleSubLocation(widget.siteName, place);
+      }
+      visit.year = _dateBefore.$1;
+      visit.month = _dateBefore.$2;
+      visit.day = _dateBefore.$3;
+      provider.updateLandmarkVisit(
+        widget.siteName,
+        widget.index,
+        year: visit.year,
+        month: visit.month,
+        day: visit.day,
+        visitedDetails: List.of(_detailsBefore),
+      );
+    }
     setState(() {
       _titleController.text = _displayTitle;
       _memoController.text  = _displayMemo;
@@ -95,7 +133,7 @@ class _UnescoVisitEditorCardState extends State<UnescoVisitEditorCard> {
   Future<void> _selectDate(BuildContext context) async {
     final p = await showAppDatePicker(
       context: context,
-      initialDate: DateTime(_year ?? DateTime.now().year, _month ?? 1, _day ?? 1),
+      initialDate: _year == null ? DateTime.now() : DateTime(_year!, _month ?? 1, _day ?? 1),
       firstDate: DateTime(1900),
       lastDate: DateTime(2100),
     );
@@ -105,7 +143,7 @@ class _UnescoVisitEditorCardState extends State<UnescoVisitEditorCard> {
   }
 
   void _pickImage(ImageSource source) async {
-    final f = await ImagePicker().pickImage(source: source);
+    final f = await keepPhoto(await ImagePicker().pickImage(source: source));
     if (f != null && mounted) setState(() => _currentPhotos.add(f.path));
   }
 
@@ -117,6 +155,7 @@ class _UnescoVisitEditorCardState extends State<UnescoVisitEditorCard> {
         currentDetails.add(locName);
         if (!provider.isSubLocationVisited(widget.siteName, locName)) {
           provider.toggleSubLocation(widget.siteName, locName);
+          _placesTicked.add(locName);
         }
       }
     } else {
@@ -136,7 +175,7 @@ class _UnescoVisitEditorCardState extends State<UnescoVisitEditorCard> {
         ),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(8),
-          child: Image.file(File(path), fit: BoxFit.cover),
+          child: Image.file(photoFile(path), fit: BoxFit.cover),
         ),
       ),
       if (_isEditing)
@@ -169,11 +208,30 @@ class _UnescoVisitEditorCardState extends State<UnescoVisitEditorCard> {
           overflow: TextOverflow.ellipsis,
           style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
         ),
-        subtitle: Text(
-          tr('Date: $_year-$_month-$_day'),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(color: Colors.grey[600], fontSize: 13),
+        subtitle: InkWell(
+          onTap: () async {
+            final before = (_year, _month, _day);
+            await _selectDate(context);
+            if (!context.mounted || before == (_year, _month, _day)) return;
+            context.read<UnescoProvider>().updateLandmarkVisit(widget.siteName, widget.index, year: _year, month: _month, day: _day);
+          },
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Row(
+              children: [
+                Flexible(
+                  child: Text(
+                    _dateText,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: Colors.grey[600], fontSize: 13),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Icon(Icons.edit_calendar, size: 18, color: themeColor),
+              ],
+            ),
+          ),
         ),
         trailing: IconButton(
           icon: const Icon(Icons.delete_outline, color: Colors.red, size: 22),
@@ -206,7 +264,7 @@ class _UnescoVisitEditorCardState extends State<UnescoVisitEditorCard> {
               if (_isEditing) ...[
                 Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
                   Flexible(
-                    child: Text(tr('Visit Date: $_year-$_month-$_day'),
+                    child: Text(_year == null || _month == null || _day == null ? _dateText : tr('Visit Date: $_year-$_month-$_day'),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
@@ -310,7 +368,10 @@ class _UnescoVisitEditorCardState extends State<UnescoVisitEditorCard> {
                   ),
                 ] else
                   OutlinedButton.icon(
-                    onPressed: () => setState(() => _isEditing = true),
+                    onPressed: () => setState(() {
+                      _rememberBefore();
+                      _isEditing = true;
+                    }),
                     icon: const Icon(Icons.edit, size: 16),
                     label:  Text(tr('Edit Record')),
                     style: OutlinedButton.styleFrom(

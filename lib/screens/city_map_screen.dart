@@ -12,6 +12,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:provider/provider.dart';
 import 'dart:math';
 import 'package:jidoapp/screens/cities_screen.dart';
+import 'package:jidoapp/utils/city_list_v2.dart';
 import 'package:jidoapp/screens/cities_map_share.dart'; // 공유 유틸리티 import
 
 class CityMapScreen extends StatefulWidget {
@@ -157,7 +158,7 @@ class _CityMapScreenState extends State<CityMapScreen> {
                       height: markerSize,
                       point: LatLng(city.latitude, city.longitude),
                       child: Tooltip(
-                        message: city.name,
+                        message: cityLabel(city.name),
                         child: Icon(
                           widget.markerIcon,
                           color: isVisited ? widget.markerColor : widget.markerColor.withOpacity(0.6),

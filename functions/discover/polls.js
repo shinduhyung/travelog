@@ -16,11 +16,25 @@ function user(r){if(!r.auth)throw new HttpsError('unauthenticated','Please sign 
 async function archive(poll,uid,vote){
  await admin.storage().bucket().file(`private/travelog-polls/${poll}/${uid}.json`).save(JSON.stringify({choice:vote.choice,pollId:poll,votedAt:vote.votedAt.toDate().toISOString()}),{resumable:false,contentType:'application/json',metadata:{cacheControl:'private, no-store'}});
 }
+// Votes can't change after release, so each closed poll is tallied and archived
+// once per instance (a minute late, for votes still being saved at the deadline).
+const finalCounts=new Map();
+async function releasedCounts(poll,base,now){
+ const key=`${poll.id}@${poll.releaseAt}`;
+ if(finalCounts.has(key))return finalCounts.get(key);
+ const totals=await Promise.all(poll.options.map(o=>base.where('choice','==',o.code).count().get()));
+ const counts=Object.fromEntries(poll.options.map((o,i)=>[o.code,totals[i].data().count]));
+ if(now>=Date.parse(poll.releaseAt)+60000){
+  finalCounts.set(key,counts);
+  // The archive copy is only for our records: failing to save it must not break the screen.
+  try{await admin.storage().bucket().file(`private/travelog-polls/${poll.id}/results.json`).save(JSON.stringify({counts,releasedAt:poll.releaseAt}),{resumable:false,contentType:'application/json',metadata:{cacheControl:'private, no-store'}});}
+  catch(error){console.warn('Poll result archive failed:',error.code||error.name);}
+ }
+ return counts;
+}
 async function releasedResult(db,poll,uid,now){
  const base=db.collection('travelog_poll_votes').doc(poll.id).collection('votes');
- const [vote,...totals]=await Promise.all([base.doc(uid).get(),...poll.options.map(o=>base.where('choice','==',o.code).count().get())]);
- const counts=Object.fromEntries(poll.options.map((o,i)=>[o.code,totals[i].data().count]));
- await admin.storage().bucket().file(`private/travelog-polls/${poll.id}/results.json`).save(JSON.stringify({counts,releasedAt:poll.releaseAt}),{resumable:false,contentType:'application/json',metadata:{cacheControl:'private, no-store'}});
+ const [vote,counts]=await Promise.all([base.doc(uid).get(),releasedCounts(poll,base,now)]);
  return model.view(poll,vote.data()?.choice,now,counts);
 }
 exports.travelogPoll=onCall(opts,async r=>{

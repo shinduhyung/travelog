@@ -9,11 +9,13 @@ import 'package:jidoapp/models/unesco_renames.dart';
 import 'package:jidoapp/models/visit_date_model.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:jidoapp/services/user_doc_loader.dart';
+import 'package:jidoapp/services/user_records.dart';
+import 'package:jidoapp/utils/record_loading.dart';
+import 'package:jidoapp/utils/record_merge.dart';
 
-class UnescoProvider with ChangeNotifier {
-  final FirebaseFirestore _firestore = FirebaseFirestore.instance;
+class UnescoProvider with ChangeNotifier, RecordLoading {
   final FirebaseAuth _auth = FirebaseAuth.instance;
 
   bool _isLoading = true;
@@ -31,8 +33,10 @@ class UnescoProvider with ChangeNotifier {
 
   int get totalCount => _allSites.length;
 
+  late final Future<void> _firstLoad;
+
   UnescoProvider() {
-    _loadAllData();
+    _firstLoad = _loadAllData();
   }
 
   static void keepNamesInEnglish(Iterable<String> names) =>
@@ -40,6 +44,7 @@ class UnescoProvider with ChangeNotifier {
 
   Future<void> _loadAllData() async {
     _isLoading = true;
+    beginLoading();
     notifyListeners();
     try {
       final String response = await rootBundle.loadString('assets/unesco_landmarks.json');
@@ -59,73 +64,105 @@ class UnescoProvider with ChangeNotifier {
     notifyListeners();
   }
 
+  // 기기 기록을 먼저 읽고, 서버를 읽는 데 성공하면 서버 값으로 바꾼다. 그동안 바꾼 것은
+  // applyLoaded가 읽은 기록 위에 얹는다.
   Future<void> _loadUserData() async {
     final prefs = await SharedPreferences.getInstance();
     final user = _auth.currentUser;
+    applyLoaded(prefs, () => _readRecords(prefs, null), done: user == null);
+    if (user == null) return;
+    notifyListeners();
+    Map<String, dynamic>? server;
+    try {
+      server = (await UserDocLoader.instance.load(user.uid)).data();
+    } catch (e) {
+      if (kDebugMode) print("Failed to sync UNESCO data (Offline or Error): $e");
+    }
+    applyLoaded(prefs, () => _readRecords(prefs, server));
+  }
 
-    if (user != null) {
-      try {
-        // 🔥 FIX: 네트워크 불안정/오프라인 시 무한 대기 방지를 위해 get()에 timeout 설정
-        final doc = await _firestore
-            .collection('users')
-            .doc(user.uid)
-            .get()
-            .timeout(const Duration(seconds: 5));
+  /// await 없이 한 번에 끝나야 한다 (RecordLoading.applyLoaded).
+  void _readRecords(SharedPreferences prefs, Map<String, dynamic>? server) {
+    try {
+      _loadFromLocal(prefs);
+    } catch (e) {
+      if (kDebugMode) print("Failed to load local UNESCO data: $e");
+    }
+    // 서버를 읽었으면 서버 값으로 바꾼다. 합치면 다른 기기에서 지운 것이 되살아난다.
+    if (server == null || !server.keys.any((key) => key.startsWith('unesco_'))) return;
+    try {
+      decodeRecords(server);
+      _saveToLocal(prefs, encodeRecords());
+    } catch (e) {
+      if (kDebugMode) print("Failed to read server UNESCO data: $e");
+    }
+  }
 
-        if (doc.exists) {
-          final data = doc.data();
-          if (data != null) {
-            // 2. 서버 데이터를 로컬 데이터와 병합(Merge)합니다.
-            // 단순히 덮어씌우는 것이 아니라, 양쪽 데이터를 합쳐 데이터 유실을 방지합니다.
+  @override
+  String get recordsName => 'unesco';
 
-            if (data.containsKey('unesco_visited_sites')) {
-              final serverVisited = List<String>.from(data['unesco_visited_sites']);
-              _visitedSites.addAll(serverVisited.map(canonicalUnescoName));
-            }
-            if (data.containsKey('unesco_wishlisted_sites')) {
-              final serverWishlisted = List<String>.from(data['unesco_wishlisted_sites']);
-              _wishlistedSites.addAll(serverWishlisted.map(canonicalUnescoName));
-            }
-            if (data.containsKey('unesco_sub_locations')) {
-              final decoded = json.decode(data['unesco_sub_locations']) as Map<String, dynamic>;
-              _mergeSubLocations(decoded);
-            }
-            if (data.containsKey('unesco_ratings')) {
-              final ratingsMap = canonicalUnescoKeys(Map<String, dynamic>.from(json.decode(data['unesco_ratings'])));
-              for (var site in _allSites) {
-                if (ratingsMap.containsKey(site.name)) {
-                  site.rating = (ratingsMap[site.name] as num).toDouble();
-                }
-              }
-            }
-            if (data.containsKey('unesco_history')) {
-              final historyMap = _canonicalHistory(data['unesco_history']);
-              for (var site in _allSites) {
-                if (historyMap.containsKey(site.name)) {
-                  final List<dynamic> serverVisits = historyMap[site.name];
-                  final List<VisitDate> parsedVisits = serverVisits
-                      .map((v) => VisitDate.fromJson(v as Map<String, dynamic>))
-                      .toList();
+  @override
+  Map<String, Object?> encodeRecords() => {
+        'unesco_visited_sites': _visitedSites.toList(),
+        'unesco_wishlisted_sites': _wishlistedSites.toList(),
+        'unesco_sub_locations': json.encode(
+            _visitedSubLocations.map((key, value) => MapEntry(key, value.toList()))),
+        'unesco_ratings': json.encode({
+          for (var site in _allSites)
+            if (site.rating != null && site.rating! > 0) site.name: site.rating!
+        }),
+        'unesco_history': json.encode({
+          for (var site in _allSites)
+            if (site.visitDates.isNotEmpty)
+              site.name: site.visitDates.map((d) => d.toJson()).toList()
+        }),
+      };
 
-                  // 중복을 피하기 위해 날짜와 제목이 같은 기록이 없을 때만 추가하거나,
-                  // 서버 데이터를 우선하여 리스트를 재구성합니다.
-                  if (site.visitDates.isEmpty) {
-                    site.visitDates = parsedVisits;
-                  }
-                }
-              }
-            }
+  @override
+  void decodeRecords(Map<String, Object?> values) {
+    _clearUserData();
+    if (values['unesco_visited_sites'] case final List list) {
+      _visitedSites.addAll(List<String>.from(list).map(canonicalUnescoName));
+    }
+    if (values['unesco_wishlisted_sites'] case final List list) {
+      _wishlistedSites.addAll(List<String>.from(list).map(canonicalUnescoName));
+    }
+    if (values['unesco_sub_locations'] case final String text) {
+      _mergeSubLocations(json.decode(text) as Map<String, dynamic>);
+    }
+    if (values['unesco_ratings'] case final String text) _applyRatings(text);
+    if (values['unesco_history'] case final String text) _applyHistory(text);
+  }
 
-            // 3. 병합된 최신 데이터를 로컬과 서버에 다시 저장하여 상태를 동기화합니다.
-            await _saveToLocal(prefs);
-            await _syncAllToFirestore(); // 내부적으로 await 하지 않고 백그라운드 처리됨
-          }
-        } else {
-          // 서버에 문서가 없으면 로컬 데이터를 서버에 최초 업로드합니다.
-          await _syncAllToFirestore();
-        }
-      } catch (e) {
-        if (kDebugMode) print("Failed to sync UNESCO data (Offline or Error): $e");
+  @override
+  void saveRecords(Set<String> changed) => _syncAllToFirestore();
+
+  void _clearUserData() {
+    _visitedSites.clear();
+    _wishlistedSites.clear();
+    _visitedSubLocations.clear();
+    for (var site in _allSites) {
+      site.visitDates = [];
+      site.rating = null;
+    }
+  }
+
+  void _applyRatings(String encoded) {
+    final ratingsMap = canonicalUnescoKeys(Map<String, dynamic>.from(json.decode(encoded)));
+    for (var site in _allSites) {
+      if (ratingsMap.containsKey(site.name)) {
+        site.rating = (ratingsMap[site.name] as num).toDouble();
+      }
+    }
+  }
+
+  void _applyHistory(String encoded) {
+    final historyMap = _canonicalHistory(encoded);
+    for (var site in _allSites) {
+      if (historyMap.containsKey(site.name)) {
+        site.visitDates = (historyMap[site.name] as List)
+            .map((visitJson) => VisitDate.fromJson(visitJson as Map<String, dynamic>))
+            .toList();
       }
     }
   }
@@ -173,84 +210,31 @@ class UnescoProvider with ChangeNotifier {
     }
 
     final ratingsJson = prefs.getString('unesco_site_ratings');
-    if (ratingsJson != null) {
-      final ratingsMap = canonicalUnescoKeys(Map<String, dynamic>.from(json.decode(ratingsJson)));
-      for (var site in _allSites) {
-        if (ratingsMap.containsKey(site.name)) {
-          site.rating = (ratingsMap[site.name] as num).toDouble();
-        }
-      }
-    }
+    if (ratingsJson != null) _applyRatings(ratingsJson);
 
     final historyJson = prefs.getString('unesco_site_visit_history');
-    if (historyJson != null) {
-      final historyMap = _canonicalHistory(historyJson);
-      for (var site in _allSites) {
-        if (historyMap.containsKey(site.name)) {
-          site.visitDates = (historyMap[site.name] as List)
-              .map((visitJson) => VisitDate.fromJson(visitJson as Map<String, dynamic>))
-              .toList();
-        }
-      }
-    }
+    if (historyJson != null) _applyHistory(historyJson);
   }
 
   // 로컬 저장소를 한 번에 업데이트하는 헬퍼 메서드
-  Future<void> _saveToLocal(SharedPreferences prefs) async {
-    await prefs.setStringList('visited_unesco_sites', _visitedSites.toList());
-    await prefs.setStringList('wishlisted_unesco_sites', _wishlistedSites.toList());
-
-    final subLocsEncoded = _visitedSubLocations.map((key, value) => MapEntry(key, value.toList()));
-    await prefs.setString('visited_unesco_sub_locations', json.encode(subLocsEncoded));
-
-    final ratingsMap = { for (var site in _allSites) if (site.rating != null && site.rating! > 0) site.name: site.rating! };
-    await prefs.setString('unesco_site_ratings', json.encode(ratingsMap));
-
-    final historyMap = {
-      for (var site in _allSites)
-        if (site.visitDates.isNotEmpty)
-          site.name: site.visitDates.map((d) => d.toJson()).toList()
-    };
-    await prefs.setString('unesco_site_visit_history', json.encode(historyMap));
-  }
+  Future<void> _saveToLocal(SharedPreferences prefs, Map<String, Object?> values) => Future.wait([
+        for (final entry in values.entries)
+          if (entry.value case final List list)
+            prefs.setStringList(recordFieldByName[entry.key]!.key, list.cast<String>())
+          else
+            prefs.setString(recordFieldByName[entry.key]!.key, entry.value as String),
+      ]);
 
   // 모든 유저 데이터를 하나의 Map으로 묶어 Firestore에 단일 호출로 저장합니다.
   Future<void> _syncAllToFirestore() async {
+    if (holdSave()) return;
+    final prefs = await SharedPreferences.getInstance();
+    final values = encodeRecords();
+    await _saveToLocal(prefs, values); // 로컬 저장까지는 확실하게 완료를 대기
+
     final user = _auth.currentUser;
     if (user == null) return;
-
-    final prefs = await SharedPreferences.getInstance();
-    await _saveToLocal(prefs); // 로컬 저장까지는 확실하게 완료를 대기
-
-    final subLocsEncoded = _visitedSubLocations.map((key, value) => MapEntry(key, value.toList()));
-    final ratingsMap = { for (var site in _allSites) if (site.rating != null && site.rating! > 0) site.name: site.rating! };
-    final historyMap = {
-      for (var site in _allSites)
-        if (site.visitDates.isNotEmpty)
-          site.name: site.visitDates.map((d) => d.toJson()).toList()
-    };
-
-    try {
-      // 🔥 FIX: await 제거!
-      // Firestore의 쓰기(set) 작업은 오프라인일 때 무한 대기하므로, 완료를 기다리지 않고 Firebase 백그라운드 큐에 맡깁니다.
-      _firestore.collection('users').doc(user.uid).set({
-        'unesco_visited_sites': _visitedSites.toList(),
-        'unesco_wishlisted_sites': _wishlistedSites.toList(),
-        'unesco_sub_locations': json.encode(subLocsEncoded),
-        'unesco_ratings': json.encode(ratingsMap),
-        'unesco_history': json.encode(historyMap),
-        'lastUpdated': FieldValue.serverTimestamp(),
-      }, SetOptions(merge: true)).catchError((e) {
-        if (kDebugMode) print("Firestore background sync error: $e");
-      });
-    } catch (e) {
-      if (kDebugMode) print("Firestore sync dispatch failed: $e");
-    }
-  }
-
-  // 기존 개별 저장 메서드들이 이제 공통 동기화 로직을 호출하도록 변경합니다.
-  Future<void> _saveAllUserData() async {
-    await _syncAllToFirestore();
+    UserRecords.instance.write(user.uid, values);
   }
 
   bool isSubLocationVisited(String siteName, String subLocName) {
@@ -408,21 +392,10 @@ class UnescoProvider with ChangeNotifier {
   }
   // ─── 케이스 2: Firestore 데이터로 로컬 덮어씌우기 ──────────────────────
   Future<void> reloadFromServer() async {
-    // 방문 데이터 초기화 후 서버에서 재로드
-    _visitedSites.clear();
-    _wishlistedSites.clear();
-    _visitedSubLocations.clear();
-    for (var site in _allSites) {
-      site.visitDates.clear();
-      site.rating = null;
-    }
+    await restartLoading(_firstLoad);
     await _loadUserData();
     notifyListeners();
   }
 
-  // ─── 케이스 1: 로컬 데이터를 Firestore로 업로드 ─────────────────────────
-  Future<void> uploadLocalToFirestore() async {
-    await _syncAllToFirestore();
-  }
 
 }

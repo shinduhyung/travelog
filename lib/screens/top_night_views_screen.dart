@@ -121,7 +121,7 @@ class _TopNightViewsScreenState extends State<TopNightViewsScreen> {
       return;
     }
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(tr('${view.name} details not found in database'))),
+      SnackBar(content: Text(tr('${view.name} details not found in database', entities: [view.name]))),
     );
   }
 

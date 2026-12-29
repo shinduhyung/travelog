@@ -41,16 +41,12 @@
 //   (_RevealGameScreenState) doesn't care what hint 4 renders as, only that
 //   _RevealEntry.flagEmoji returns *something* to show.
 
+import 'question_history.dart';
 import 'dart:convert';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:jidoapp/l10n/app_localizations.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-
-import 'dart:math';
-
-import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 // ============================================================================
@@ -1066,6 +1062,8 @@ class _RevealLobbyScreenState extends State<_RevealLobbyScreen> {
   }
 
   Future<void> _startGame() async {
+    await QuestionHistory.prepare();
+    if (!mounted) return;
     await Navigator.push(
       context,
       MaterialPageRoute(builder: (_) => _RevealGameScreen(mode: widget.mode)),
@@ -1270,7 +1268,7 @@ class _RevealGameScreenState extends State<_RevealGameScreen> {
   static const int _choicesPerRound = 6;
   static const List<int> _scoreByHintLevel = [0, 1000, 700, 400, 100]; // index by hintLevel (1..4)
 
-  late final List<_RevealEntry> _rounds;
+  late List<_RevealEntry> _rounds;
   late final int _maxRounds;
 
   int _roundIndex = 0;
@@ -1293,12 +1291,15 @@ class _RevealGameScreenState extends State<_RevealGameScreen> {
     super.initState();
     final pool = List<_RevealEntry>.from(widget.mode.pool)..shuffle();
     _maxRounds = min(_maxRoundsCap, pool.length);
-    _rounds = pool.take(_maxRounds).toList();
+    _rounds = _history.draw(pool, _maxRounds, (q) => q.name);
     _choices = [];
     _startRound();
   }
 
+  late final _history = QuestionHistory(widget.mode.storageKey);
+
   void _startRound() {
+    _history.record(_current.name, limit: 25);
     final others = widget.mode.pool.where((c) => c.name != _current.name).toList()..shuffle();
     final choices = [_current, ...others.take(_choicesPerRound - 1)]..shuffle();
     setState(() {
@@ -1331,6 +1332,7 @@ class _RevealGameScreenState extends State<_RevealGameScreen> {
         }
         _phase = _RoundPhase.revealed;
       });
+      if (_roundIndex + 1 >= _maxRounds) _saveRecord();
       Future.delayed(const Duration(milliseconds: 1300), () {
         if (!mounted) return;
         if (_roundIndex + 1 >= _maxRounds) {
@@ -1378,7 +1380,7 @@ class _RevealGameScreenState extends State<_RevealGameScreen> {
       _bestPerfectStreak = 0;
       _recorded = false;
       _phase = _RoundPhase.playing;
-      _rounds.shuffle();
+      _rounds = _history.draw(List.of(widget.mode.pool)..shuffle(), _maxRounds, (q) => q.name);
     });
     _startRound();
   }

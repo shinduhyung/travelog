@@ -8,6 +8,9 @@ import 'package:intl/intl.dart';
 import 'package:jidoapp/models/airline_model.dart';
 import 'package:jidoapp/providers/airline_provider.dart';
 import 'package:jidoapp/screens/add_flight_log_screen.dart';
+import 'package:jidoapp/utils/flight_input.dart';
+import 'package:jidoapp/widgets/flight_design/airline_banner.dart';
+import 'package:jidoapp/widgets/flight_design/flight_parts.dart' show FlownFlights;
 import 'package:provider/provider.dart';
 import 'package:flutter_rating_bar/flutter_rating_bar.dart';
 import 'flight_connection_screen.dart';
@@ -50,12 +53,12 @@ class _AirlineDetailScreenState extends State<AirlineDetailScreen> {
         try {
           airline = airlineProvider.airlines.firstWhere((a) => a.name == widget.airlineName);
         } catch (e) {
-          return  Scaffold(body: Center(child: Text(tr("Airline not found."))));
+          return  Scaffold(appBar: AppBar(), body: Center(child: Text(tr("Airline not found."))));
         }
 
         final themeColor = colorFromHex(airline.themeColorHex, fallback: Colors.green.shade800);
-        // 얼라이언스 정보 가져오기 (Provider에 정의된 맵 활용 가정, 없으면 null)
-        final allianceName = airlineAlliances[airline.name];
+        // 얼라이언스 정보 가져오기 (없으면 null)
+        final allianceName = allianceOf(airline);
 
         return Scaffold(
           backgroundColor: Colors.white,
@@ -146,7 +149,7 @@ class _AirlineDetailScreenState extends State<AirlineDetailScreen> {
             border: Border.all(color: Colors.grey[100]!),
           ),
           child: Image.asset(
-            'assets/avcodes_banners/${airline.code3}.png',
+            airlineBannerPath(airline),
             fit: BoxFit.contain,
             errorBuilder: (context, error, stackTrace) {
               return Icon(
@@ -331,15 +334,25 @@ class _AirlineDetailScreenState extends State<AirlineDetailScreen> {
         return dateB.compareTo(dateA);
       });
 
+    final now = DateTime.now();
+    final endOfToday = DateTime(now.year, now.month, now.day, 23, 59, 59);
+    final itineraryMap = {
+      for (final i in airlineProvider.itineraries) i.id: i,
+    };
     final Set<String> processedItineraryIds = {};
-    final totalCashSpent = airline.logs.where((l) {
-      if (l.isCanceled || l.ticketPrice == null || l.isMileageTicket) return false;
-      if (l.itineraryId != null) {
-        if (processedItineraryIds.contains(l.itineraryId!)) return false;
-        processedItineraryIds.add(l.itineraryId!);
+    final totalCashSpent = airline.logs.fold<double>(0.0, (sum, l) {
+      if (l.isCanceled) return sum;
+      final d = DateTime.tryParse(l.date);
+      if (d != null && d.isAfter(endOfToday)) return sum;
+      final itinerary = l.itineraryId != null ? itineraryMap[l.itineraryId] : null;
+      final isMileage = itinerary?.isMileageTicket ?? l.isMileageTicket;
+      final price = itinerary != null ? itinerary.ticketPrice : l.ticketPrice;
+      if (isMileage || price == null) return sum;
+      if (l.itineraryId != null && !processedItineraryIds.add(l.itineraryId!)) {
+        return sum;
       }
-      return true;
-    }).fold(0.0, (sum, l) => sum + l.ticketPrice!);
+      return sum + price;
+    });
 
     final numberFormatter = NumberFormat('#,##0');
 
@@ -358,7 +371,7 @@ class _AirlineDetailScreenState extends State<AirlineDetailScreen> {
               child: FittedBox(
                 fit: BoxFit.scaleDown,
                 child: Text(
-                  tr('Total Flights: ${airline.totalTimes}'),
+                  tr('Total Flights: ${airline.flownTimes}'),
                   maxLines: 1,
                   style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.grey.shade600),
                 ),
@@ -428,23 +441,21 @@ class _AirlineDetailScreenState extends State<AirlineDetailScreen> {
     }).map((log) => {'date': DateTime.tryParse(log.upgradeDate ?? ''), 'data': log, 'type': 'upgrade'});
     combinedUsageHistory.addAll(mileageUpgrades);
 
-    combinedUsageHistory.removeWhere((item) => item['date'] == null);
-    combinedUsageHistory.sort((a, b) => (b['date'] as DateTime).compareTo(a['date'] as DateTime));
+    combinedUsageHistory.sort((a, b) {
+      final dateA = a['date'] as DateTime?;
+      final dateB = b['date'] as DateTime?;
+      if (dateA == null || dateB == null) {
+        return (dateA == null ? 1 : 0) - (dateB == null ? 1 : 0);
+      }
+      return dateB.compareTo(dateA);
+    });
 
+    // 통합 발권은 모든 구간이 같은 총액을 가지므로 한 번만 더한다.
+    final countedItineraryIds = <String>{};
     final double totalTicketMiles = combinedUsageHistory.where((i) => i['type'] == 'ticket').fold(0.0, (prev, i) {
       final log = i['data'] as FlightLog;
-      if (log.itineraryId != null) {
-        try {
-          final itineraryFirstLogDate = airlineProvider.itineraries.firstWhere((it) => it.id == log.itineraryId).flightLogIds
-              .map((id) => airlineProvider.getFlightLogById(id)).whereType<FlightLog>()
-              .map((l) => DateTime.tryParse(l.date ?? '')).whereType<DateTime>().first;
-          if (i['date'] == itineraryFirstLogDate) {
-            return prev + (log.ticketPrice ?? 0.0);
-          }
-          return prev;
-        } catch (e) {
-          return prev + (log.ticketPrice ?? 0.0);
-        }
+      if (log.itineraryId != null && !countedItineraryIds.add(log.itineraryId!)) {
+        return prev;
       }
       return prev + (log.ticketPrice ?? 0.0);
     });
@@ -574,7 +585,7 @@ class _AirlineDetailScreenState extends State<AirlineDetailScreen> {
             ),
             ElevatedButton(
               onPressed: () {
-                final newBalance = double.tryParse(mileageController.text);
+                final newBalance = parseAmount(mileageController.text);
                 if (newBalance != null) {
                   provider.updateAirlineMileageBalance(airline.name, newBalance);
                 }
@@ -636,7 +647,7 @@ class _AirlineDetailScreenState extends State<AirlineDetailScreen> {
 
   void _showFlightSelectionForUpgrade(BuildContext context, String currentAirlineName) {
     final provider = Provider.of<AirlineProvider>(context, listen: false);
-    final upgradeableClasses = ['Economy', 'Premium Economy', 'Business'];
+    final upgradeableClasses = ['Economy', 'Premium Economy', 'Business', 'Unknown', null];
     final allFlights = provider.allFlightLogs.where((log) => !log.isCanceled && upgradeableClasses.contains(log.seatClass)).toList();
 
     final flightsByCurrentAirline = allFlights.where((log) => log.airlineName == currentAirlineName).toList();
@@ -788,6 +799,7 @@ class _AirlineDetailScreenState extends State<AirlineDetailScreen> {
                     },
                   ),
                   DropdownButtonFormField<String>(
+                    borderRadius: BorderRadius.circular(16),
                     isExpanded: true,
                     value: selectedCategory,
                     hint:  Text(tr('Category'), maxLines: 1, overflow: TextOverflow.ellipsis),
@@ -804,7 +816,9 @@ class _AirlineDetailScreenState extends State<AirlineDetailScreen> {
                     controller: milesController,
                     decoration:  InputDecoration(labelText: tr('Miles Used'), icon: Icon(Icons.star)),
                     keyboardType: TextInputType.number,
-                    validator: (val) => val == null || val.isEmpty ? tr('Required') : null,
+                    validator: (val) => val == null || val.isEmpty
+                        ? tr('Required')
+                        : parseAmount(val) == null ? tr('Invalid Input') : null,
                   ),
                   TextFormField(
                     controller: vatController,
@@ -827,8 +841,8 @@ class _AirlineDetailScreenState extends State<AirlineDetailScreen> {
                     date: dateController.text,
                     description: descriptionController.text,
                     category: selectedCategory!,
-                    miles: double.tryParse(milesController.text) ?? 0,
-                    cashAmount: double.tryParse(vatController.text),
+                    miles: parseAmount(milesController.text) ?? 0,
+                    cashAmount: parseAmount(vatController.text),
                   );
                   provider.addOtherMileageUsage(widget.airlineName, newUsage);
                   Navigator.pop(ctx);
@@ -915,7 +929,7 @@ class _AirlineDetailScreenState extends State<AirlineDetailScreen> {
 
   Widget _buildMileageLogCard(FlightLog log) {
     final numberFormatter = NumberFormat('#,##0');
-    final isDifferentOperator = log.airlineName != log.mileageAirline;
+    final isDifferentOperator = log.mileageAirline != null && log.airlineName != log.mileageAirline;
     return Card(
       margin: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
       elevation: 2,

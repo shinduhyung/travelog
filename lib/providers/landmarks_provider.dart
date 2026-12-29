@@ -1,5 +1,6 @@
 // lib/providers/landmarks_provider.dart
 
+import 'package:jidoapp/trips/trip_landmarks.dart';
 import 'package:jidoapp/l10n/app_localizations.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -12,12 +13,12 @@ import 'package:jidoapp/providers/city_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 // Firebase Imports
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:jidoapp/services/user_doc_loader.dart';
+import 'package:jidoapp/services/user_records.dart';
+import 'package:jidoapp/utils/record_loading.dart';
 
-class LandmarksProvider with ChangeNotifier {
-  final FirebaseFirestore _firestore = FirebaseFirestore.instance;
+class LandmarksProvider with ChangeNotifier, RecordLoading {
   final FirebaseAuth _auth = FirebaseAuth.instance;
 
   bool _isLoading = true;
@@ -35,10 +36,8 @@ class LandmarksProvider with ChangeNotifier {
   bool get isLoading => _isLoading;
   List<Landmark> get allLandmarks => _allLandmarks;
 
-  /// Single words (Palace, Volcano, Amber) are also interface words.
   static void keepNamesInEnglish(Iterable<String> names) =>
-      AppLocale.instance.keepInEnglish(
-          names.where((name) => name.contains(' ') && name != 'Cable Cars'));
+      AppLocale.instance.keepInEnglish(names);
   Set<String> get visitedLandmarks => _visitedLandmarks;
   Set<String> get visitedSubLocations => _visitedSubLocations;
   Set<String> get wishlistedLandmarks => _wishlistedLandmarks;
@@ -67,8 +66,10 @@ class LandmarksProvider with ChangeNotifier {
     }).toList ();
   }
 
+  late final Future<void> _firstLoad;
+
   LandmarksProvider () {
-    _loadAllData ();
+    _firstLoad = _loadAllData ();
   }
 
   void updateProviders (CountryProvider countryProvider, CityProvider cityProvider) {
@@ -84,6 +85,7 @@ class LandmarksProvider with ChangeNotifier {
   Future<void> _loadAllData () async {
     print ('[DEBUG_LANDMARKS] _loadAllData started. Setting _isLoading = true');
     _isLoading = true;
+    beginLoading ();
     notifyListeners ();
 
     List<dynamic> globalRankData = [];
@@ -96,6 +98,7 @@ class LandmarksProvider with ChangeNotifier {
 
       _allLandmarks = (data as List).map ((json) => Landmark.fromJson (json)).toList ();
       keepNamesInEnglish(_allLandmarks.map((l) => l.name));
+      TripLandmarks.source = _allLandmarks;
       print ('[DEBUG_LANDMARKS] Loaded ${_allLandmarks.length} landmarks info.');
 
 // 2. 새로운 Global Rank 데이터 로드 및 적용
@@ -348,177 +351,164 @@ class LandmarksProvider with ChangeNotifier {
     }
   }
 
+  // 기기 기록을 먼저 읽고, 서버를 읽는 데 성공하면 서버 값으로 바꾼다. 그동안 바꾼 것은
+  // applyLoaded가 읽은 기록 위에 얹는다.
   Future<void> _loadUserData () async {
     final prefs = await SharedPreferences.getInstance ();
     final user = _auth.currentUser;
-
-    if (user != null) {
-      try {
-        final doc = await UserDocLoader.instance.load(user.uid);
-        if (doc.exists) {
-          final data = doc.data ();
-          if (data != null) {
-            if (data.containsKey ('landmark_ratings')) {
-              await prefs.setString ('landmark_ratings', data['landmark_ratings']);
-            }
-            if (data.containsKey ('visited_landmarks')) {
-              final List<dynamic> visitedList = data['visited_landmarks'];
-              await prefs.setStringList ('visited_landmarks', visitedList.cast<String> ());
-            }
-            if (data.containsKey ('visited_landmark_sublocations')) {
-              final List<dynamic> subLocList = data['visited_landmark_sublocations'];
-              await prefs.setStringList ('visited_landmark_sublocations', subLocList.cast<String> ());
-            }
-            if (data.containsKey ('wishlisted_landmarks')) {
-              final List<dynamic> wishList = data['wishlisted_landmarks'];
-              await prefs.setStringList ('wishlisted_landmarks', wishList.cast<String> ());
-            }
-            if (data.containsKey ('landmark_visit_history')) {
-              await prefs.setString ('landmark_visit_history', data['landmark_visit_history']);
-            }
-            _loadFromLocal (prefs);
-          }
-        } else {
-          _loadFromLocal (prefs);
-        }
-      } catch (e) {
-        print ('Error loading user data from Firestore: $e');
-        _loadFromLocal (prefs);
-      }
-    } else {
-      _loadFromLocal (prefs);
+    applyLoaded (prefs, () => _readRecords (prefs, null), done: user == null);
+    if (user == null) return;
+    notifyListeners ();
+    Map<String, dynamic>? server;
+    try {
+      server = (await UserDocLoader.instance.load(user.uid)).data ();
+    } catch (e) {
+      print ('Error loading user data from Firestore: $e');
     }
+    applyLoaded (prefs, () => _readRecords (prefs, server));
   }
 
-  void _loadFromLocal (SharedPreferences prefs) {
-    final ratingsJson = prefs.getString ('landmark_ratings');
-    if (ratingsJson != null) {
-      final ratingsMap = mergeLandmarkRatings(
-        Map<String, double>.from(json.decode(ratingsJson)),
-      );
-      for (var landmark in _allLandmarks) {
-        if (ratingsMap.containsKey (landmark.name)) {
-          landmark.rating = ratingsMap[landmark.name];
-        }
+  /// await 없이 한 번에 끝나야 한다 (RecordLoading.applyLoaded).
+  void _readRecords (SharedPreferences prefs, Map<String, dynamic>? server) {
+    final values = <String, Object?>{};
+    for (final field in encodeRecords ().keys) {
+      values[field] = prefs.get (field);
+      final fromServer = server?[field];
+      if (fromServer is String) {
+        prefs.setString (field, fromServer);
+        values[field] = fromServer;
+      } else if (fromServer is List) {
+        prefs.setStringList (field, fromServer.cast<String> ());
+        values[field] = fromServer;
       }
     }
+    decodeRecords (values);
+  }
 
-    final visited = prefs.getStringList ('visited_landmarks');
-    if (visited != null) {
-      _visitedLandmarks = visited.map(canonicalLandmarkName).toSet();
-    }
+  @override
+  String get recordsName => 'landmark';
 
-    final visitedSub = prefs.getStringList ('visited_landmark_sublocations');
-    if (visitedSub != null) {
-      _visitedSubLocations = visitedSub.map(canonicalLandmarkSubLocationKey).toSet();
-    }
+  @override
+  Map<String, Object?> encodeRecords () => {
+        'visited_landmarks': _visitedLandmarks.toList (),
+        'visited_landmark_sublocations': _visitedSubLocations.toList (),
+        'wishlisted_landmarks': _wishlistedLandmarks.toList (),
+        'landmark_ratings': _encodeRatings (),
+        'landmark_visit_history': _encodeVisitHistory (),
+      };
 
-    final wishlisted = prefs.getStringList ('wishlisted_landmarks');
-    if (wishlisted != null) {
-      _wishlistedLandmarks = wishlisted.map(canonicalLandmarkName).toSet();
-    }
+  @override
+  void decodeRecords (Map<String, Object?> values) {
+    Set<String> names (String field, String Function(String) canonical) => {
+          for (final name in values[field] as List? ?? const []) canonical ('$name'),
+        };
+    _visitedLandmarks = names ('visited_landmarks', canonicalLandmarkName);
+    _visitedSubLocations =
+        names ('visited_landmark_sublocations', canonicalLandmarkSubLocationKey);
+    _wishlistedLandmarks = names ('wishlisted_landmarks', canonicalLandmarkName);
 
-    final historyJson = prefs.getString ('landmark_visit_history');
-    if (historyJson != null) {
-      final historyMap = mergeLandmarkVisitHistory(
-        Map<String, List<dynamic>>.from(json.decode(historyJson)),
-      );
-      for (var landmark in _allLandmarks) {
-        if (historyMap.containsKey (landmark.name)) {
-          landmark.visitDates = historyMap[landmark.name]!;
-        }
-      }
-    }
-
-// visitDates 있는 항목을 _visitedLandmarks에 추가 (clear 없이 — 기존 set 유지)
+    final ratings = mergeLandmarkRatings ({
+      for (final e in (json.decode (values['landmark_ratings'] as String? ?? '{}') as Map).entries)
+        '${e.key}': (e.value as num).toDouble (),
+    });
+    final history = mergeLandmarkVisitHistory (Map<String, List<dynamic>>.from (
+        json.decode (values['landmark_visit_history'] as String? ?? '{}')));
     for (var landmark in _allLandmarks) {
-      if (landmark.visitDates.isNotEmpty) {
-        _visitedLandmarks.add (landmark.name);
-      }
+      landmark.rating = ratings[landmark.name];
+      landmark.visitDates = history[landmark.name] ?? [];
+      // 날짜가 있는 곳은 방문한 곳이다.
+      if (landmark.visitDates.isNotEmpty) _visitedLandmarks.add (landmark.name);
     }
   }
 
-  Future<void> _saveAllUserData () async {
-    await _saveLandmarkRatings ();
-    await _saveVisitedLandmarks ();
-    await _saveVisitedSubLocations ();
-    await _saveWishlistedLandmarks ();
-    await _saveVisitHistory ();
+  @override
+  void saveRecords (Set<String> changed) {
+    if (changed.contains ('visited_landmarks')) _saveVisitedLandmarks ();
+    if (changed.contains ('visited_landmark_sublocations')) _saveVisitedSubLocations ();
+    if (changed.contains ('wishlisted_landmarks')) _saveWishlistedLandmarks ();
+    if (changed.contains ('landmark_ratings')) _saveLandmarkRatings ();
+    if (changed.contains ('landmark_visit_history')) _saveVisitHistory ();
   }
+
+  String _encodeRatings () => json.encode ({
+        for (var landmark in _allLandmarks)
+          if (landmark.rating != null && landmark.rating! > 0)
+            landmark.name: landmark.rating!
+      });
+
+  String _encodeVisitHistory () => json.encode ({
+        for (var landmark in _allLandmarks)
+          if (landmark.visitDates.isNotEmpty)
+            landmark.name: landmark.visitDates.map ((d) => d.toJson ()).toList ()
+      });
 
   Future<void> _saveVisitedLandmarks () async {
+    if (holdSave ()) return;
     final prefs = await SharedPreferences.getInstance ();
     final list = _visitedLandmarks.toList ();
     await prefs.setStringList ('visited_landmarks', list);
 
     final user = _auth.currentUser;
     if (user != null) {
-      await _firestore.collection ('users').doc (user.uid).set ({
+      UserRecords.instance.write (user.uid, {
         'visited_landmarks': list,
-        'lastUpdated': FieldValue.serverTimestamp (),
-      }, SetOptions (merge: true));
+      });
     }
   }
 
   Future<void> _saveVisitedSubLocations () async {
+    if (holdSave ()) return;
     final prefs = await SharedPreferences.getInstance ();
     final list = _visitedSubLocations.toList ();
     await prefs.setStringList ('visited_landmark_sublocations', list);
 
     final user = _auth.currentUser;
     if (user != null) {
-      await _firestore.collection ('users').doc (user.uid).set ({
+      UserRecords.instance.write (user.uid, {
         'visited_landmark_sublocations': list,
-      }, SetOptions (merge: true));
+      });
     }
   }
 
   Future<void> _saveWishlistedLandmarks () async {
+    if (holdSave ()) return;
     final prefs = await SharedPreferences.getInstance ();
     final list = _wishlistedLandmarks.toList ();
     await prefs.setStringList ('wishlisted_landmarks', list);
 
     final user = _auth.currentUser;
     if (user != null) {
-      await _firestore.collection ('users').doc (user.uid).set ({
+      UserRecords.instance.write (user.uid, {
         'wishlisted_landmarks': list,
-      }, SetOptions (merge: true));
+      });
     }
   }
 
   Future<void> _saveLandmarkRatings () async {
+    if (holdSave ()) return;
     final prefs = await SharedPreferences.getInstance ();
-    final ratingsMap = {
-      for (var landmark in _allLandmarks)
-        if (landmark.rating != null && landmark.rating! > 0)
-          landmark.name: landmark.rating!
-    };
-    final jsonStr = json.encode (ratingsMap);
+    final jsonStr = _encodeRatings ();
     await prefs.setString ('landmark_ratings', jsonStr);
 
     final user = _auth.currentUser;
     if (user != null) {
-      await _firestore.collection ('users').doc (user.uid).set ({
+      UserRecords.instance.write (user.uid, {
         'landmark_ratings': jsonStr,
-      }, SetOptions (merge: true));
+      });
     }
   }
 
   Future<void> _saveVisitHistory () async {
+    if (holdSave ()) return;
     final prefs = await SharedPreferences.getInstance ();
-    final historyMap = {
-      for (var landmark in _allLandmarks)
-        if (landmark.visitDates.isNotEmpty)
-          landmark.name: landmark.visitDates.map ((d) => d.toJson ()).toList ()
-    };
-    final jsonStr = json.encode (historyMap);
+    final jsonStr = _encodeVisitHistory ();
     await prefs.setString ('landmark_visit_history', jsonStr);
 
     final user = _auth.currentUser;
     if (user != null) {
-      await _firestore.collection ('users').doc (user.uid).set ({
+      UserRecords.instance.write (user.uid, {
         'landmark_visit_history': jsonStr,
-      }, SetOptions (merge: true));
+      });
     }
   }
 
@@ -560,9 +550,9 @@ class LandmarksProvider with ChangeNotifier {
 
       landmark.visitDates.insert (0, newVisit);
       _visitedLandmarks.add (landmarkName);
+      notifyListeners ();
       await _saveVisitHistory ();
       await _saveVisitedLandmarks ();
-      notifyListeners ();
 
     } catch (e) {
       print ('Error adding visit date: $e');
@@ -577,9 +567,9 @@ class LandmarksProvider with ChangeNotifier {
         if (landmark.visitDates.isEmpty) {
           _visitedLandmarks.remove (landmarkName);
         }
+        notifyListeners ();
         await _saveVisitHistory ();
         await _saveVisitedLandmarks ();
-        notifyListeners ();
       }
     } catch (e) {
       print ('Error removing visit date: $e');
@@ -625,8 +615,8 @@ class LandmarksProvider with ChangeNotifier {
             return dateB.compareTo (dateA);
           });
         }
-        await _saveVisitHistory ();
         notifyListeners ();
+        await _saveVisitHistory ();
       }
     } catch (e) {
       print ('Error updating landmark visit: $e');
@@ -699,57 +689,11 @@ class LandmarksProvider with ChangeNotifier {
   }
 
   Future<void> reloadFromServer() async {
-    final prefs = await SharedPreferences.getInstance();
-    final user = _auth.currentUser;
-
-    _visitedLandmarks = {};
-    _visitedSubLocations = {};
-    _wishlistedLandmarks = {};
-    for (var landmark in _allLandmarks) {
-      landmark.visitDates.clear();
-      landmark.rating = null;
-    }
-    await prefs.remove('visited_landmarks');
-    await prefs.remove('visited_landmark_sublocations');
-    await prefs.remove('wishlisted_landmarks');
-    await prefs.remove('landmark_ratings');
-    await prefs.remove('landmark_visit_history');
-
-    if (user != null) {
-      try {
-        final doc = await UserDocLoader.instance.load(user.uid);
-        if (doc.exists && doc.data() != null) {
-          final data = doc.data()!;
-          if (data.containsKey('landmark_ratings')) {
-            await prefs.setString('landmark_ratings', data['landmark_ratings']);
-          }
-          if (data.containsKey('visited_landmarks')) {
-            final List<dynamic> visitedList = data['visited_landmarks'];
-            await prefs.setStringList('visited_landmarks', visitedList.cast<String>());
-          }
-          if (data.containsKey('visited_landmark_sublocations')) {
-            final List<dynamic> subLocList = data['visited_landmark_sublocations'];
-            await prefs.setStringList('visited_landmark_sublocations', subLocList.cast<String>());
-          }
-          if (data.containsKey('wishlisted_landmarks')) {
-            final List<dynamic> wishList = data['wishlisted_landmarks'];
-            await prefs.setStringList('wishlisted_landmarks', wishList.cast<String>());
-          }
-          if (data.containsKey('landmark_visit_history')) {
-            await prefs.setString('landmark_visit_history', data['landmark_visit_history']);
-          }
-          _loadFromLocal(prefs);
-        }
-      } catch (e) {
-        print('Error reloading landmarks from server: $e');
-      }
-    }
+    await restartLoading (_firstLoad);
+    await _loadUserData ();
     notifyListeners();
   }
 
-  Future<void> uploadLocalToFirestore() async {
-    await _saveAllUserData();
-  }
 
 // List of Target Cities Request
   void printSpecificCityLandmarks() {

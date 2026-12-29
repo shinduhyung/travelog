@@ -3,6 +3,7 @@
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:jidoapp/widgets/new_tag.dart';
 import 'package:collection/collection.dart';
 import 'package:country_flags/country_flags.dart';
 import 'package:flutter/material.dart';
@@ -12,6 +13,8 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:jidoapp/providers/city_provider.dart';
 import 'package:jidoapp/providers/country_provider.dart';
 import 'package:jidoapp/screens/cities_screen.dart';
+import 'package:jidoapp/screens/city_changes_screen.dart';
+import 'package:jidoapp/screens/city_map_gallery_screen.dart';
 import 'package:jidoapp/screens/cities_share.dart';
 import 'package:jidoapp/screens/city_geography_screen.dart';
 import 'package:jidoapp/screens/city_overview_stats_screen.dart';
@@ -47,6 +50,7 @@ class _CitiesMenuScreenState extends State<CitiesMenuScreen> {
   final ScreenshotController _mapScreenshotController = ScreenshotController();
   bool _isSharing = false;
   bool _widgetUpdated = false;
+  int _widgetRetries = 0;
 
   // 화면별 최초 1회 열람 여부 캐시 (prefs 키: stats_viewed_cities_<index>)
   @override
@@ -370,7 +374,7 @@ class _CitiesMenuScreenState extends State<CitiesMenuScreen> {
 
       // 2. 방문 도시 데이터를 가져옵니다.
       final visitedCities = cityProvider.allCities.where((city) {
-        return cityProvider.visitDetails.containsKey(city.name);
+        return cityProvider.isVisited(city.name);
       }).toList();
 
       if (!mounted) return;
@@ -393,14 +397,17 @@ class _CitiesMenuScreenState extends State<CitiesMenuScreen> {
   Future<void> _captureAndUpdateWidget() async {
     if (!HomeWidgetService.isSupported) return;
     if (!mounted || _widgetUpdated) return;
-    _widgetUpdated = true;
     try {
       final cityProvider = context.read<CityProvider>();
       final visitedCities = cityProvider.allCities
-          .where((city) => cityProvider.visitDetails.containsKey(city.name))
+          .where((city) => cityProvider.isVisited(city.name))
           .toList();
       final mapImage = await _mapScreenshotController.capture();
-      if (mapImage == null) return;
+      if (mapImage == null) {
+        _retryWidgetUpdate();
+        return;
+      }
+      if (!mounted) return;
       final continentStats = CitiesShare.calculateContinentStats(visitedCities);
       final widgetImage = await ScreenshotController().captureFromWidget(
         CitiesShare.buildStatsLayout(
@@ -416,8 +423,17 @@ class _CitiesMenuScreenState extends State<CitiesMenuScreen> {
         widgetImage: widgetImage,
         widgetType: WidgetType.cities,
       );
+      _widgetUpdated = true;
     } catch (e) {
       debugPrint('❌ cities 위젯 캡처 실패: $e');
+      _retryWidgetUpdate();
+    }
+  }
+
+  // 지도가 아직 준비되지 않았으면 잠시 뒤 다시 시도한다.
+  void _retryWidgetUpdate() {
+    if (_widgetRetries++ < 5) {
+      Future.delayed(const Duration(milliseconds: 3000), _captureAndUpdateWidget);
     }
   }
 
@@ -646,7 +662,7 @@ class _CitiesMenuScreenState extends State<CitiesMenuScreen> {
               child: Opacity(
                 opacity: 0.3,
                 child: Image.asset(
-                  'assets/icons/app_wallpaper.png',
+                  'assets/icons/app_wallpaper.webp',
                   fit: BoxFit.cover,
                 ),
               ),
@@ -723,7 +739,7 @@ class _CitiesMenuScreenState extends State<CitiesMenuScreen> {
                     }
                   }
 
-                  final visitedCityMarkers = cityProvider.visitDetails.keys
+                  final visitedCityMarkers = cityProvider.visitedCities
                       .map((cityName) {
                         final cityData = cityProvider.getCityDetail(cityName);
                         if (cityData != null) {
@@ -895,14 +911,38 @@ class _CitiesMenuScreenState extends State<CitiesMenuScreen> {
                                               ),
                                             ),
                                             const SizedBox(width: 12),
-                                            GestureDetector(
-                                              onTap: () => Navigator.push(
-                                                context,
-                                                MaterialPageRoute(
-                                                  builder: (_) =>
-                                                      const CitiesScreen(),
+                                            // 디자인 구경·공유. 도시 지도 화면에 적용된 디자인과는 따로다.
+                                            NewTagged(
+                                              id: 'cities_design',
+                                              child: GestureDetector(
+                                                onTap: () {
+                                                  NewTags.open('cities_design');
+                                                  openCityMapGallery(context);
+                                                },
+                                                child: Semantics(
+                                                  button: true,
+                                                  label: tr('Map design'),
+                                                  child: Container(
+                                                    padding: const EdgeInsets.all(12),
+                                                    decoration: BoxDecoration(
+                                                      color: primaryColor.withOpacity(0.15),
+                                                      shape: BoxShape.circle,
+                                                    ),
+                                                    child: Icon(Icons.palette_outlined, color: primaryColor, size: 26),
+                                                  ),
                                                 ),
                                               ),
+                                            ),
+                                            const SizedBox(width: 12),
+                                            GestureDetector(
+                                                onTap: () {
+                                                  Navigator.push(
+                                                    context,
+                                                    MaterialPageRoute(
+                                                      builder: (_) => const CitiesScreen(),
+                                                    ),
+                                                  );
+                                                },
                                               child: Container(
                                                 padding: const EdgeInsets.all(
                                                   12,
@@ -939,6 +979,29 @@ class _CitiesMenuScreenState extends State<CitiesMenuScreen> {
                             ),
                           ),
                         ),
+                        if (cityProvider.cityChanges != null)
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
+                            child: Material(
+                              color: const Color(0xFFFFF4E5),
+                              borderRadius: BorderRadius.circular(16),
+                              clipBehavior: Clip.antiAlias,
+                              child: ListTile(
+                                dense: true,
+                                leading: const Icon(Icons.published_with_changes_rounded, color: Color(0xFFF08A24)),
+                                title: Text(
+                                  tr('City list update'),
+                                  style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800),
+                                ),
+                                subtitle: Text(tr('See what changed in your cities')),
+                                trailing: const Icon(Icons.chevron_right_rounded),
+                                onTap: () => Navigator.push(
+                                  context,
+                                  MaterialPageRoute<void>(builder: (_) => const CityChangesScreen()),
+                                ),
+                              ),
+                            ),
+                          ),
                         const SizedBox(height: 32),
                         Padding(
                           padding: const EdgeInsets.symmetric(horizontal: 20),

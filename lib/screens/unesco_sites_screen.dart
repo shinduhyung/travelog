@@ -117,10 +117,20 @@ class _UnescoSitesScreenState extends State<UnescoSitesScreen> {
 
     final grouped = <String, List<UnescoSite>>{};
     for (final item in filtered) {
-      // A shared site is listed under the country being filtered for.
-      final iso = _region.country ??
-          (item.countriesIsoA3.isNotEmpty ? item.countriesIsoA3.first : 'Other');
-      grouped.putIfAbsent(names[iso] ?? iso, () => []).add(item);
+      // A shared site is listed under each of its countries, as the statistics
+      // count it, or only under those being filtered for.
+      final isos = _region.country != null
+          ? [_region.country!]
+          : [
+              for (final iso in item.countriesIsoA3)
+                if (_region.continent == null ||
+                    countryProvider.countriesByIso[iso]?.continent == _region.continent)
+                  iso,
+            ];
+      if (isos.isEmpty) isos.add('Other');
+      for (final iso in isos) {
+        grouped.putIfAbsent(names[iso] ?? iso, () => []).add(item);
+      }
     }
     return {for (final key in grouped.keys.toList()..sort()) key: grouped[key]!};
   }
@@ -595,6 +605,7 @@ class _UnescoSitesScreenState extends State<UnescoSitesScreen> {
           alignment: Alignment.centerRight,
           child: DropdownButtonHideUnderline(
             child: DropdownButton<LogGroupOption>(
+              borderRadius: BorderRadius.circular(16),
               value: _logGroupOption,
               isDense: true,
               icon: Icon(Icons.keyboard_arrow_down, size: 18, color: themeColor),
@@ -704,9 +715,9 @@ class _UnescoSitesScreenState extends State<UnescoSitesScreen> {
 
   Widget _buildLogItem(_VisitLogItem item, Color themeColor) {
     String dateStr = "${item.visit.year}";
-    if (item.visit.month != -9999) {
+    if (item.visit.month != null && item.visit.month != -9999) {
       dateStr += "-${item.visit.month.toString().padLeft(2, '0')}";
-      if (item.visit.day != -9999) {
+      if (item.visit.day != null && item.visit.day != -9999) {
         dateStr += "-${item.visit.day.toString().padLeft(2, '0')}";
       }
     }

@@ -379,7 +379,7 @@ class _CombinedSpecialGroupCardState extends State<_CombinedSpecialGroupCard> {
   // Data Definitions
   static const List<String> doublyLandlockedCodes = ['UZB', 'LIE'];
   static const List<String> landlockedCodes = [
-    'AFG', 'AND', 'ARM', 'AUT', 'AZE', 'BLR', 'BTN', 'BOL', 'BWA', 'BFA', 'BDI', 'CAF', 'TCD', 'CZE', 'ETH', 'HUN', 'KAZ', 'KGZ', 'LAO', 'LSO', 'LUX', 'MWI', 'MLI', 'MDA', 'MNG', 'NPL', 'NER', 'MKD', 'PRY', 'RWA', 'SMR', 'SRB', 'SVK', 'SSD', 'CHE', 'TJK', 'TKM', 'UGA', 'VAT', 'ZMB', 'ZWE'
+    'AFG', 'AND', 'ARM', 'AUT', 'AZE', 'BLR', 'BTN', 'BOL', 'BWA', 'BFA', 'BDI', 'CAF', 'TCD', 'CZE', 'ETH', 'HUN', 'KAZ', 'KGZ', 'KOS', 'LAO', 'LSO', 'LUX', 'MWI', 'MLI', 'MDA', 'MNG', 'NPL', 'NER', 'MKD', 'PRY', 'RWA', 'SMR', 'SRB', 'SVK', 'SSD', 'SWZ', 'CHE', 'TJK', 'TKM', 'UGA', 'VAT', 'ZMB', 'ZWE'
   ];
   static const List<String> allLandlockedCodes = [...landlockedCodes, ...doublyLandlockedCodes];
 
@@ -396,11 +396,11 @@ class _CombinedSpecialGroupCardState extends State<_CombinedSpecialGroupCard> {
   static const List<String> alpineCodes = ['FRA', 'MCO', 'ITA', 'CHE', 'LIE', 'AUT', 'DEU', 'SVN'];
 
   static const List<String> islandCodes = [
-    'ABW', 'AIA', 'ALA', 'ASM', 'ATG', 'AUS', 'BHR', 'BHS', 'BLM', 'BMU', 'BRB', 'COK', 'COM', 'CPV', 'CUB', 'CUW', 'CYM', 'CYP', 'DMA', 'DOM', 'FJI', 'FLK', 'FRO', 'FSM', 'GBR', 'GRD', 'GRL', 'GUM', 'HTI', 'IDN', 'IMN', 'IRL', 'ISL', 'JAM', 'JEY', 'JPN', 'KIR', 'KNA', 'LCA', 'LKA', 'MAF', 'MDG', 'MDV', 'MHL', 'MLT', 'MUS', 'MNP', 'MSR', 'NCL', 'NFK', 'NIU', 'NRU', 'NZL', 'PCN', 'PHL', 'PLW', 'PNG', 'PRI', 'PYF', 'SGP', 'SLB', 'SPM', 'STP', 'SXM', 'SYC', 'TCA', 'TLS', 'TON', 'TTO', 'TUV', 'TWN', 'VCT', 'VGB', 'VIR', 'VUT', 'WLF', 'WSM'
+    'ABW', 'AIA', 'ALA', 'ASM', 'ATG', 'AUS', 'BHR', 'BHS', 'BLM', 'BMU', 'BRB', 'COK', 'COM', 'CPV', 'CUB', 'CUW', 'CYM', 'CYP', 'DMA', 'DOM', 'FJI', 'FLK', 'FRO', 'FSM', 'GBR', 'GGY', 'GRD', 'GRL', 'GUM', 'HTI', 'IDN', 'IMN', 'IRL', 'ISL', 'JAM', 'JEY', 'JPN', 'KIR', 'KNA', 'LCA', 'LKA', 'MAF', 'MDG', 'MDV', 'MHL', 'MLT', 'MUS', 'MNP', 'MSR', 'NCL', 'NFK', 'NIU', 'NRU', 'NZL', 'PCN', 'PHL', 'PLW', 'PNG', 'PRI', 'PYF', 'SGP', 'SLB', 'SPM', 'STP', 'SXM', 'SYC', 'TCA', 'TLS', 'TON', 'TTO', 'TUV', 'TWN', 'VCT', 'VGB', 'VIR', 'VUT', 'WLF', 'WSM'
   ];
 
   static const Map<String, int> multipleTimeZonesData = {
-    'RUS': 11, 'CAN': 6, 'USA': 11, 'AUS': 9, 'BRA': 4, 'MEX': 4, 'IDN': 3, 'KIR': 3, 'FRA': 12, 'GBR': 9, 'DNK': 5, 'NZL': 5, 'NLD': 2, 'CHL': 2, 'ESP': 2, 'PRT': 2, 'ECU': 2, 'KAZ': 2, 'MNG': 2, 'PNG': 2, 'FSM': 2
+    'RUS': 11, 'CAN': 6, 'USA': 11, 'AUS': 9, 'BRA': 4, 'MEX': 4, 'IDN': 3, 'KIR': 3, 'FRA': 12, 'GBR': 9, 'DNK': 5, 'NZL': 5, 'NLD': 2, 'CHL': 3, 'COD': 2, 'ESP': 2, 'PRT': 2, 'ECU': 2, 'MNG': 2, 'PNG': 2, 'FSM': 2
   };
 
   @override
@@ -774,6 +774,7 @@ class _CombinedGeoMetricCardState extends State<_CombinedGeoMetricCard> {
               children: [
                 Expanded(
                   child: DropdownButtonFormField<int>(
+                    borderRadius: BorderRadius.circular(16),
                     value: isLatitude ? _latitudeSortOrder : _elevationSortOrder,
                     isExpanded: true,
                     decoration: InputDecoration(
@@ -801,6 +802,7 @@ class _CombinedGeoMetricCardState extends State<_CombinedGeoMetricCard> {
                 Expanded(
                   child: isLatitude
                       ? DropdownButtonFormField<int>(
+                    borderRadius: BorderRadius.circular(16),
                     value: _latitudeMetric,
                     isExpanded: true,
                     decoration: InputDecoration(
@@ -816,6 +818,7 @@ class _CombinedGeoMetricCardState extends State<_CombinedGeoMetricCard> {
                     onChanged: (v) => setState(() { _latitudeMetric = v!; _prepareList(); }),
                   )
                       : DropdownButtonFormField<int>(
+                    borderRadius: BorderRadius.circular(16),
                     value: _elevationMetric,
                     isExpanded: true,
                     decoration: InputDecoration(
@@ -915,17 +918,17 @@ class _CombinedGeoMetricCardState extends State<_CombinedGeoMetricCard> {
 
     double getTopValue() {
       if (_rankedList.isEmpty) return 1.0;
-      double topVal;
-      if (_selectedMetricType == 'Latitude') {
-        double value;
-        if (_latitudeMetric == 0) value = _rankedList.first.centroidLat;
-        else if (_latitudeMetric == 1) value = _latitudeSortOrder == 0 ? _rankedList.first.northLat : _rankedList.first.southLat;
-        else value = _rankedList.first.capitalLat;
-        topVal = value;
-      } else {
-        topVal = (_elevationMetric == 1 ? _rankedList.first.elevationAverage : _rankedList.first.elevationHighest).toDouble();
-      }
-      return topVal.abs();
+      return _rankedList.map((c) {
+        final num value;
+        if (_selectedMetricType == 'Latitude') {
+          if (_latitudeMetric == 0) value = c.centroidLat;
+          else if (_latitudeMetric == 1) value = _latitudeSortOrder == 0 ? c.northLat : c.southLat;
+          else value = c.capitalLat;
+        } else {
+          value = _elevationMetric == 1 ? c.elevationAverage : c.elevationHighest;
+        }
+        return value.abs().toDouble();
+      }).reduce(math.max);
     }
     final topValue = getTopValue();
 
@@ -1071,7 +1074,7 @@ class _CombinedRankingCardState extends State<_CombinedRankingCard> {
     final textTheme = Theme.of(context).textTheme;
     final countryProvider = Provider.of<CountryProvider>(context, listen: false);
     final useDefaultColor = countryProvider.useDefaultRankingBarColor;
-    final double maxValue = _rankedList.isNotEmpty ? (_selectedRanking.valueAccessor(_rankedList.first) ?? 0).toDouble() : 1.0;
+    final double maxValue = _rankedList.isNotEmpty ? _rankedList.map((c) => (_selectedRanking.valueAccessor(c) ?? 0).toDouble()).reduce(math.max) : 1.0;
 
     final rankingThemeColor = _selectedRanking.themeColor;
     final numberFormatter = NumberFormat.decimalPattern('en_US');

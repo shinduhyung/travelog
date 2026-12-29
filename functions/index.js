@@ -1,7 +1,6 @@
 const { onSchedule } = require("firebase-functions/v2/scheduler");
 const { onDocumentCreated } = require("firebase-functions/v2/firestore");
 const admin = require("firebase-admin");
-const path = require("path");
 const { google } = require("googleapis");
 const { isFreeOrder } = require('./free_order_check');
 
@@ -9,6 +8,7 @@ admin.initializeApp();
 exports.discoverCountryTwin = require('./discover/country_twin').discoverCountryTwin;
 Object.assign(exports, require('./discover/friend_requests'));
 Object.assign(exports, require('./discover/polls'));
+Object.assign(exports, require('./trip_share')); // 여행 동행 초대
 // 제휴업체용 쿠폰 사용 집계 (Play 실시간 알림 → partner_events → 업체 전용 페이지) — functions/partner_system.js
 Object.assign(exports, require('./partner_system'));
 exports.partnerAdmin = require('./partner_admin').partnerAdmin; // 앱 주인용 업체별·전체 실적 페이지
@@ -16,6 +16,7 @@ exports.partnerAdmin = require('./partner_admin').partnerAdmin; // 앱 주인용
 const christmasSale = require('./christmas_sale');
 exports.christmasSaleStatus = christmasSale.christmasSaleStatus;
 exports.sendChristmasSalePush = christmasSale.sendChristmasSalePush;
+exports.sendNewYearSalePush = christmasSale.sendNewYearSalePush;
 // 애플 App Store Server Notifications 수신 (제휴업체 코드·전환 추적, iOS) — functions/apple_notifications.js
 Object.assign(exports, require('./apple_notifications'));
 
@@ -80,20 +81,6 @@ function countryFlag(countryCode) {
   return String.fromCodePoint(first) + String.fromCodePoint(second);
 }
 
-// Android Publisher API 클라이언트 (대시보드와 동일한 서비스 계정 사용)
-let _playClient = null;
-async function getPlayClient() {
-  if (_playClient) return _playClient;
-  const keyPath = path.join(__dirname, 'proboscis-2025-76736893710c.json');
-  const auth = new google.auth.GoogleAuth({
-    keyFile: keyPath,
-    scopes: ['https://www.googleapis.com/auth/androidpublisher'],
-  });
-  const authClient = await auth.getClient();
-  _playClient = google.androidpublisher({ version: 'v3', auth: authClient });
-  return _playClient;
-}
-
 // Android 주문의 정확한 국가 + 결제 금액 + 실제 결제 시각을 orders.get으로 조회.
 // 함수 런타임 기본 서비스 계정(ADC)으로 REST를 직접 호출한다 — partner_system.js의
 // backfillPlayOrder와 같은 방식(이 googleapis 버전엔 purchases.orders.get이 없음).
@@ -122,7 +109,9 @@ async function fetchAndroidOrderInfo(orderId) {
     return { country, amountStr, createTime, totalMicros };
   } catch (e) {
     console.error(`[Play] orders.get error (${orderId}):`, e.message ?? e);
-    return { country: null, amountStr: null, createTime: null, totalMicros: null };
+    // 400/404 = Play에 그런 주문이 없다. 다른 오류(권한, 일시 장애)는 진위를 알 수 없으므로 구분한다.
+    const status = Number(e.response?.status ?? e.status);
+    return { country: null, amountStr: null, createTime: null, totalMicros: null, notFound: status === 404 || status === 400 };
   }
 }
 
@@ -319,7 +308,18 @@ exports.notifyNewSubscription = onDocumentCreated(
     let androidInfo = null;
     let realTime = order.purchaseTime?.toDate?.() ?? null;
     if (platform === 'android') {
-      androidInfo = await fetchAndroidOrderInfo(order.orderId ?? orderId);
+      androidInfo = await fetchAndroidOrderInfo(orderId);
+      if (androidInfo.notFound) {
+        // 방금 결제한 주문이 조회에 늦게 잡히는 경우를 위해 한 번 더 물어본다.
+        await new Promise((r) => setTimeout(r, 20000));
+        androidInfo = await fetchAndroidOrderInfo(orderId);
+      }
+      // orders는 로그인 없이도 만들 수 있어서, Play에 없는 주문은 가짜로 보고 알림도 폭죽도 내지 않는다.
+      if (androidInfo.notFound) {
+        await event.data.ref.update({ storeNotFound: true });
+        console.warn(`Order ${orderId} does not exist in Play: no notification`);
+        return;
+      }
       if (androidInfo.createTime) realTime = androidInfo.createTime;
     }
     if (realTime && Date.now() - realTime.getTime() > LATE_MS) {
@@ -387,6 +387,7 @@ exports.notifyNewSubscription = onDocumentCreated(
       travelog_premium_monthly: 'Monthly',
       travelog_lifetime: 'Lifetime',
       travelog_lifetime_christmas: 'Lifetime (Christmas)',
+      travelog_lifetime_newyear: 'Lifetime (New Year)',
     };
     const productLabel = PRODUCT_LABELS[order.productId] ?? '';
 
@@ -416,27 +417,16 @@ exports.notifyNewSubscription = onDocumentCreated(
       const batch = tokens.slice(i, i + BATCH_SIZE);
 
       const message = {
-        notification: {
-          title: title,
-          body: body,
-        },
+        // notification 없이 data만 보낸다 — 대시보드 앱이 플랜 색으로 건당 하나씩 직접 띄운다.
         data: {
           type: 'new_subscription',
           orderId: orderId,
           platform: platform,
+          productId: order.productId ?? '',
+          title: title,
+          body: body,
         },
-        android: {
-          notification: {
-            channelId: 'subscription',
-            priority: 'high',
-            sound: 'default',
-          },
-        },
-        apns: {
-          payload: {
-            aps: { sound: 'default', badge: 1 },
-          },
-        },
+        android: { priority: 'high' },
         tokens: batch,
       };
 

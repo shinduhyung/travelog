@@ -6,62 +6,82 @@ import 'package:jidoapp/models/user_visa_model.dart';
 import 'dart:convert'; // jsonEncode 사용을 위해
 
 // Firebase Imports
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:jidoapp/services/user_doc_loader.dart';
+import 'package:jidoapp/services/user_records.dart';
+import 'package:jidoapp/utils/record_loading.dart';
 
-class VisaProvider with ChangeNotifier {
-  final FirebaseFirestore _firestore = FirebaseFirestore.instance;
+class VisaProvider with ChangeNotifier, RecordLoading {
   final FirebaseAuth _auth = FirebaseAuth.instance;
 
   List<UserVisaInfo> _visas = [];
 
   List<UserVisaInfo> get visas => _visas;
 
+  late final Future<void> _firstLoad;
+
   VisaProvider() {
-    _loadVisas();
+    _firstLoad = _loadVisas();
   }
+
+  @override
+  String get recordsName => 'visa';
+
+  @override
+  Map<String, Object?> encodeRecords() =>
+      {'user_visas': [for (final visa in _visas) visa.toJson()]};
+
+  @override
+  void decodeRecords(Map<String, Object?> values) => _visas = [
+        for (final item in values['user_visas'] as List? ?? const [])
+          UserVisaInfo.fromJson('$item'),
+      ];
+
+  @override
+  void saveRecords(Set<String> changed) => _saveVisas();
 
   // 1. 비자 불러오기 (로컬 + 서버)
   Future<void> _loadVisas() async {
+    beginLoading();
+    await _loadRecords();
+  }
+
+  Future<void> _loadRecords() async {
     final prefs = await SharedPreferences.getInstance();
     final user = _auth.currentUser;
-
-    // 1-1. 로컬 데이터 로드
-    if (prefs.containsKey('user_visas_list')) {
-      final List<String>? jsonList = prefs.getStringList('user_visas_list');
-      if (jsonList != null) {
-        try {
-          _visas = jsonList.map((item) => UserVisaInfo.fromJson(item)).toList();
-        } catch (e) {
-          print('Error loading local visas: $e');
-        }
-      }
-    }
-
-    // 1-2. 서버 데이터 로드
-    if (user != null) {
-      try {
-        final doc = await UserDocLoader.instance.load(user.uid);
-        if (doc.exists && doc.data()!.containsKey('user_visas')) {
-          final List<dynamic> serverList = doc.data()!['user_visas'];
-          final List<String> stringList = serverList.cast<String>();
-
-          // 서버 데이터 파싱
-          _visas = stringList.map((item) => UserVisaInfo.fromJson(item)).toList();
-
-          // 로컬 동기화
-          await prefs.setStringList('user_visas_list', stringList);
-        }
-      } catch (e) {
-        print("Failed to load visas from server: $e");
-      }
-    }
+    applyLoaded(prefs, () => _readRecords(prefs, null), done: user == null);
     notifyListeners();
+    if (user == null) return;
+    Map<String, dynamic>? server;
+    try {
+      server = (await UserDocLoader.instance.load(user.uid)).data();
+    } catch (e) {
+      print("Failed to load visas from server: $e");
+    }
+    applyLoaded(prefs, () => _readRecords(prefs, server));
+    notifyListeners();
+  }
+
+  /// await 없이 한 번에 끝나야 한다 (RecordLoading.applyLoaded).
+  void _readRecords(SharedPreferences prefs, Map<String, dynamic>? server) {
+    try {
+      decodeRecords({'user_visas': prefs.getStringList('user_visas_list')});
+    } catch (e) {
+      print('Error loading local visas: $e');
+    }
+    if (server?['user_visas'] case final List list) {
+      try {
+        decodeRecords({'user_visas': list});
+        prefs.setStringList('user_visas_list', list.cast<String>());
+      } catch (e) {
+        print("Failed to read server visas: $e");
+      }
+    }
   }
 
   // 2. 비자 저장 (로컬 + 서버)
   Future<void> _saveVisas() async {
+    if (holdSave()) return;
     final prefs = await SharedPreferences.getInstance();
     final user = _auth.currentUser;
 
@@ -72,14 +92,7 @@ class VisaProvider with ChangeNotifier {
 
     // 2-2. 서버 저장
     if (user != null) {
-      try {
-        await _firestore.collection('users').doc(user.uid).set({
-          'user_visas': jsonList,
-          'lastUpdated': FieldValue.serverTimestamp(),
-        }, SetOptions(merge: true));
-      } catch (e) {
-        print("Failed to save visas to server: $e");
-      }
+      UserRecords.instance.write(user.uid, {'user_visas': jsonList});
     }
   }
 
@@ -106,33 +119,9 @@ class VisaProvider with ChangeNotifier {
   }
   // ─── 케이스 2: Firestore 데이터로 로컬 덮어씌우기 ──────────────────────
   Future<void> reloadFromServer() async {
-    final prefs = await SharedPreferences.getInstance();
-    final user = _auth.currentUser;
-
-    // 1. 메모리 + 로컬 초기화
-    _visas = [];
-    await prefs.remove('user_visas_list');
-
-    // 2. Firestore에서 새로 로드
-    if (user != null) {
-      try {
-        final doc = await UserDocLoader.instance.load(user.uid);
-        if (doc.exists && doc.data()!.containsKey('user_visas')) {
-          final List<dynamic> serverList = doc.data()!['user_visas'];
-          final List<String> stringList = serverList.cast<String>();
-          _visas = stringList.map((item) => UserVisaInfo.fromJson(item)).toList();
-          await prefs.setStringList('user_visas_list', stringList);
-        }
-      } catch (e) {
-        print("Failed to reload visas from server: $e");
-      }
-    }
-    notifyListeners();
+    await restartLoading(_firstLoad);
+    await _loadRecords();
   }
 
-  // ─── 케이스 1: 로컬 데이터를 Firestore로 업로드 ─────────────────────────
-  Future<void> uploadLocalToFirestore() async {
-    await _saveVisas();
-  }
 
 }

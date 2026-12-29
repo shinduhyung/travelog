@@ -1851,12 +1851,16 @@ Future<void> _shareSiteImage(BuildContext context, _SiteItem item) async {
   final box = context.findRenderObject() as RenderBox?;
   final origin = box == null ? null : box.localToGlobal(Offset.zero) & box.size;
   try {
-    final res = await http.get(Uri.parse(item.imageUrl));
-    if (res.statusCode != 200) return;
+    final res = await http.get(Uri.parse(item.imageUrl)).timeout(const Duration(seconds: 20));
+    if (res.statusCode != 200) throw HttpException('${res.statusCode}');
     final dir = await getTemporaryDirectory();
     final file = File('${dir.path}/travelog_${item.slug}.webp');
     await file.writeAsBytes(res.bodyBytes);
     await SharePlus.instance.share(ShareParams(files: [XFile(file.path)], sharePositionOrigin: origin));
-  } catch (_) {}
+  } catch (_) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr('Could not share. Please try again.'))));
+    }
+  }
 }
 

@@ -2,7 +2,7 @@
 // 실행: node scripts/test_partner_lifecycle.js
 const assert = require("assert");
 const admin = require("firebase-admin");
-const { handlePlayLifecycle, handleAppleLifecycle, decidePlayReconcile, PLAY } = require("../partner_lifecycle");
+const { handlePlayLifecycle, handlePlayVoided, handleAppleLifecycle, decidePlayReconcile, PLAY } = require("../partner_lifecycle");
 const { renderPartnerPage } = require("../partner_page");
 
 function fakeDb(seed = {}) {
@@ -53,6 +53,20 @@ const ok = (m) => { n++; console.log("  ok:", m); };
   db = fakeDb({ partner_events: { "GPA.2": { partnerId: "p", status: "trial", purchaseToken: "tok2", startedAt: T.now() } } });
   await handlePlayLifecycle(db, { type: PLAY.EXPIRED, purchaseToken: "tok2" });
   assert.equal(db._cols.partner_events["GPA.2"].status, "expired"); ok("android: 전환 없이 만료");
+  db = fakeDb({ partner_events: { "GPA.3": { partnerId: "p", status: "trial", purchaseToken: "tok3", startedAt: T.now() } } });
+  assert.equal(await handlePlayLifecycle(db, { type: PLAY.RENEWED, purchaseToken: "tok3", sub: null }), "renewed-unverified");
+  assert.equal(db._cols.partner_events["GPA.3"].status, "trial"); ok("android: 구글 조회 실패 시 전환으로 확정하지 않음");
+  await handlePlayLifecycle(db, { type: PLAY.RENEWED, purchaseToken: "tok3", sub: { lineItems: [{ offerPhase: { basePrice: {} } }] } });
+  const voided = (orderId, extra) => handlePlayVoided(db, { orderId, purchaseToken: "tok3", productType: 1, refundType: 1, ...extra });
+  assert.equal(await voided("GPA.3..1"), "not-the-conversion-order");
+  assert.equal(await voided("GPA.3..0", { refundType: 2 }), "partial-refund-ignored");
+  assert.equal(await voided("GPA.3..0", { productType: 2 }), "not-a-subscription");
+  assert.equal(await voided("GPA.3..0", { purchaseToken: "nope" }), "no-event-for-token");
+  assert.equal(db._cols.partner_events["GPA.3"].status, "paid"); ok("android: 이후 갱신분·부분 환불은 전환 유지");
+  assert.equal(await voided("GPA.3..0"), "refunded");
+  assert.equal(db._cols.partner_events["GPA.3"].status, "refunded"); ok("android: 구독 유지 환불(전환 결제)도 환불 처리");
+  db = fakeDb({ partner_events: { "GPA.4": { partnerId: "p", status: "paid", purchaseToken: "tok3", startedAt: T.now() } } });
+  assert.equal(await voided("GPA.4"), "refunded"); ok("android: 체험 없이 결제한 최초 주문 환불");
 
   // ── 애플 ──
   db = fakeDb({ partners: { acme: { appleOffers: ["acme_yearly_3m"], codes: ["ACME90"] }, test: { appleOffers: ["test_yearly_3m"] } } });
@@ -75,6 +89,9 @@ const ok = (m) => { n++; console.log("  ok:", m); };
   assert.match(await handleAppleLifecycle(db, { type: "DID_RENEW", tx: { originalTransactionId: "900" } }), /ignored/); ok("ios: 이미 paid면 중복 전환 안 함");
   await handleAppleLifecycle(db, { type: "REFUND", tx: start });
   assert.equal(db._cols.partner_events.ios_900.status, "refunded"); ok("ios: 환불");
+  assert.equal(await handleAppleLifecycle(db, { type: "REFUND_REVERSED", tx: start }), "refund-reversed(paid)");
+  assert.equal(db._cols.partner_events.ios_900.status, "paid"); assert.ok(!db._cols.partner_events.ios_900.refundedAt); ok("ios: 환불 철회 -> 이전 상태로 복원");
+  assert.match(await handleAppleLifecycle(db, { type: "REFUND_REVERSED", tx: start }), /ignored/);
   await handleAppleLifecycle(db, { type: "SUBSCRIBED", tx: { ...start, originalTransactionId: "910" }, sandbox: true });
   assert.equal(db._cols.partner_events.ios_910.isTest, true);
   await handleAppleLifecycle(db, { type: "EXPIRED", subtype: "VOLUNTARY", tx: { originalTransactionId: "910" } });

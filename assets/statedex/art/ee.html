@@ -1,0 +1,301 @@
+<!DOCTYPE html><html lang="en"><head><!--APP--><meta charset="utf-8"><meta name="viewport" content="width=390, user-scalable=no"><meta name="thumb" content="328"><title>Estonia: knitted mittens</title>
+<style></style><link rel="stylesheet" href="kit.css">
+<style>
+:root{--accent:#a8232f;--bg:#eef1ec;--ink:#2b2a28;--mut:#5d625f}
+#stage{background:#dfe6e2;overflow:hidden}
+#wall{position:absolute;inset:0;width:100%;height:100%;display:block}
+#in{position:relative;width:390px;margin:0 auto}
+@media (max-width:389px){#in{zoom:calc(360/390)}}
+.m{position:absolute;display:block;touch-action:manipulation}
+.m canvas{position:absolute;left:0;top:0;width:100%;height:auto;display:block;transition:opacity .42s}
+.m .c{opacity:0}.m.on .c{opacity:1}.m.on .g{opacity:0;transition-delay:.2s}
+.m i{position:absolute;left:0;right:0;font:700 13.5px/1 var(--f);font-style:normal;text-align:center;color:#2b2a28;white-space:nowrap}
+.m:not(.on) i{color:#565b57;font-weight:600}
+#rug{position:absolute}
+#rug canvas{position:absolute;inset:0;width:100%;height:100%}
+#rug .land{position:absolute;opacity:0}
+.big canvas{display:block}
+#front{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+</style></head><body>
+<script>window.SL={"iso":"EE","country":"Estonia","groups":[{"name":"Northern Estonia","short":"North","codes":["37"]},{"name":"Northeastern Estonia","short":"Northeast","codes":["44"]},{"name":"Central Estonia","short":"Central","codes":["51","59","70"]},{"name":"Western Estonia","short":"West","codes":["39","57","67","74"]},{"name":"Southern Estonia","short":"South","codes":["49","65","78","82","84","86"]}],"visited":["37","59","67","74","78"],"vb":[0,0,1000,632],"insets":[],"regions":[{"code":"37","name":"Harju","nickname":null,"capital":"Tallinn","pop":646315,"area":4327,"top":["Tallinn Old Town","Kadriorg Palace","Jägala Waterfall","Viru Bog"],"type":"County","d":"M303.3,107.6L332.4,138.7L369.7,160.8L362.6,184.1L405.4,153.5L434,150.9L451.1,113.9L488.7,111.3L496.9,135.6L532.7,155.6L554.2,182.7L584.6,115.4L580.2,99.5L648.4,94.9L633.4,3.3L580.8,5.5L567.1,30.1L533.9,20.5L456.8,30.1L445.4,46L410.5,33.5L395.8,51.6L360.6,58.4L362.1,83.8L309.6,91.8L303.3,107.6Z","c":[457.8,94.9],"bb":[303.3,3.3,648.4,184.1],"s":"M0,30.6L8.6,39.5L19.4,45.7L17.5,52.5L29.7,43.5L38,42.6L42.8,31.9L53.7,31.1L56.1,38.1L66.4,44L72.6,51.8L81.5,32.4L80.2,27.7L100,26.6L96,0L80.6,0.5L76.5,7.6L66.8,4.8L44.4,7.6L41.1,12.2L30.9,8.7L26.6,14L16.4,16.1L16.9,23.4L1.7,26L0,30.6Z","sw":100.0,"sh":52.5},{"code":"39","name":"Hiiu","nickname":null,"capital":"Kärdla","pop":8418,"area":1032,"top":["Kõpu Lighthouse","Tahkuna Lighthouse","Kassari"],"type":"County","d":"M76,203.6L90.1,208.2L115.3,268.9L145.3,233.4L193.7,224.4L178.2,180.1L147.4,172.7L126.4,146.1L103.9,181.6L76,203.6Z","c":[125.2,202.3],"bb":[76.0,146.1,193.7,268.9],"s":"M0,48.3L11.6,51.5L33.9,100L57.1,70.3L96.1,61.8L82.5,26.2L57.1,21L39.3,0L22,29.5L0,48.3Z","sw":96.1,"sh":100.0},{"code":"44","name":"Ida-Viru","nickname":null,"capital":"Jõhvi","pop":133358,"area":2972,"top":["Narva Castle","Valaste Waterfall","Kuremäe Convent"],"type":"County","d":"M972.5,22.7L950.8,46.4L878.1,35.6L804.9,38.5L780.2,23.1L787.6,140.8L772.2,190.6L779.5,211.5L890.9,228.9L928.5,179L957.1,82L1000,54.2L972.5,22.7Z","c":[882.7,98.1],"bb":[772.2,22.7,1000.0,228.9],"s":"M88.7,2.7L78.9,12.5L47.6,6.7L15.8,6.9L5.3,0L7.1,50.7L0,71.9L2.9,81L50.1,89.9L66.9,69.1L81,27.9L100,16.8L88.7,2.7Z","sw":100.0,"sh":89.9},{"code":"49","name":"Jõgeva","nickname":null,"capital":"Jõgeva","pop":27739,"area":2545,"top":["Põltsamaa Castle","Endla Nature Reserve","Laiuse Castle"],"type":"County","d":"M890.9,228.9L779.5,211.5L772.2,190.6L686,213.4L627.2,274.6L684.5,336.5L714.9,321.6L792.6,310.7L824.4,297.3L836,274.4L889.3,262.4L890.9,228.9Z","c":[782.4,262.6],"bb":[627.2,190.6,890.9,336.5],"s":"M100,15.8L58,8L55.5,0L22.6,7.9L0,30.7L21.2,54.4L32.7,48.9L62,45.5L74.1,40.8L78.7,32.3L99,28.4L100,15.8Z","sw":100.0,"sh":54.4},{"code":"51","name":"Järva","nickname":null,"capital":"Paide","pop":30072,"area":2674,"top":["Paide Castle Tower","Türi","Tammsaare Museum, Vargamäe"],"type":"County","d":"M627.2,274.6L686,213.4L682.6,184.7L649.6,159.7L662.3,131.5L648.4,94.9L580.2,99.5L584.6,115.4L554.2,182.7L535.4,264.2L544.8,292.5L573.4,298.3L627.2,274.6Z","c":[612.0,198.9],"bb":[535.4,94.9,686.0,298.3],"s":"M44.9,88.5L74.3,58.7L72.8,44.5L56.7,32L63.2,18.2L56.5,0L22.5,1.9L24.7,9.8L9.4,42.9L0,83.1L4.6,97L18.5,100L44.9,88.5Z","sw":74.3,"sh":100.0},{"code":"57","name":"Lääne","nickname":null,"capital":"Haapsalu","pop":20625,"area":1816,"top":["Haapsalu Castle","Haapsalu Railway Station","Matsalu National Park"],"type":"County","d":"M278,317.3L316.2,313.5L322.9,295.9L366,270.7L375.1,227L362.6,184.1L369.7,160.8L332.4,138.7L303.3,107.6L264.4,112.7L271.4,139.5L254.6,205.3L278.8,241.5L264.1,277.5L278,317.3Z","c":[309.2,220.6],"bb":[254.6,107.6,375.1,317.3],"s":"M12.3,100L30.2,97.8L33.2,89.4L53.4,77.1L57.5,56.3L51.3,35.9L54.5,24.8L36.5,14.6L22.3,0L3.6,2.8L7.3,15.5L0,47L11.9,63.9L5.3,81.2L12.3,100Z","sw":57.5,"sh":100.0},{"code":"59","name":"Lääne-Viru","nickname":null,"capital":"Rakvere","pop":59608,"area":3696,"top":["Palmse Manor","Rakvere Castle","Lahemaa National Park"],"type":"County","d":"M633.4,3.3L648.4,94.9L662.3,131.5L649.6,159.7L682.6,184.7L686,213.4L772.2,190.6L787.6,140.8L780.2,23.1L672.7,0L633.4,3.3Z","c":[691.7,104.1],"bb":[633.4,0.0,787.6,213.4],"s":"M0,1.3L6.5,44.3L12.8,61.5L6.7,74.6L21.8,86.5L23.2,100L63.4,90.2L71.2,67.1L69.1,11.9L18.6,0L0,1.3Z","sw":71.2,"sh":100.0},{"code":"65","name":"Põlva","nickname":null,"capital":"Põlva","pop":24036,"area":1823,"top":["Taevaskoja","Ahja River","Meenikunno Bog"],"type":"County","d":"M909.6,419.3L828.8,402.2L775.5,425.8L761.2,445.5L753.5,497L790.4,503.9L843.4,494.2L919.9,535.6L937.7,504.4L928.7,451.1L909.6,419.3Z","c":[850.8,463.5],"bb":[753.5,402.2,937.7,535.6],"s":"M86.5,10.8L42.5,0L12.9,12.1L4.8,22.6L0,50.6L20,54.8L49,50.4L89.7,74.4L100,57.7L96.2,28.5L86.5,10.8Z","sw":100.0,"sh":74.4},{"code":"67","name":"Pärnu","nickname":null,"capital":"Pärnu","pop":87418,"area":5419,"top":["Pärnu Mud Baths","Kihnu","Ammende Villa"],"type":"County","d":"M509.2,471.4L505.2,460.2L541.1,400.6L496.4,383.4L501.7,337.6L544.8,292.5L535.4,264.2L454.6,256.3L402.5,280.7L366,270.7L322.9,295.9L316.2,313.5L278,317.3L290.4,320L301.6,379.3L339.8,387.5L360.6,411.5L401.4,364.2L428,378.7L416.9,463.8L390.7,525.9L435.8,502.5L475.6,491.7L509.2,471.4Z","c":[421.8,376.7],"bb":[278.0,256.3,544.8,525.9],"s":"M86.2,79.6L84.7,75.4L98,53.4L81.5,47L83.4,30L99.5,13.4L96,2.9L65.7,0L46.3,9.2L32.6,5.6L16.6,15.2L14.2,21.7L0,23.4L4.6,24.3L9.2,46.2L23.5,49L31.3,57.8L46.2,40.1L56.1,45.4L52.3,76.9L42.9,100L59.3,91.2L73.9,87.1L86.2,79.6Z","sw":99.5,"sh":100.0},{"code":"70","name":"Rapla","nickname":null,"capital":"Rapla","pop":34038,"area":2765,"top":["Rapla Church","Varbola Stronghold"],"type":"County","d":"M366,270.7L402.5,280.7L454.6,256.3L535.4,264.2L554.2,182.7L532.7,155.6L496.9,135.6L488.7,111.3L451.1,113.9L434,150.9L405.4,153.5L362.6,184.1L375.1,227L366,270.7Z","c":[444.7,197.0],"bb":[362.6,111.3,554.2,280.7],"s":"M2.4,83.6L21.3,88.5L48.2,75.6L90.1,79.7L100,37.2L88.8,23.1L70.1,12.6L65.7,0L46,1.4L37.2,20.7L22.2,22.2L0,38.4L6.8,60.7L2.4,83.6Z","sw":100.0,"sh":88.5},{"code":"74","name":"Saare","nickname":null,"capital":"Kuressaare","pop":32021,"area":2938,"top":["Kuressaare Castle","Angla Windmills","Kaali Crater"],"type":"County","d":"M221,328L169.3,291.1L76.9,298.7L42.6,323.8L8.3,331.3L21.3,356.9L0,393.3L23.5,403.8L48.1,481.5L72.5,414.3L107.1,401.1L142.6,405.9L197.1,360.9L221,328ZM245.7,305.7L231.5,278.8L194.5,297.1L220.2,318.6L245.7,305.7Z","c":[96.5,365.6],"bb":[0.0,278.8,245.7,481.5],"s":"M90,20.3L68.2,5.8L30,10.3L16.2,21.2L2.2,24.9L8.1,35.2L0,50.6L9.8,54.4L21.3,85.9L30.1,57.9L44.1,51.9L58.7,53.4L80.5,34.2L90,20.3ZM100,10.9L93.8,0L78.7,7.9L89.6,16.5L100,10.9Z","sw":100.0,"sh":85.9},{"code":"78","name":"Tartu","nickname":null,"capital":"Tartu","pop":162390,"area":3349,"top":["Tartu Town Hall","University of Tartu","Alatskivi Castle","Onion Route"],"type":"County","d":"M889.3,262.4L836,274.4L824.4,297.3L792.6,310.7L714.9,321.6L684.5,336.5L690.3,358.4L670.5,393.2L676.6,445.9L725.9,430.4L761.2,445.5L775.5,425.8L828.8,402.2L909.6,419.3L913,357.7L889.3,262.4Z","c":[786.4,359.0],"bb":[670.5,262.4,913.0,445.9],"s":"M91.7,0L69.4,4.2L64.3,13.5L51,18.6L18.8,22.4L6.1,28.3L8.4,37.4L0,51.5L2.2,73.3L22.4,67.2L36.7,73.8L42.8,65.8L64.8,56.7L97.7,64.8L100,39.6L91.7,0Z","sw":100.0,"sh":73.8},{"code":"82","name":"Valga","nickname":null,"capital":"Valga","pop":27924,"area":1917,"top":["Sangaste Castle","Otepää","Lake Pühajärv"],"type":"County","d":"M593.1,501.2L617.9,509.7L632.5,529.5L666.8,532.2L670.7,554L725.1,612.5L738.2,617.8L742.9,577.4L725.5,521.1L753.5,497L761.2,445.5L725.9,430.4L676.6,445.9L604.1,473.1L593.1,501.2Z","c":[681.8,516.6],"bb":[593.1,430.4,761.2,617.8],"s":"M0,36.8L13.2,41.4L20.9,52.1L39.1,53.7L41,65.4L69.3,97L76.2,100L79.1,78.5L70.5,48.3L85.7,35.8L90.4,8.5L71.7,0L45,7.8L6,21.8L0,36.8Z","sw":90.4,"sh":100.0},{"code":"84","name":"Viljandi","nickname":null,"capital":"Viljandi","pop":45637,"area":3420,"top":["Viljandi Castle Ruins","Viljandi Suspension Bridge","Soomaa National Park"],"type":"County","d":"M518.8,465.6L536.3,488.6L571.6,483.5L593.1,501.2L604.1,473.1L676.6,445.9L670.5,393.2L690.3,358.4L684.5,336.5L627.2,274.6L573.4,298.3L544.8,292.5L501.7,337.6L496.4,383.4L541.1,400.6L505.2,460.2L509.2,471.4L518.8,465.6Z","c":[575.8,407.2],"bb":[496.4,274.6,690.3,501.2],"s":"M9.9,84.1L17.5,94.3L33,92.1L42.4,100L47.3,87.6L79.2,76L76.9,52.7L85.9,37.4L83.5,27.7L58.4,0L34.3,10.3L21.5,7.6L2.3,27.6L0,47.8L19.7,55.4L3.9,81.7L5.7,86.7L9.9,84.1Z","sw":85.9,"sh":100.0},{"code":"86","name":"Võru","nickname":null,"capital":"Võru","pop":34049,"area":2773,"top":["Suur Munamägi","Rõuge Lakes","Setomaa"],"type":"County","d":"M738.2,617.8L749.8,631.6L798,613.5L822.4,599.4L841.7,617L889.8,624.1L897,574.4L919.9,535.6L843.4,494.2L790.4,503.9L753.5,497L725.5,521.1L742.9,577.4L738.2,617.8Z","c":[803.6,573.2],"bb":[725.5,494.2,919.9,631.6],"s":"M5.5,62.2L11.3,69.4L36.2,60.7L48.8,53.7L58.5,63.1L82.9,67.5L87.5,42.2L100,22.6L61.3,0L33.7,4.2L14.7,0.2L0,12.3L8.4,41.4L5.5,62.2Z","sw":100.0,"sh":69.4}]};
+</script><script src="kit.js"></script><script>
+/* 색실 */
+const C={r:"#b2282f",d:"#7f1d28",n:"#24426b",w:"#f5eedd",y:"#dfa232",g:"#4d7440",G:"#2f4f38",k:"#332b2b",b:"#7db0c8",B:"#4b82a5",p:"#d98a98",P:"#c0647a",s:"#bdb7aa",S:"#8b877f",o:"#dd6f2a",u:"#5d3558",t:"#2c6468",a:"#a9652f",A:"#7c4524",c:"#e6d2a4",l:"#a9c27e",e:"#c9dde3",m:"#8d3540"};
+const W=40,VS=.86;
+/* 뜨개 도안 판: 한 칸이 한 코 */
+function Grid(w,h,bg){const a=Array.from({length:h},()=>Array(w).fill(bg)),G={w,h,a,
+ s(x,y,c){x=Math.round(x);y=Math.round(y);if(y>=0&&y<h&&x>=0&&x<w)a[y][x]=c},
+ r(x,y,W,H,c){for(let j=0;j<H;j++)for(let i=0;i<W;i++)G.s(x+i,y+j,c)},
+ p(q,c){for(let y=0;y<h;y++)for(let x=0;x<w;x++){let n=false;for(let i=0,j=q.length-1;i<q.length;j=i++){const[xi,yi]=q[i],[xj,yj]=q[j];if((yi>y+.5)!=(yj>y+.5)&&x+.5<(xj-xi)*(y+.5-yi)/(yj-yi)+xi)n=!n}if(n)a[y][x]=c}},
+ e(cx,cy,rx,ry,c,t){for(let y=0;y<h;y++)for(let x=0;x<w;x++){const d=((x+.5-cx)/rx)**2+((y+.5-cy)/ry)**2;if(d<=1&&(!t||d>=t))a[y][x]=c}},
+ l(x0,y0,x1,y1,c,th=1){const n=Math.max(Math.abs(x1-x0),Math.abs(y1-y0));for(let i=0;i<=n;i++)for(let k=0;k<th;k++)G.s(Math.floor(x0+(x1-x0)*i/n)+k,Math.floor(y0+(y1-y0)*i/n),c)},
+ t(x,y,rows,map){rows.forEach((r,j)=>[...r].forEach((q,i)=>{if(q!=="."&&q!==" ")G.s(x+i,y+j,(map&&map[q])||C[q])}))},
+ /* 바탕 코 사이의 작은 무늬(그림에서 두 코 떨어진 자리에만) */
+ seed(f,c,y0,y1,gap=2){const o=a.map(r=>r.slice());for(let y=y0;y<y1;y++)for(let x=0;x<w;x++){if(!f(x,y)||o[y][x]!==bg)continue;let ok=true;for(let j=-gap;j<=gap&&ok;j++)for(let i=-gap;i<=gap;i++){const v=(o[y+j]||[])[x+i];if(v!==undefined&&v!==bg){ok=false;break}}if(ok)a[y][x]=c}},
+ band(y,rows,map){rows.forEach((r,j)=>{for(let x=0;x<w;x++){const q=r[x%r.length];if(q!==".")G.s(x,y+j,(map&&map[q])||C[q])}})}};return G}
+const dot=(x,y)=>x%4===(y%8<4?1:3)&&y%4===1, cross=(x,y)=>{const u=(x+(Math.floor(y/6)%2)*4)%8,v=y%6;return(u===3&&v>0&&v<4)||(v===2&&u>1&&u<5)};
+const DG={"4":["1..1","1..1","1111","...1","...1"],"3":["1111","...1",".111","...1","1111"],"5":["1111","1...","1111","...1","1111"]};
+
+/* 지역마다: 바탕색, 몸 길이, 끝 모양, 그림, 소매 */
+const M={
+"39":{t:"Kõpu Lighthouse",bg:"G",H:62,top:"point",f(G){
+  for(const[x,y,k]of[[4,30,1],[35,28,1]]){for(let i=0;i<4;i++)G.p([[x+.5,y+i*5-3],[x+5-(i<1?1:0)+.5,y+i*5+5],[x-4+(i<1?1:0),y+i*5+5]],i%2?"#5d8a55":C.g);G.r(x,y+20,1,4,C.A)}
+  G.p([[14,20],[26,20],[33,54],[7,54]],C.w);G.p([[20,20],[26,20],[33,54],[20,54]],C.s);
+  G.p([[18,26],[22,26],[24.5,54],[15.5,54]],"#fffaf0");G.p([[20.5,26],[22,26],[24.5,54],[20.5,54]],"#ded6c4");
+  G.l(17,26,14,53,C.S);G.l(22,26,25,53,C.S);
+  G.r(13,19,14,2,C.w);G.r(20,19,7,2,C.s);G.r(13,21,14,1,C.S);
+  G.r(15,16,10,3,C.r);G.r(20,16,5,3,C.d);G.r(16,12,8,4,C.y);G.r(18,12,1,4,C.k);G.r(21,12,1,4,C.k);G.p([[15,12],[20,7],[25,12]],C.r);G.p([[20,7],[25,12],[20,12]],C.d);G.r(19,5,2,2,C.k);
+  G.r(19,23,2,2,C.k);G.r(19,33,2,3,C.k);G.r(19,43,2,3,C.k);G.r(18,50,4,4,C.A);
+  G.r(0,54,W,2,C.g);G.band(57,["w...","ww.w","wwww"])},
+  cuff(G,y){G.band(y,["wG","Gw","wG"]);for(let j=3;j<17;j++)G.r(0,y+j,W,1,Math.floor((j-3)/2)%2?C.w:C.G)},ch:17},
+"37":{t:"Tallinn city wall",bg:"y",H:64,top:"round",f(G){
+  const tw=(x,w,y0,y1,yb,wn)=>{const c=x+w/2;G.r(x,y1,w,yb-y1,C.w);G.r(c+w*.16,y1,Math.ceil(w*.34),yb-y1,C.s);G.p([[x-2,y1],[c,y0],[x+w+2,y1]],C.r);G.p([[c,y0],[x+w+2,y1],[c+w*.12,y1]],C.d);G.r(x-1,y1,w+2,1,C.d);G.r(x-1,y1+4,w+2,1,C.S);wn.forEach(([a,b,h])=>G.r(a,b,2,h,C.k))};
+  G.r(0,42,W,14,C.w);G.r(0,41,W,3,C.r);G.r(0,44,W,1,C.d);for(let x=1;x<W;x+=5){G.r(x,48,3,8,C.s);G.r(x,47,3,1,C.S);G.r(x+1,46,1,1,C.S)}
+  G.r(26,26,3,16,C.s);G.p([[24,28],[27.5,4],[31,28]],"#7fa08e");G.p([[27.5,4],[31,28],[27.8,28]],"#5a7d6d");G.r(27,2,1,4,C.k);
+  tw(1,8,22,33,56,[[4,39,3],[4,48,3]]);tw(31,8,24,35,56,[[34,41,3],[34,49,3]]);
+  tw(14,10,12,26,56,[[16,33,3],[20,33,3],[18,41,3]]);
+  for(const[x,y]of[[3,43],[16,38],[21,45],[15,48],[33,46],[17,30],[6,45],[2,52],[20,51],[36,53]])G.r(x,y,2,1,C.S);
+  G.r(0,56,W,2,C.g);G.band(59,["r..r","rr.r".replace(".","."),".rr."])},
+  cuff(G,y){for(let j=0;j<18;j++)for(let x=0;x<W;x++){const z=Math.abs((x%8)-4);G.s(x,y+j,[C.r,C.w,C.n,C.w][Math.floor((j+z)/3)%4])}},ch:18,edge:"zig"},
+"59":{t:"Aurochs, Rakvere",bg:"o",H:60,top:"point",f(G){
+  const K=C.k,h="#5b3a2e",q="#1f1a1c";
+  /* 먼 쪽 다리 */
+  G.p([[13,40],[17,40],[17,47],[16.5,53],[14,53],[13.6,47]],q);G.p([[29,40],[33,38],[33,46],[34,53],[31.5,53],[31,47]],q);
+  /* 몸 */
+  G.p([[8,27],[11,23],[15,20],[20,21.5],[26,23.5],[32,23],[35.5,26],[36.5,33],[35,40],[31,42],[24,42.5],[17,44],[13,43],[10,39],[8,34]],K);
+  G.p([[14,20.6],[20,22],[26,24],[32,23.6],[34,25],[26,25.2],[20,23.4],[14,22]],h);
+  /* 가까운 다리 */
+  G.p([[9.5,38],[15,40],[14.5,46],[13.5,49],[13.8,54],[10.5,54],[10.6,49],[10,45]],K);G.p([[26,38],[34,36],[34.5,42],[31.5,46],[32,50],[31,54],[27.8,54],[28.5,48],[27,43]],K);
+  G.r(10,53,4,2,"#8a7a6c");G.r(28,53,4,2,"#8a7a6c");
+  /* 꼬리 */
+  G.l(36,27,37,42,K);G.p([[36,41],[38.5,41],[39,48],[36.5,48]],h);
+  /* 머리 */
+  G.p([[11,24],[13,31],[10,35],[7,38],[5,42.5],[2.4,42.5],[1.6,39],[3,33],[5,27.5],[8,25]],K);G.p([[1.6,39],[5.2,40.5],[5,43],[2.2,43]],C.w);G.s(3,40,K);
+  G.r(5,31,2,1,C.w);G.s(5,31,C.y);G.p([[9,26],[13,24.6],[14,27],[11,28]],h);
+  /* 뿔 */
+  for(const[q,c]of[[[[13,25],[10,22.4],[9.4,18],[11,14]],C.c],[[[11,26.4],[6,25.4],[2.6,22],[2,17.4],[4.4,13.4]],C.w]]){for(let i=0;i<q.length-1;i++)G.l(...q[i],...q[i+1],c,2);const z=q[q.length-1];G.l(z[0],z[1],z[0]+1,z[1]-3,K)}
+  G.r(0,55,W,2,C.G);G.seed(cross,"#f0a35a",6,54,2);G.band(57,["k..kk..k",".kk..kk."])},
+  cuff(G,y){G.r(0,y,W,16,C.k);G.band(y+1,["oo..","..oo"]);for(let j=0;j<8;j++)for(let x=0;x<W;x++){const v=(Math.abs(x%8-4)+Math.abs(j-3.5));if(v<3.2)G.s(x,y+4+j,v<1.4?C.o:C.w)}G.band(y+13,["oo..","..oo"])},ch:16},
+"74":{t:"Angla Windmills",bg:"o",bgc:"#ec8a35",H:64,top:"round",f(G){
+  const L="#8f8274",D="#5f554d",cx=20,cy=27;
+  /* 돌 받침 */
+  G.p([[10,54],[13,47],[27,47],[30,54]],C.s);G.p([[21,47],[27,47],[30,54],[21,54]],C.S);[[14,49],[18,51],[23,49],[26,52],[13,52],[21,53]].forEach(q=>G.r(q[0],q[1],2,1,C.w));
+  /* 나무 몸통 */
+  G.p([[13,26],[24,26],[24,48],[13,48]],L);G.p([[24,26],[29,27],[29,47],[24,48]],D);for(let x=14;x<24;x+=2)G.r(x,26,1,22,"#a79a8a");
+  G.p([[11,27],[18.5,16],[25,27]],"#746a60");G.p([[18.5,16],[23,17],[31,28],[25,27]],D);G.r(16,39,4,9,C.k);G.r(26,33,2,3,C.k);
+  G.l(24,47,33,54,D);G.l(25,47,34,54,L);
+  /* 날개 넷 */
+  for(const[a,b]of[[1,1],[1,-1],[-1,1],[-1,-1]]){const ux=a*.74,uy=b*.70;for(let i=2;i<=21;i+=.5){const x=cx+ux*i,y=cy+uy*i;G.s(x-.5,y-.5,C.k);if(i>6){G.s(x-.5-a*2.6*(b>0?1:1),y-.5+b*2.6,C.k);if(Math.round(i)%3===0&&i%1===0){for(let k=0;k<=2.6;k+=.6)G.s(x-.5-a*k,y-.5+b*k,C.w)}else for(let k=.8;k<2.2;k+=.7)G.s(x-.5-a*k,y-.5+b*k,C.w)}}}
+  G.r(19,26,3,3,C.r);G.r(0,54,W,2,C.g);G.band(58,["w.r.","wwrr","w.r."])},
+  cuff(G,y){[["r",2],["w",1],["g",2],["w",1],["p",3],["w",1],["n",2],["w",1],["y",2],["w",1],["r",3]].reduce((q,[c,n])=>(G.r(0,q,W,n,C[c]),q+n),y);G.band(y+7,["P..."]);G.band(y+8,[".P.P"])},ch:19,edge:"fringe",fr:"r"},
+"44":{t:"Valaste Waterfall",bg:"e",H:64,top:"round",f(G){
+  for(let i=0;i<9;i++){const x=[2,6,10,14,17.5,25,29,33,37][i],y=[13,9,13,10,14,13,8,12,10][i];G.p([[x+.5,y],[x+3.6,y+7],[x-2.6,y+7]],i%2?C.G:C.g);G.p([[x+.5,y+4],[x+4,24],[x-3,24]],i%2?C.G:C.g)}
+  const L=[[22,2,"#7b9a55"],[24,3,C.w],[27,1,C.S],[28,3,C.c],[31,1,C.S],[32,2,C.w],[34,1,C.S],[35,3,"#8ea58a"],[38,1,C.G],[39,4,C.a],[43,1,C.A],[44,4,"#c9813f"],[48,2,C.A]];
+  L.forEach(([y,h,c])=>G.r(0,y,W,h,c));
+  [[3,25],[10,24],[29,25],[35,24],[6,28],[13,30],[26,29],[33,28],[1,32],[11,32],[30,33],[37,32]].forEach(q=>G.r(q[0],q[1],1,2,C.S));
+  [[4,40],[9,42],[29,41],[35,40],[2,46],[11,45],[27,46],[33,45],[8,37],[31,36]].forEach(q=>G.r(q[0],q[1],3,1,C.A));
+  /* 물줄기 */
+  G.p([[15,22],[25,22],[24,34],[25,42],[28,50],[12,50],[15,42],[16,34]],C.B);
+  for(let x=13;x<27;x++){const a=[24,22,30,22,22,27,22,24,22,22,28,22,31,24][x-13],b=[50,49,50,47,50,50,44,50,50,48,50,50,49,50][x-13];if(G.a[a+2]&&x%3!==1)for(let y=a;y<b;y++)if(y>41||(x>15&&x<24))G.s(x,y,(y+x*2)%9===0?C.b:"#fbfaf4")}
+  G.r(0,50,W,7,C.B);G.p([[8,53],[12,49],[28,49],[32,53]],"#fbfaf4");[[2,52],[31,54],[5,55],[20,55],[14,54],[35,52]].forEach(q=>G.r(q[0],q[1],5,1,C.b));
+  G.band(58,["nnn.....","..nnn...","nn..nnnn"])},
+  cuff(G,y){for(let j=0;j<17;j++)for(let x=0;x<W;x++){const z=[0,0,1,2,3,3,2,1][x%8];G.s(x,y+j,[C.n,C.B,C.w,C.b][Math.floor((j+z)/2)%4])}},ch:17},
+"57":{t:"Haapsalu shawl, lily of the valley",bg:"P",bgc:"#c9728a",H:64,top:"point",f(G){
+  const lf=C.G,l2=C.l;
+  /* 잎 두 장 */
+  G.p([[19,56],[11,49],[5,38],[4,27],[6.5,20],[11,27],[15,37],[19,47]],lf);G.p([[19,56],[14,47],[9,36],[6.5,22],[11,28],[15,38],[19,48]],C.g);G.l(6,24,17,52,l2);
+  G.p([[20,56],[27,51],[33,43],[36,34],[35.5,28],[31,33],[25,42],[21,49]],C.g);G.p([[20,56],[27,51],[33,43],[36,34],[35.7,30],[31,39],[25,48]],lf);G.l(34,31,21,53,l2);
+  /* 줄기 */
+  [[19,55,19,30],[19,30,20,21],[20,21,23,15],[23,15,27,13],[27,13,30,14]].forEach(q=>G.l(...q,l2));
+  const bell=["..w..",".www.",".wwe.","wwwee","wwwee","w.w.e"];
+  [[14,22],[21,24],[13,32],[22,33],[25,17],[29,15]].forEach(([x,y])=>G.t(x,y,bell,{w:"#fffaf0",e:"#dccfd0"}));
+  G.l(20,21,17,21,l2);G.l(20,23,23,23,l2);G.l(19,31,16,31,l2);G.l(19,32,24,32,l2);G.s(27,15,l2);G.s(27,16,l2);
+  G.seed((x,y)=>(x%6===2&&y%6===2)||(x%6===5&&y%6===5),"#f0c3c8",5,56,2);
+  G.band(58,["w.....w.","ww...ww.",".ww.ww.."])},
+  cuff(G,y){G.r(0,y,W,20,C.w);for(let j=1;j<19;j++)for(let x=0;x<W;x++){const a=Math.abs(x%10-5);if((j+a)%6===0||(j%6===3&&a===0))G.s(x,y+j,"#c9728a")}},ch:20,edge:"scallop"},
+"70":{t:"Rapla Church",bg:"m",bgc:"#7d2b3c",H:66,top:"round",f(G){
+  const S1="#8fa9b5",S2="#5f7d8d",tow=x=>{G.p([[x-1,27],[x+4.5,6],[x+10,27]],S1);G.p([[x+4.5,6],[x+10,27],[x+5.5,27]],S2);G.r(x+4,3,1,5,C.y);G.r(x+3,5,3,1,C.y);
+   G.r(x,27,9,30,C.c);G.r(x+6,27,3,30,"#bda878");G.r(x-1,27,11,1,C.w);G.r(x-1,36,11,1,C.w);G.r(x-1,46,11,1,C.w);
+   for(const a of[1,5]){G.r(x+a+.5,30,2,5,C.r);G.r(x+a+.5,29,2,1,C.d)}G.r(x+3,39,3,5,C.k);G.r(x+3,38,3,1,C.S);G.r(x+3,49,3,5,C.k)};
+  G.p([[13,41],[20,29],[27,41],[27,57],[13,57]],C.w);G.p([[20,29],[27,41],[25,41],[20,32],[15,41],[13,41]],S2);G.p([[20,33],[26,43],[26,57],[24,57],[24,41]],"#ded0aa");
+  G.e(20,40,3.2,3.6,C.k);G.e(20,40,2.2,2.6,C.y);G.r(19,38,2,5,C.r);G.r(18,40,4,1,C.r);
+  G.r(16,48,8,9,C.s);G.r(17,47,6,1,C.s);G.r(18,49,4,8,C.A);G.r(18,48,4,1,C.S);G.r(20,49,1,8,C.k);
+  tow(3);tow(28);G.r(0,57,W,2,C.G);G.seed(dot,"#b4596a",6,56,2);G.band(61,["c..","cc.","ccc"])},
+  cuff(G,y){for(let j=0;j<16;j++)for(let x=0;x<W;x++)G.s(x,y+j,(Math.floor(x/4)+Math.floor(j/4))%2?C.c:(j%4===1||j%4===2)&&(x%4===1||x%4===2)?C.c:C.m)},ch:16},
+"51":{t:"Türi flower fair",bg:"w",H:60,top:"point",f(G){
+  const tul=(cx,y,k,a,b,c)=>{const p=q=>q.map(([x,z])=>[cx+x*k,y+z*k]);G.p(p([[-6,-3],[-5.6,4],[-3.4,8],[0,9.4],[3.4,8],[5.6,4],[6,-3],[3,1.5],[0,-5],[-3,1.5]]),a);G.p(p([[0,9.4],[3.4,8],[5.6,4],[6,-3],[3,1.5],[2,6]]),b);G.p(p([[-3,2],[0,-5],[3,2],[1.8,8.6],[-1.8,8.6]]),c);G.p(p([[-5.6,-1],[-4.4,1],[-3.8,6.6],[-5,4]]),"#e8787a")};
+  G.l(19,30,19,55,C.g,2);G.l(8,41,14,55,C.g,2);G.l(32,38,26,55,C.g,2);
+  G.p([[18.5,55],[13,48],[11,38],[13.5,43],[18.5,50]],C.g);G.p([[21,55],[27,46],[29,35],[25.5,42],[21,49]],C.G);G.p([[13,55],[5,51],[2,45],[8,49]],C.G);G.p([[27,55],[35,51],[38,44],[32,49]],C.g);
+  tul(20,20,1.25,C.r,C.d,"#c9383a");tul(8,34,.86,C.y,"#b97c1f","#ecbb52");tul(32.5,32,.86,C.p,C.P,"#e6a2ac");
+  G.r(0,55,W,1,C.g);G.seed(dot,C.b,6,54,3);G.band(57,["r..g..",".r..g.","..r..g"])},
+  cuff(G,y){for(let x=0;x<W;x++)for(let j=0;j<15;j++)G.s(x,y+j,j===3||j===11?C.r:x%4<2?C.g:C.w)},ch:15},
+"67":{t:"Kihnu motorcycle with sidecar",bg:"w",H:62,top:"round",f(G){
+  const K=C.k,wh=(x,y,r)=>{G.e(x,y,r,r/VS,K);G.e(x,y,r-1.6,(r-1.6)/VS,C.s);G.e(x,y,1.3,1.5,K);G.l(x-.5,y-r/VS+2,x-.5,y+r/VS-2,C.S);G.l(x-r+2,y-.5,x+r-2,y-.5,C.S)};
+  /* 무늬 띠: 키흐누 흑백 격자 */
+  for(let y=7;y<19;y++)for(let x=0;x<W;x++)if((y+x)%4===0||(x-y+40)%4===0)G.s(x,y,C.n);G.r(0,19,W,1,C.r);G.r(0,21,W,1,C.n);
+  wh(7.5,45,6);wh(27,44.5,5.4);
+  G.p([[1.5,40],[4,37],[8,36.4],[12.5,38.5],[13.5,42],[11,39.6],[7.5,38.4],[4,39.4]],C.r);
+  G.l(7,43,11,29,K,2);G.l(10,28,15,26,K);G.r(13,25,4,2,K);G.e(8,31.5,2.4,2.8,K);G.r(5,30,2,3,C.y);
+  G.p([[11,31],[20,30],[22,34],[19,36.5],[12,36]],C.r);G.p([[12,34.5],[21.5,33],[22,34],[19,36.5],[12,36]],C.d);G.r(14,32,4,1,C.w);
+  G.p([[20,31],[31,30.4],[32,33.4],[21,34]],K);G.r(12,37,9,8,C.S);G.r(13,38,6,1,C.w);G.r(13,40,6,1,C.w);G.r(13,42,6,1,C.w);G.r(11,45,12,1,K);
+  /* 사이드카 */
+  G.p([[15,41],[18,38],[24,36.6],[35,36.6],[37.5,40],[37,46],[33,49],[20,49],[16,46]],C.n);G.p([[16,45],[37.2,43.6],[37,46],[33,49],[20,49],[17,47]],"#162b49");G.r(18,41,18,1,C.w);G.p([[24,36.6],[33,36.6],[32,39],[25,39]],K);
+  G.p([[21,31.5],[23,31],[25.5,37],[23.5,37.2]],C.b);G.r(33,31,3,6,C.a);
+  wh(28,49.5,4.4);G.p([[22,48],[24,44.6],[28,43.4],[32,44.6],[34,48],[31.4,46.4],[28,45.4],[24.6,46.4]],C.r);
+  G.r(0,54,W,1,K);G.seed((x,y)=>x%5===2&&y%5===3,C.B,22,53,2);
+  G.band(56,["rrrr","n.n.",".n.n","rrrr"])},
+  cuff(G,y){for(let j=0;j<18;j++)G.r(0,y+j,W,1,[C.n,C.r,C.n,C.w,C.r,C.y,C.r,C.w,C.n][j%9])},ch:18,edge:"fringe",fr:"n"},
+"49":{t:"Snow crystal",bg:"n",H:66,top:"point",f(G){
+  const cx=20,cy=30,R=16;
+  for(let y=0;y<60;y++)for(let x=0;x<W;x++){let a=Math.abs(x+.5-cx),b=Math.abs(y+.5-cy)*VS;if(a<b)[a,b]=[b,a];const u=a-b;if(b>.6&&u>.9&&b<7.2&&u<8.6)G.s(x,y,b>5.6||u>7||b<1.7&&u>5?C.b:"#fdfaf0")}
+  for(const[x,y]of[[20,7],[7,45],[33,45]]){for(const[i,j]of[[0,0],[1,0],[-1,0],[0,1],[0,-1],[2,2],[-2,2],[2,-2],[-2,-2],[0,3],[0,-3],[3,0],[-3,0]])G.s(x+i,y+j,C.w)}
+  G.seed(dot,C.B,9,48,2);
+  G.r(0,50,W,1,C.b);G.r(0,60,W,1,C.b);for(let x=0;x<W;x++)for(let y=52;y<59;y++){const a=Math.abs(x%10-4.5),b=Math.abs(y-55);if(a+b<3.6&&a+b>1.6||a<1&&b<1)G.s(x,y,C.w);else if(a>4&&b<1)G.s(x,y,C.b)}
+  G.band(62,["w...w...",".w.w.w.w","..w...w."])},
+  cuff(G,y){G.r(0,y,W,17,C.w);for(let j=0;j<17;j++)for(let x=0;x<W;x++){if((x+Math.floor(j/2)*2)%8<3)G.s(x,y+j,C.n)}G.r(0,y+7,W,3,C.b)},ch:17,edge:"zig"},
+"84":{t:"Fiddle, Viljandi Folk Music Festival",bg:"t",H:66,top:"round",f(G){
+  const a1="#c97a32",a2="#8c4a22",a3="#e6a457";
+  /* 활 */
+  G.r(34,14,2,42,C.A);G.r(32,17,1,34,C.w);G.r(33,16,1,2,C.A);G.r(32,51,3,5,C.k);G.r(33,13,2,2,C.k);
+  const by=[4,6.4,7.8,8.6,9,9.2,9.2,9,8.6,7.8,6.6,6,5.8,5.7,5.7,5.8,6,6.8,8.4,9.8,10.6,11.2,11.5,11.6,11.6,11.4,11,10.4,9.4,8,5],bx=16.5;
+  by.forEach((h,i)=>{const y=27+i;for(let x=0;x<33;x++){const d=x+.5-bx;if(Math.abs(d)<=h)G.s(x,y,Math.abs(d)>h-1.1?a2:d>h*.45?"#b3672a":d<-h*.5&&d>-h*.8&&i%17>2&&i%17<10?a3:a1)}});
+  G.p([[15,14],[18.4,14],[19,45],[14,45]],C.k);G.p([[14.6,9],[18.4,9],[18,15],[15,15]],a2);G.e(16.5,8.6,2.8,3,a2);G.s(16,8,a3);G.s(15,8,a3);
+  G.r(11,11,4,1,C.k);G.r(18,12,4,1,C.k);G.r(11,14,4,1,C.k);G.r(18,15,4,1,C.k);
+  G.p([[14.4,52],[18.6,52],[18,58],[15,58]],C.k);G.r(12,48,9,1,C.w);for(const x of[15,17])for(let y=15;y<52;y++)G.s(x,y,C.w);
+  for(const[x,d]of[[10,1],[22,-1]]){G.l(x,44,x,50,C.k);G.s(x+d,43,C.k);G.s(x-d,51,C.k)}
+  G.seed(cross,"#5f9a96",8,58,2);G.band(61,["y..y....","yyyy....","y..y.yy."])},
+  cuff(G,y){for(let j=0;j<16;j++)for(let x=0;x<W;x++){const u=(x+j)%8,v=(x-j+48)%8;G.s(x,y+j,u<4&&v<4?C.y:u>3&&v>3?C.r:C.t)}},ch:16},
+"78":{t:"Onions, Peipus shore",bg:"u",H:62,top:"point",f(G){
+  const O="#dc9331",O2="#a85d20",O3="#f3c06a";
+  G.p([[18,26],[13,15],[11,8],[14.6,12],[19,22]],C.g);G.p([[19,26],[19,10],[20.5,4],[22,11],[21.6,26]],C.l);G.p([[21,26],[26,16],[29.4,11],[27,19],[22.6,26]],C.g);
+  G.p([[18,20],[22,20],[23,26],[25,29.4],[30,33],[32.6,38.6],[31.6,45],[27,49.6],[20,52],[13,49.6],[8.4,45],[7.4,38.6],[10,33],[15,29.4],[17,26]],O);
+  G.p([[21,20],[22,20],[23,26],[25,29.4],[30,33],[32.6,38.6],[31.6,45],[27,49.6],[20,52],[26,46],[28,39],[25,33],[21.6,28]],O2);
+  G.p([[15.6,30],[17,29],[12.6,35],[12,42],[14,48],[10,44],[9.6,37]],O3);
+  for(const[k,c]of[[-.55,O2],[-.18,O2],[.2,"#c07a28"],[.55,"#7d4217"]])for(let y=25;y<51;y++){const h=y<30?1.6+(y-25)*1.3:Math.sqrt(Math.max(0,1-((y-39.5)/12.6)**2))*12.4;G.s(20+k*h,y,c)}
+  [[17,52,15,55],[19,52,19,56],[21,52,22,56],[23,51,25,54]].forEach(q=>G.l(...q,C.c));
+  G.seed(dot,"#8f6289",8,55,2);G.band(57,["y....y....","yy..yy..y.",".y...y...."])},
+  cuff(G,y){for(let j=0;j<17;j++)for(let x=0;x<W;x++)G.s(x,y+j,[C.y,C.y,C.u,C.g,C.g,C.u][j%6]);G.band(y+1,["u..."]);G.band(y+7,["..u."]);G.band(y+13,["u..."])},ch:17,edge:"zig"},
+"65":{t:"Kingfisher, Ahja River",bg:"l",bgc:"#c3d3a0",H:62,top:"round",f(G){
+  const b1="#1f77a8",b2="#4fb3d0",b3="#155077";
+  G.p([[0,46],[14,48],[40,44.6],[40,47.6],[14,51],[0,49]],C.A);G.l(0,46,14,48,C.a);G.l(14,48,39,45,C.a);G.l(31,46,36,39,C.A);G.p([[36,40],[34,34],[37,31],[39,36]],C.g);
+  G.p([[9,44],[14,43],[10,54],[6.4,54]],b3);G.p([[9,44],[11,44],[8.4,53],[6.4,53]],b1);
+  G.p([[17,24],[25,27],[27.6,33],[26.6,40],[22,46],[15,47.4],[10,45],[9.6,38],[12,30]],C.o);G.p([[25,27],[27.6,33],[26.6,40],[22,46],[18,47],[23,40],[25,34]],"#b9521d");
+  G.p([[15,25],[18.4,28],[18,36],[14.6,43],[9.4,47],[7.6,46],[8.4,38],[11,30]],b1);G.p([[15,25],[16.6,27],[13,35],[9,46],[7.6,46],[8.4,38],[11,30]],b3);[[15,30],[14,33],[16,33],[13,36],[15,36],[12,39],[14,39],[11,42]].forEach(q=>G.s(q[0],q[1],b2));
+  G.e(20,20.5,7,7.4,b1);G.p([[13.4,18],[16,14],[20,13],[25,15],[20,16]],b3);[[16,16],[19,15],[22,15],[17,18],[20,17],[15,20]].forEach(q=>G.s(q[0],q[1],b2));
+  G.p([[19,20],[27,20],[26,24],[19,25],[15,24]],C.o);G.p([[13,22],[17,22],[16.4,27],[13,28]],"#fffaf0");G.p([[19,25],[26,24],[25,28],[20,28]],"#fffaf0");
+  G.r(22,18,3,3,C.k);G.s(22,18,"#ffffff");
+  G.p([[26,18.6],[38.6,21.6],[26,22.8]],C.k);G.l(27,21,36,22,C.S);
+  G.r(18,46,2,3,C.r);G.r(22,45,2,3,C.r);
+  G.seed((x,y)=>x%6===2&&y%6===3,C.w,7,55,2);
+  G.band(55,["B...B...","BBB.BBB.","..BBB.BB"]);G.r(0,58,W,1,C.B);},
+  cuff(G,y){G.r(0,y,W,17,C.B);for(let j=0;j<17;j++)for(let x=0;x<W;x++){if(j>1&&j<15&&Math.abs(x%6-3)+Math.abs((j-2)%6-3)<2.2)G.s(x,y+j,C.o)}G.band(y,["ww.."]);G.band(y+16,["ww.."])},ch:17,edge:"scallop"},
+"82":{t:"Skis, Otepää",bg:"e",H:64,top:"round",f(G){
+  const sp=(x,y,n,s)=>{for(let i=0;i<n;i++){G.p([[x+.5,y+i*5],[x+3+i*s+.5,y+i*5+7],[x-2-i*s-.5,y+i*5+7]],C.G);G.p([[x+.5,y+i*5],[x+1,y+i*5+3],[x-1-i*s,y+i*5+6],[x-2-i*s,y+i*5+6]],"#fbfaf4")}G.r(x,y+n*5+2,1,2,C.A)};
+  G.p([[0,40],[12,36],[28,39],[40,35],[40,58],[0,58]],"#fbfaf4");G.p([[0,50],[20,51],[40,48],[40,58],[0,58]],C.b);G.p([[0,52],[20,53],[40,50],[40,58],[0,58]],"#fbfaf4");
+  sp(6,14,4,.7);sp(34,10,5,.6);
+  /* 눈에 엇갈려 꽂은 스키 두 짝과 폴 */
+  const ski=(x0,y0,x1,y1,a,b)=>{const d=x1>x0?1:-1;G.p([[x0-2,y0],[x0+2.4,y0],[x1+2.4,y1],[x1-2,y1]],a);G.p([[x0+1,y0],[x0+2.4,y0],[x1+2.4,y1],[x1+1,y1]],b);G.p([[x0-2,y0+1],[x0+2.4,y0+1],[x0+1.4-d*1.5,y0-4],[x0-1-d*2,y0-3]],a);
+   for(const t of[.16,.24]){const x=x0+(x1-x0)*t,y=y0+(y1-y0)*t;G.r(x-2,y,4,1,C.y)}const x=x0+(x1-x0)*.52,y=y0+(y1-y0)*.52;G.r(x-2,y-2,5,5,C.k);G.r(x-1,y-1,3,1,C.S);G.r(x-1,y+1,3,1,C.S)};
+  const pole=(x0,y0,x1,y1)=>{G.l(x0,y0,x1,y1,C.S);G.l(x0,y0,x0+(x1-x0)*.16,y0+(y1-y0)*.16,C.k,2);const x=x0+(x1-x0)*.88,y=y0+(y1-y0)*.88;G.r(x-2,y,5,1,C.k);G.r(x-1,y+1,3,1,C.y)};
+  pole(9,20,16,52);pole(31,20,24,52);ski(13,14,27,51,C.n,"#162b49");ski(27,14,13,51,C.r,C.d);
+  G.p([[5,52],[10,49],[15,50],[20,48.5],[26,50],[31,49],[36,52],[36,54],[5,54]],"#fbfaf4");G.p([[5,54],[12,52.6],[20,53.4],[30,52.4],[36,54]],C.b);
+  G.seed((x,y)=>x%5===1&&y%6===2,"#fdfcf6",6,36,2);G.band(60,["n.n.r.r.",".n.n.r.r"])},
+  cuff(G,y){G.r(0,y,W,18,C.w);for(let j=0;j<9;j++)for(let x=0;x<W;x++){const a=Math.abs(x%10-4.5);if(a<j*.5+.4&&j<8)G.s(x,y+4+j,C.G)}for(const j of[1,2,14,15])G.r(0,y+j,W,1,C.r)},ch:18},
+"86":{t:"Seto silver brooch",bg:"r",bgc:"#a3202c",H:66,top:"point",f(G){
+  const L="#f1efe8",E="#cfccc3",D="#8f8d89",cx=20,cy=30;
+  G.e(cx,cy,16.4,16.4/VS,D);G.e(cx-.4,cy-.5,15.8,15.6/VS,L);G.e(cx,cy,14.2,14.2/VS,D);G.e(cx,cy,13.4,13.4/VS,L);
+  for(let y=0;y<62;y++)for(let x=0;x<W;x++){const a=x+.5-cx,b=(y+.5-cy)*VS,r=Math.hypot(a,b),q=((Math.atan2(b,a)/Math.PI*8)%1+1)%1,z=Math.abs(q-.5)*2,lit=(a+b)<0;
+   if(r<13&&r>8.6)G.s(x,y,z<(r-8.2)/5.4?D:lit?L:E);
+   if(r<=8.6&&r>7.7)G.s(x,y,D);
+   if(r<=7.7)G.s(x,y,lit?L:E);
+   if(r<=7&&r>3.9){const v=((Math.atan2(b,a)/Math.PI*4+.5)%1+1)%1;if(Math.abs(v-.5)<.17)G.s(x,y,D)}
+   if(r<=3.6&&r>2.7)G.s(x,y,D);if(r<1.5)G.s(x,y,C.r)}
+  /* 사슬과 동전 */
+  for(const x of[8,14,20,26,32]){const y0=x===20?49:x===8||x===32?43:47;for(let y=y0;y<55;y++)G.s(x-(y%2),y,L);G.e(x,57,2.5,2.9,D);G.e(x-.3,56.7,2,2.3,L);G.s(x-1,56,D)}
+  G.seed(cross,"#d6656a",8,52,2);G.band(62,["w.w.k.k.","wwwwkkkk"])},
+  cuff(G,y){[["k",2],["r",1],["w",1],["r",4],["w",1],["r",1],["k",2],["y",1],["g",1],["y",1],["k",3]].reduce((q,[c,n])=>(G.r(0,q,W,n,C[c]),q+n),y);G.band(y+4,["w...",".w.w","..w.",".w.w"])},ch:18,edge:"fringe",fr:"k"}
+};
+const rgb=h=>[1,3,5].map(i=>parseInt(h.substr(i,2),16)),mix=(a,b,t)=>a.map((v,i)=>Math.round(v+(b[i]-v)*t));
+const paleC={};function pale(h){return paleC[h]||(paleC[h]=(()=>{const q=rgb(h),l=(q[0]*.3+q[1]*.59+q[2]*.11)/255;return"#"+mix([186,184,174],[247,244,235],Math.pow(l,.8)).map(v=>v.toString(16).padStart(2,"0")).join("")})())}
+const spr={};
+/* 코 하나의 비율표(실 색, 밝은 색, 어두운 색, 투명도)를 크기별로 한 번만 만들고 화소에 바로 섞는다 */
+function tile(s){const k=s.toFixed(3);if(spr[k])return spr[k];const w=Math.ceil(s*1.3)+2,h=Math.ceil(s*1.5)+2,c=document.createElement("canvas");c.width=w;c.height=h;const x=c.getContext("2d",{willReadFrequently:true}),cl=(l,d)=>"rgb("+[1-l-d,l,d].map(v=>Math.round(v*255)).join()+")";
+ for(const d of[-1,1]){x.save();x.translate(w/2+d*s*.245,h/2);x.rotate(-d*.40);const el=(X,Y,a,b,f)=>{x.fillStyle=f;x.beginPath();x.ellipse(X,Y,a,b,0,0,7);x.fill()};el(0,s*.03,s*.285,s*.60,cl(0,.26));el(-s*.02,-s*.02,s*.225,s*.53,cl(d<0?.10:0,0));el(-s*.06,-s*.1,s*.075,s*.32,cl(.24,0));x.restore()}
+ return spr[k]={w,h,d:x.getImageData(0,0,w,h).data}}
+const colr={};
+function sheet_(w,h,s){const T=tile(s),im=new ImageData(w,h),o=im.data;return{im,put(hex,X,Y,lv){const q=colr[hex]||(colr[hex]=rgb(hex)),f=1+lv*.055,r=Math.min(255,q[0]*f),g=Math.min(255,q[1]*f),b=Math.min(255,q[2]*f),x0=Math.round(X-T.w/2),y0=Math.round(Y-T.h/2);
+ /* 코 사이 틈: 같은 색의 짙은 바탕 */
+ for(let y=Math.max(0,Math.floor(Y-s*.43)),ye=Math.min(h,Math.ceil(Y+s*.43));y<ye;y++)for(let x=Math.max(0,Math.floor(X-s*.5)),xe=Math.min(w,Math.ceil(X+s*.5));x<xe;x++){const n=(y*w+x)*4,B=o[n+3]/255;if(B<1){o[n]=o[n]*B+r*.7*(1-B);o[n+1]=o[n+1]*B+g*.7*(1-B);o[n+2]=o[n+2]*B+b*.7*(1-B);o[n+3]=255}}
+ for(let j=0,p=0;j<T.h;j++)for(let i=0;i<T.w;i++,p+=4){const al=T.d[p+3];if(!al)continue;const x=x0+i,y=y0+j;if(x<0||y<0||x>=w||y>=h)continue;const m=T.d[p]/255,l=T.d[p+1]/255,k=T.d[p+2]/255,n=(y*w+x)*4,A=al/255,B=o[n+3]/255*(1-A),S=A+B;
+  o[n]=((r*m+255*l+30*k)*A+o[n]*B)/S;o[n+1]=((g*m+250*l+20*k)*A+o[n+1]*B)/S;o[n+2]=((b*m+238*l+30*k)*A+o[n+2]*B)/S;o[n+3]=S*255}},
+ to(){const c=document.createElement("canvas");c.width=w;c.height=h;c.getContext("2d").putImageData(im,0,0);return c}}}
+const hsh=(x,y)=>((x*73856093^y*19349663)>>>0)%97/97;
+function half(m,y){const T=m.top==="point"?20:17;if(y>=T)return y>m.H-7?20-(y>m.H-3?.6:0):20;return m.top==="point"?Math.round(2.6+17.4*Math.pow((y+.5)/T,.86)):Math.round(3+17*Math.sqrt(1-((T-y-.5)/T)**2))}
+function build(k){const m=M[k];if(m.G)return m;const bg=m.bgc||C[m.bg],G=Grid(W,m.H+m.ch,bg);m.f(G);G.r(0,m.H,W,m.ch,C[m.bg]);const y0=m.H;m.cuff(G,y0);m.G=G;m.bgx=bg;
+ const e=m.edge;for(let j=0;j<4;j++)for(let x=0;x<W;x++){const y=m.H+m.ch-1-j;if(e==="zig"&&Math.abs(x%8-3.5)>j+.6)G.a[y][x]=null;if(e==="scallop"&&Math.abs(x%10-4.5)>[2,3.4,4.4,9][j])G.a[y][x]=null}
+ /* 엄지: 바탕색과 소매 무늬 */
+ const Th=Grid(13,31,bg);m.dotc=G.a.flat().find(c=>c&&c!==bg);const pick=(G.a[m.H-2]||[]).find(c=>c&&c!==bg)||C.w;for(let y=0;y<31;y++)for(let x=0;x<13;x++){if((x+(y%8<4?0:2))%4===2&&y%4===2)Th.a[y][x]=pick}Th.r(0,8,13,1,pick);m.Th=Th;return m}
+function draw(cv,k,s,isPale,side){const m=build(k),R=Math.min(3,Math.max(2,window.devicePixelRatio||1)),S=s*R,col=isPale?pale:h=>h,fr=m.edge==="fringe"?7:0,px=side*0;
+ const w=(W+15)*S,h=((m.H+m.ch+fr)*VS+3)*S;cv.width=Math.round(w);cv.height=Math.round(h);const x=cv.getContext("2d"),ox=(side>0?1.5:13.5)*S,oy=1.5*S;
+ const shade=(u,v,n)=>{let l=1.1-Math.abs(u+.22)*1.1;if(u>.45)l-=(u-.45)*7;if(u<-.86)l-=1.6;if(v<.05)l+=.2;return Math.round((l+(n-.5)*1.1)*1)};
+ /* 엄지 */
+ x.save();x.translate(ox+(side>0?W-5.2:5.2)*S,oy+m.H*.86*VS*S);x.rotate(side*.47);
+ const n=31,tw=Math.ceil(16*S),th=Math.ceil((n*VS+3)*S),TS=sheet_(tw,th,S);for(let y=0;y<n;y++){const hw=y<10?1.6+4.4*Math.sqrt(1-((10-y-.5)/10)**2):Math.min(6.5,6+(y-10)*.05);for(let i=0;i<13;i++){const u=(i+.5-6.5)/6.5;if(Math.abs(i+.5-6.5)>hw)continue;const c=col(m.Th.a[y][i]);TS.put(c,(i-6)*S+tw/2,(y+1.5)*VS*S,shade(u,1,hsh(i,y))-(y>19?1:0)-(side>0&&i<4?1:0)-(side<0&&i>8?1:0))}}x.drawImage(TS.to(),-tw/2,-(n+1.5)*VS*S);x.restore();
+ /* 몸과 엄지 사이 그늘 */
+ x.save();x.globalAlpha=.20;x.fillStyle="#1d1822";const sx=ox+(side>0?W:0)*S;x.beginPath();x.ellipse(sx,oy+m.H*.62*VS*S,1.3*S,m.H*.13*VS*S,0,0,7);x.fill();x.restore();
+ /* 술 */
+ if(fr)for(let i=0;i<W;i+=1){const c=rgb(col(C[m.fr])),X=ox+(i+.5)*S,Y=oy+(m.H+m.ch-.6)*VS*S,L=(5.4+hsh(i,3)*1.6)*VS*S,dx=(hsh(i,9)-.5)*S*1.1;x.lineCap="round";x.lineWidth=S*.72;x.strokeStyle="rgb("+mix(c,[20,15,25],.3).join()+")";x.beginPath();x.moveTo(X,Y);x.quadraticCurveTo(X+dx,Y+L*.5,X+dx*.6,Y+L);x.stroke();x.lineWidth=S*.36;x.strokeStyle="rgb("+mix(c,[255,250,240],.18).join()+")";x.beginPath();x.moveTo(X-S*.08,Y);x.quadraticCurveTo(X+dx-S*.08,Y+L*.5,X+dx*.6-S*.08,Y+L);x.stroke()}
+ const BS=sheet_(cv.width,cv.height,S);for(let y=0;y<m.H+m.ch;y++){const inC=y>=m.H,hw=y<m.H?half(m,y):20;for(let i=0;i<W;i++){if(Math.abs(i+.5-20)>hw)continue;const c=m.G.a[y][i];if(!c)continue;const u=(i+.5-20)/hw;let l=shade(u,y/m.H,hsh(i,y));if(y===m.H||y===m.H-1)l-=1;if(inC&&(i%4>1)&&k==="51")l-=1;BS.put(col(c),ox+(i+.5)*S,oy+(y+.5)*VS*S,l)}}x.drawImage(BS.to(),0,0);
+ return{w:w/R,h:h/R}}
+const size=(k,s)=>{const m=M[k];return{w:(W+15)*s,h:((m.H+m.ch+(m.edge==="fringe"?7:0))*VS+3)*s}};
+
+/* 자리: 줄마다 [종류, 물건이 걸리는 높이, [코드, 엄지 방향, 가운데 x, 크기]] */
+const ROWS=[
+ {rope:1,y:290,lab:194,it:[["39",-1,81,2.3],["37",1,181,2.3],["59",1,308,2.3]]},
+ {rail:1,y:552,lab:232,it:[["74",-1,99,2.86],["44",1,287,2.86]]},
+ {rope:1,y:850,lab:188,it:[["57",-1,81,2.3],["70",1,181,2.3],["51",1,308,2.3]]},
+ {rail:1,y:1112,lab:234,it:[["67",1,96,2.86],["49",-1,293,2.8]]},
+ {rope:1,y:1412,lab:206,it:[["84",-1,81,2.3],["78",1,181,2.3],["65",1,308,2.3]]},
+ {rail:1,y:1674,lab:236,it:[["82",-1,99,2.86],["86",1,287,2.76]]}];
+const TOT=1958;
+function wall(){let o='<rect width="390" height="'+TOT+'" fill="#d9e2de"/>';
+ /* 판자벽 */
+ for(let y=0,i=0;y<TOT;y+=46,i++){o+='<rect y="'+y+'" width="390" height="46" fill="'+["#dce5e1","#d6e0db","#dfe7e3","#d8e2dd"][i%4]+'"/><path d="M0 '+(y+.8)+'H390" stroke="#eef3f0" stroke-width="1.6"/><path d="M0 '+(y+45)+'H390" stroke="#b4c2bc" stroke-width="2"/>';
+  const s=(i*137)%300;o+='<path d="M'+s+' '+(y+14)+'q30 -3 62 1M'+((s+190)%330)+' '+(y+30)+'q22 3 46 0" stroke="#c9d5cf" stroke-width="1" fill="none"/>';const jx=[118,292,46,226][i%4];o+='<path d="M'+jx+' '+(y+2)+'v43" stroke="#bac7c1" stroke-width="1.4"/><circle cx="'+(jx-5)+'" cy="'+(y+12)+'" r="1.2" fill="#a5b3ad"/><circle cx="'+(jx+5)+'" cy="'+(y+34)+'" r="1.2" fill="#a5b3ad"/>'}
+ const wood=["#f7f3e8","#e3dccb","#c5bba6"];
+ ROWS.forEach(r=>{if(r.rope){
+   const q=x=>r.y+14*(1-((x-195)/195)**2);r.q=q;
+   o+='<path d="M-4 '+(r.y+4)+'Q195 '+(r.y+32)+' 394 '+(r.y+4)+'" fill="none" stroke="#7f8d86" stroke-opacity=".28" stroke-width="3"/><path d="M-4 '+r.y+'Q195 '+(r.y+28)+' 394 '+r.y+'" fill="none" stroke="#9c7f52" stroke-width="3.4"/><path d="M-4 '+(r.y-.4)+'Q195 '+(r.y+27.6)+' 394 '+(r.y-.4)+'" fill="none" stroke="#d9c08e" stroke-width="2" stroke-dasharray="4 2.2"/>'}
+  else{const b=r.y+r.lab-10,top=r.y+118;
+   /* 난간: 오려 낸 판살과 위아래 가로대 */
+   o+='<rect x="0" y="'+(b+34)+'" width="390" height="16" fill="#8fa098" opacity=".35"/>';
+   for(let i=-1;i<13;i++){const x=i*33+2;o+='<g transform="translate('+x+' '+top+')"><path d="M6 '+(b-top)+'V22Q1 16 6 10Q8 4 13.500 0Q19 4 21 10Q26 16 21 22V'+(b-top)+'Z" fill="#7f8d86" opacity=".22" transform="translate(4 5)"/><path d="M5 '+(b-top)+'V22Q0 16 5 10Q7 4 13 0Q19 4 21 10Q26 16 21 22V'+(b-top)+'Z" fill="'+wood[0]+'"/><path d="M17 '+(b-top)+'V22Q21 15 17 9Q15 4 13 0Q19 4 21 10Q26 16 21 22V'+(b-top)+'Z" fill="'+wood[1]+'"/><path d="M13 30l4.500 6.500L13 43l-4.500-6.500ZM13 50a3 3 0 1 1 0 6 3 3 0 0 1 0-6" fill="#b9c7c0"/><path d="M13 30l4.500 6.500L13 36.500l-3.500 1.500l-1-1.500ZM10 53a3 3 0 0 1 6 0Q13 51.500 10 53" fill="#8b9a92"/></g>'}
+   o+='<rect x="0" y="'+b+'" width="390" height="28" fill="'+wood[0]+'"/><rect x="0" y="'+b+'" width="390" height="2" fill="#fffdf6"/><rect x="0" y="'+(b+28)+'" width="390" height="7" fill="'+wood[2]+'"/><path d="M20 '+(b+8)+'q50 -3 90 0M230 '+(b+22)+'q60 3 130 0" stroke="#e6dfce" fill="none"/>'}});
+ return o}
+function pegs(){let o=[60,195,330].map(X=>'<g transform="translate('+X+' 4)"><path d="M-4 0h3.700v27l-3-3Z" fill="#e2bd83"/><path d="M.2 0H4v24l-3.800 3Z" fill="#bd9259"/><path d="M-5 9.500h10v3h-10Z" fill="#8c9296"/><path d="M-5 9.500h10v1h-10Z" fill="#c9ced0"/></g>').join("");ROWS.forEach(r=>{if(r.rope)r.it.forEach(([k,s,x])=>{for(const d of[0]){const X=x+d,y=r.q(X);o+='<g transform="translate('+X+' '+(y-10)+')"><path d="M-3.500 0h3.200v27l-3.200-3ZM.3 0h3.400v24l-3.400 3Z" fill="#8a6f49" opacity=".35" transform="translate(1.500 2)"/><path d="M-4 0h3.700v27l-3-3Z" fill="#e2bd83"/><path d="M.2 0H4v24l-3.800 3Z" fill="#bd9259"/><path d="M-5 9.500h10v3h-10Z" fill="#8c9296"/><path d="M-5 9.500h10v1h-10Z" fill="#c9ced0"/></g>'}})});return o}
+/* 뜨개 지도: 한 코가 어느 지역인지 한 번 계산해 두고 색만 바꾼다 */
+const MW=104,MH=77;let who;
+function rug(api){const cv=document.querySelector("#rug canvas"),R=Math.min(3,Math.max(2,devicePixelRatio||1)),bw=346,cw=bw/(MW+14),S=cw*R,cols=MW+14,rows=MH+12;
+ if(!who){const x=document.createElement("canvas").getContext("2d",{willReadFrequently:true}),k=1000/MW,ky=k*VS;who=[];const P=D_.regions.map(s=>[s.code,new Path2D(s.d)]);for(let j=0;j<rows;j++){who.push([]);for(let i=0;i<cols;i++){let f="";const X=(i-7+.5)*k,Y=(j-6+.5)*ky;for(const[c,p]of P)if(x.isPointInPath(p,X,Y)){f=c;break}who[j].push(f)}}}
+ cv.width=Math.round(cols*S);cv.height=Math.round((rows*VS+2)*S);const x=cv.getContext("2d"),RS=sheet_(cv.width,cv.height,S);
+ for(let j=0;j<rows;j++)for(let i=0;i<cols;i++){const c=who[j][i];let h="#3b6a86";const L=(who[j][i-1]||"")!==c,U=((who[j-1]||[])[i]||"")!==c;
+  if(c){h=api.has(c)?C.r:"#d8d2c2";if((L&&who[j][i-1])||(U&&who[j-1]&&who[j-1][i]))h=api.has(c)?"#f5eedd":"#fbf8ee"}
+  else if(j<3||j>rows-4||i<4||i>cols-5){h=(i+j)%4<2?C.w:C.r;if(j===2||j===rows-3||i===3||i===cols-4)h=C.w}
+  RS.put(h,(i+.5)*S,(j+.5)*VS*S+S,Math.round((hsh(i,j)-.4)*1.4))}
+ x.putImageData(RS.im,0,0)
+}
+const D_=window.SL;
+SLkit({unit:["county","counties"],inMs:450,outMs:300,
+ html:api=>{const w=wall();let o='<div id="in" style="height:'+TOT+'px"><svg id="wall" viewBox="0 0 390 '+TOT+'" preserveAspectRatio="none" aria-hidden="true">'+w+'<rect x="28" y="22" width="346" height="228" fill="#6f7f78" opacity=".28"/></svg><div id="rug" style="left:22px;top:14px;width:346px;height:'+((89*VS+2)*346/118).toFixed(1)+'px"><canvas></canvas>'+api.map(346*104/118,400)+'</div>';
+  ROWS.forEach(r=>r.it.forEach(([k,sd,cx,s])=>{const z=size(k,s),L=cx-z.w/2+(sd>0?6.0:-6.0)*s,top=r.rope?r.q(cx)-1:r.y+r.lab-34-z.h,mid=(sd>0?21.5:33.5)*s;
+   o+='<button class="m" data-code="'+k+'" style="left:'+L.toFixed(1)+'px;top:'+top.toFixed(1)+'px;width:'+z.w.toFixed(1)+'px;height:'+(r.y+r.lab+18-top).toFixed(1)+'px"><canvas class="g" data-s="'+s+'" data-d="'+sd+'"></canvas><canvas class="c"></canvas><i style="top:'+(r.y+r.lab-(r.rope?0:3)-top).toFixed(1)+'px;left:'+(mid-60).toFixed(1)+'px;width:120px;right:auto">'+api.esc(api.by[k].name)+'</i></button>'}));
+  return o+'<svg id="front" viewBox="0 0 390 '+TOT+'" preserveAspectRatio="none" aria-hidden="true">'+pegs()+'</svg></div>'},
+ ready:api=>{const l=document.querySelector("#rug .land");l.style.left=346*7/118+"px";l.style.top=(6*VS+1)*346/118+"px";
+  document.querySelectorAll(".m").forEach(b=>{const[g,c]=b.querySelectorAll("canvas"),k=b.dataset.code;draw(g,k,+g.dataset.s,true,+g.dataset.d);draw(c,k,+g.dataset.s,false,+g.dataset.d)})},
+ onUpdate:api=>rug(api),
+ big:(s)=>'<canvas id="bigm" data-k="'+s.code+'"></canvas>',
+ onOpen:(el,s)=>{const c=document.getElementById("bigm"),z=draw(c,s.code,4.1,false,1);c.style.width=z.w+"px";c.style.height=z.h+"px"},
+ sub:s=>M[s.code].t,
+ facts:s=>[["Capital",s.capital],["Population",SL.num(s.pop)],["Area",SL.num(s.area)+" km²"]]
+});
+</script></body></html>

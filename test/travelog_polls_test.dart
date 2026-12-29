@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
@@ -63,6 +64,19 @@ class Polls implements TravelogPollGateway {
   }
 }
 
+/// The second load hangs until released and answers with the state from
+/// before the vote, like a refresh that was already on its way.
+class SlowRefreshPolls extends Polls {
+  int loads = 0;
+  final release = Completer<void>();
+  @override
+  Future<Map<String, dynamic>> load() async {
+    final data = await super.load();
+    if (++loads == 2) await release.future;
+    return data;
+  }
+}
+
 void main() {
   setUpAll(() async {
     final root = File(Platform.resolvedExecutable).parent.parent.parent.path;
@@ -116,6 +130,25 @@ void main() {
     await tester.tap(find.text('Which country has the best food?'));
     await tester.pumpAndSettle();
     expect(find.text('100%'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+  testWidgets('A refresh started before the vote does not hide the vote', (
+    tester,
+  ) async {
+    final api = SlowRefreshPolls();
+    await tester.pumpWidget(
+      MaterialApp(home: TravelogPollsScreen(gateway: api)),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('France'));
+    await tester.pump(const Duration(seconds: 2));
+    expect(api.loads, 2);
+    await tester.tap(find.text('Cast my vote'));
+    await tester.pump();
+    api.release.complete();
+    await tester.pumpAndSettle();
+    expect(api.loads, 3);
+    expect(find.text('Vote saved'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
   });
   testWidgets('Poll fits narrow screen and larger text without overflow', (

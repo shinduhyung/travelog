@@ -753,7 +753,7 @@ class _CombinedInternetRankingCardState extends State<_CombinedInternetRankingCa
               child: Padding(
                 padding: const EdgeInsets.all(16.0),
                 child: Text(
-                  tr('No data to display. Check if the required data is available in technology.json and the ISO A3 mappings are correct.'),
+                  tr('No data to display.'),
                   textAlign: TextAlign.center,
                   style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Colors.grey[600]),
                 ),
@@ -841,7 +841,8 @@ class _CombinedFlagCardState extends State<_CombinedFlagCard> {
     'AFG', 'AND', 'BRB', 'BEL', 'CMR', 'CAN', 'TCD', 'FRA', 'GTM', 'GIN', 'IRL', 'ITA', 'CIV', 'MLI', 'MEX', 'MDA', 'MNG', 'NGA', 'NFK', 'PER', 'ROU', 'BLM', 'MAF', 'SPM', 'VCT', 'SEN'
   ];
   static const List<String> _tricolorHorizontalCountryCodes = [
-    'GHA', 'NER', 'NIC', 'LAO', 'LBN', 'LSO', 'RWA', 'PRY', 'LBY', 'MWI', 'MMR', 'VEN', 'SRB', 'SOM', 'ESP', 'SVK', 'SVN', 'SYR', 'ARG', 'AZE', 'ECU', 'ETH', 'SLV', 'HND', 'IRQ', 'TJK', 'IRN', 'EGY', 'IND', 'HRV', 'BOL', 'KHM', 'PYF'
+    'GHA', 'NER', 'NIC', 'LAO', 'LBN', 'LSO', 'RWA', 'PRY', 'LBY', 'MWI', 'MMR', 'VEN', 'SRB', 'ESP', 'SVK', 'SVN', 'SYR', 'ARG', 'AZE', 'ECU', 'ETH', 'SLV', 'HND', 'IRQ', 'TJK', 'IRN', 'EGY', 'IND', 'HRV', 'BOL', 'KHM', 'PYF',
+    'DEU', 'RUS', 'NLD', 'LUX', 'HUN', 'BGR', 'EST', 'LTU', 'LVA', 'AUT', 'ARM', 'COL', 'GAB', 'YEM', 'SLE', 'MRT', 'UZB', 'KEN', 'GMB'
   ];
 
   @override
@@ -992,7 +993,7 @@ class _CombinedNameCardState extends State<_CombinedNameCard> {
   // Name-related group codes
   static const List<String> _nameEndingLandCodes = ['SOM', 'FIN', 'ISL', 'IRL', 'NLD', 'POL', 'CHE', 'THA', 'NZL', 'ALA', 'GRL'];
   static const List<String> _nameEndingStanCodes = ['KAZ', 'UZB', 'TKM', 'KGZ', 'TJK', 'PAK', 'AFG'];
-  static const List<String> _nameDirectionalCodes = ['CAF', 'TLS', 'PRK', 'MKD', 'MNP', 'ZAF', 'SGS', 'KOR', 'SSD', 'ESH'];
+  static const List<String> _nameDirectionalCodes = ['CAF', 'TLS', 'PRK', 'MKD', 'MNP', 'ZAF', 'KOR', 'SSD', 'ESH'];
 
   @override
   void initState() {
@@ -1143,7 +1144,7 @@ class _CombinedVisitsCardState extends State<_CombinedVisitsCard> {
     _groups = [
       SpecialGroupInfo(
         title: 'Queen Elizabeth II\'s Visits', icon: Icons.castle, themeColor: Colors.deepPurple, mapLegend: 'Visited by Queen',
-        memberCodes: const ['AFG', 'DZA', 'ARG', 'AUS', 'AUT', 'BHS', 'BHR', 'BGD', 'BRB', 'BEL', 'BMU', 'BWA', 'BRA', 'BRN', 'CAN', 'CYM', 'CHL', 'CHN', 'COL', 'COK', 'HRV', 'CYP', 'CZE', 'DNK', 'EST', 'ETH', 'FJI', 'FIN', 'FRA', 'GMB', 'DEU', 'GHA', 'GRC', 'GUY', 'HUN', 'ISL', 'IND', 'IDN', 'IRN', 'IRL', 'ITA', 'JAM', 'JPN', 'JOR', 'KAZ', 'KEN', 'KIR', 'KWT', 'LVA', 'LBN', 'LSO', 'LBR', 'LBY', 'LTU', 'LUX', 'MDG', 'MWI', 'MLI', 'MUS', 'MAR', 'MOZ', 'NAM', 'NPL', 'NLD', 'NZL', 'NGA', 'NOR', 'OMN', 'PAK', 'PAN', 'PNG', 'POL', 'PRT', 'QAT', 'RUS', 'RWA', 'SAU', 'SEN', 'SLE', 'SGP', 'SVK', 'SVN', 'ZAF', 'KOR', 'ESP', 'LKA', 'SDN', 'SWE', 'CHE', 'TZA', 'THA', 'TON', 'TTO', 'TUN', 'TUR', 'TUV', 'UGA', 'UKR', 'ARE', 'USA', 'URY', 'VAT', 'YEM', 'YUG', 'ZMB', 'ZWE', 'SYC', 'MUS'],
+        memberCodes: const ['AIA', 'ARE', 'ATG', 'AUS', 'AUT', 'BEL', 'BGD', 'BHR', 'BHS', 'BLZ', 'BMU', 'BRA', 'BRB', 'BRN', 'BWA', 'CAN', 'CHE', 'CHL', 'CHN', 'COK', 'CYM', 'CYP', 'CZE', 'DEU', 'DMA', 'DNK', 'DZA', 'ESP', 'EST', 'ETH', 'FIN', 'FJI', 'FRA', 'GHA', 'GIB', 'GMB', 'GRD', 'GUY', 'HKG', 'HRV', 'HUN', 'IDN', 'IND', 'IRL', 'IRN', 'ISL', 'ITA', 'JAM', 'JOR', 'JPN', 'KEN', 'KIR', 'KNA', 'KOR', 'KWT', 'LBR', 'LBY', 'LCA', 'LKA', 'LTU', 'LUX', 'LVA', 'MAR', 'MDV', 'MEX', 'MLT', 'MOZ', 'MSR', 'MUS', 'MWI', 'MYS', 'NAM', 'NFK', 'NGA', 'NLD', 'NOR', 'NPL', 'NRU', 'NZL', 'OMN', 'PAK', 'PAN', 'PNG', 'POL', 'PRT', 'QAT', 'RUS', 'SAU', 'SDN', 'SGP', 'SLB', 'SLE', 'SRB', 'SVK', 'SVN', 'SWE', 'SYC', 'TCA', 'THA', 'TON', 'TTO', 'TUN', 'TUR', 'TUV', 'TZA', 'UGA', 'USA', 'VAT', 'VCT', 'VGB', 'VUT', 'WSM', 'YEM', 'ZAF', 'ZMB', 'ZWE'],
         specialHighlightCodes: const ['GBR'], specialHighlightMapLegend: 'Her Majesty\'s Home (UK)', specialHighlightColor: Colors.red,
       ),
       SpecialGroupInfo(
@@ -1152,7 +1153,7 @@ class _CombinedVisitsCardState extends State<_CombinedVisitsCard> {
       ),
       SpecialGroupInfo(
         title: 'Pope John Paul II\'s Visits', icon: Icons.church, themeColor: Colors.blue.shade400, mapLegend: 'Visited by Pope',
-        memberCodes: const ['ALB', 'AGO', 'ARM', 'AZE', 'BHS', 'BGD', 'BLZ', 'BOL', 'BWA', 'BGR', 'BDI', 'CPV', 'CAF', 'TCD', 'CHL', 'COL', 'COG', 'CRI', 'CUB', 'DNK', 'TLS', 'ECU', 'EGY', 'GNQ', 'ERI', 'EST', 'FJI', 'FIN', 'GAB', 'GMB', 'GEO', 'GHA', 'GRC', 'GUM', 'GIN', 'GNB', 'HTI', 'HND', 'ISL', 'IDN', 'IRL', 'ISR', 'JAM', 'JPN', 'JOR', 'KAZ', 'LVA', 'LBN', 'LSO', 'LIE', 'LTU', 'LUX', 'MDG', 'MWI', 'MLI', 'MUS', 'MAR', 'MOZ', 'NLD', 'NZL', 'NOR', 'PAK', 'PSE', 'PAN', 'PRY', 'ROU', 'RWA', 'LCA', 'SMR', 'STP', 'SEN', 'SYC', 'SGP', 'SLB', 'ZAF', 'LKA', 'SDN', 'SWZ', 'SWE', 'SYR', 'TZA', 'THA', 'TLS', 'TGO', 'TTO', 'TUN', 'TUR', 'UGA', 'UKR', 'ARE', 'USA', 'URY', 'VAT', 'YEM', 'ZMB', 'ZWE'],
+        memberCodes: const ['AGO', 'ALB', 'ARG', 'ARM', 'AUS', 'AUT', 'AZE', 'BDI', 'BEL', 'BEN', 'BFA', 'BGD', 'BGR', 'BHS', 'BIH', 'BLZ', 'BOL', 'BRA', 'BWA', 'CAF', 'CAN', 'CHE', 'CHL', 'CIV', 'CMR', 'COD', 'COG', 'COL', 'CPV', 'CRI', 'CUB', 'CUW', 'CZE', 'DEU', 'DNK', 'DOM', 'ECU', 'EGY', 'ESP', 'EST', 'FIN', 'FJI', 'FRA', 'GAB', 'GBR', 'GEO', 'GHA', 'GIN', 'GMB', 'GNB', 'GNQ', 'GRC', 'GTM', 'GUM', 'HND', 'HRV', 'HTI', 'HUN', 'IDN', 'IND', 'IRL', 'ISL', 'ISR', 'ITA', 'JAM', 'JOR', 'JPN', 'KAZ', 'KEN', 'KOR', 'LBN', 'LCA', 'LIE', 'LKA', 'LSO', 'LTU', 'LUX', 'LVA', 'MAR', 'MDG', 'MEX', 'MLI', 'MLT', 'MOZ', 'MUS', 'MWI', 'NGA', 'NIC', 'NLD', 'NOR', 'NZL', 'PAK', 'PAN', 'PER', 'PHL', 'PNG', 'POL', 'PRT', 'PRY', 'PSE', 'ROU', 'RWA', 'SDN', 'SEN', 'SGP', 'SLB', 'SLV', 'SMR', 'STP', 'SVK', 'SVN', 'SWE', 'SWZ', 'SYC', 'SYR', 'TCD', 'TGO', 'THA', 'TLS', 'TTO', 'TUN', 'TUR', 'TZA', 'UGA', 'UKR', 'URY', 'USA', 'VAT', 'VEN', 'ZAF', 'ZMB', 'ZWE'],
         specialHighlightCodes: const ['VAT'], specialHighlightMapLegend: 'Holy See (Vatican City)', specialHighlightColor: Colors.yellow,
       ),
       SpecialGroupInfo(

@@ -15,6 +15,7 @@ import 'package:jidoapp/services/ad_service.dart';
 import 'package:jidoapp/services/admin_region_repository.dart';
 import 'package:jidoapp/services/country_regions_notice_service.dart';
 import 'package:jidoapp/widgets/country_regions_update_dialog.dart';
+import 'package:jidoapp/widgets/new_tag.dart';
 import 'package:jidoapp/widgets/visited_world_map_layer.dart';
 
 class _User implements User {
@@ -141,7 +142,18 @@ void main() {
           0,
         ); // Entering Countries is passive, never a claim/show.
         expect(find.byType(CountryRegionsUpdateDialog), findsNothing);
-        expect(find.text('NEW'), findsNothing);
+        // Only the map design button may carry the Christmas NEW tag; the
+        // regions feature itself has none.
+        final designTag = find.descendant(
+          of: find.byWidgetPredicate(
+            (w) => w is NewTagged && w.id == 'countries_design',
+          ),
+          matching: find.text('NEW'),
+        );
+        expect(
+          find.text('NEW').evaluate().toSet(),
+          designTag.evaluate().toSet(),
+        );
         if (first == 'countrydex') {
           await tester.tap(find.byKey(const ValueKey('stat-category-1')));
           await tester.pump();

@@ -12,6 +12,7 @@ import 'package:jidoapp/providers/city_provider.dart';
 import 'package:jidoapp/providers/country_provider.dart';
 import 'package:jidoapp/widgets/city_detail_modal.dart';
 import 'package:provider/provider.dart';
+import 'package:jidoapp/utils/city_list_v2.dart';
 
 const _orange = Color(0xFFF08A24);
 const _ink = Color(0xFF16213E);
@@ -31,7 +32,11 @@ class NewCities {
   /// The matching cities that the app has loaded.
   static List<City> match(List<(String, String)> entries, List<City> all) {
     final wanted = {for (final (n, iso) in entries) '$n|$iso'};
-    return all.where((c) => wanted.contains('${c.name}|${c.countryIsoA2}')).toList();
+    // 동명 도시는 앱에서 "Jasper(1)"처럼 번호가 붙으므로 번호를 뗀 이름으로 찾는다.
+    final suffix = RegExp(r'\(\d+\)$');
+    return all
+        .where((c) => wanted.contains('${c.name.replaceFirst(suffix, '')}|${c.countryIsoA2}'))
+        .toList();
   }
 }
 
@@ -144,7 +149,7 @@ class _NewCitiesScreenState extends State<NewCitiesScreen> {
       final iso = city.countryIsoA2;
       if (!_region.matches(_placeOf(iso, countryProvider))) continue;
       if (query.isNotEmpty &&
-          !city.name.toLowerCase().contains(query) &&
+          !cityNameContains(city.name, query) &&
           !AppLocale.instance.matchesCountry(countries[iso]?.name ?? iso, query)) {
         continue;
       }
@@ -237,6 +242,36 @@ class _NewCitiesScreenState extends State<NewCitiesScreen> {
         ),
       );
 
+  Future<void> _toggleVisited(City city, CityProvider provider) async {
+    if (!provider.isVisited(city.name)) {
+      provider.setVisitedStatus(city.name, true);
+      return;
+    }
+    final recordCount = provider.getCityVisitDetail(city.name)?.visitDateRanges.length ?? 0;
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: Text(tr('Confirm Removal')),
+        content: Text(tr(
+            'Are you sure you want to remove all $recordCount visit records for ${cityLabel(city.name)}?',
+            entities: [cityLabel(city.name)])),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: Text(tr('Cancel'), style: const TextStyle(color: Colors.grey)),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(tr('Yes, Remove'),
+                style: const TextStyle(color: Colors.redAccent, fontWeight: FontWeight.bold)),
+          ),
+        ],
+      ),
+    );
+    if (confirm == true) provider.setVisitedStatus(city.name, false);
+  }
+
   Widget _row(City city, CityProvider provider) {
     final visited = provider.isVisited(city.name);
     return Row(
@@ -248,7 +283,7 @@ class _NewCitiesScreenState extends State<NewCitiesScreen> {
             child: Padding(
               padding: const EdgeInsets.symmetric(vertical: 9),
               child: Text(
-                city.name,
+                cityLabel(city.name),
                 style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, color: _ink),
               ),
             ),
@@ -257,7 +292,7 @@ class _NewCitiesScreenState extends State<NewCitiesScreen> {
         IconButton(
           tooltip: tr('Visited'),
           isSelected: visited,
-          onPressed: () => provider.toggleVisitedStatus(city.name),
+          onPressed: () => _toggleVisited(city, provider),
           icon: Icon(
             visited ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
             color: visited ? _orange : const Color(0xFFC3C9D4),

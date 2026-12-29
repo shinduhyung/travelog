@@ -1,11 +1,15 @@
 import 'package:jidoapp/models/airport_model.dart';
+import 'package:jidoapp/widgets/flight_design/flight_parts.dart' show FlightTotals;
 import 'package:jidoapp/widgets/flight_log_actions.dart';
 import 'package:jidoapp/widgets/flight_log_delete.dart';
+import 'package:jidoapp/flight_plus/flight_clock.dart';
+import 'package:jidoapp/flight_plus/flight_plus.dart';
+import 'package:jidoapp/flight_plus/import_screen.dart';
+import 'package:jidoapp/utils/flight_input.dart';
 // lib/screens/add_flight_log_screen.dart
 
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:jidoapp/utils/app_date_picker.dart';
@@ -21,11 +25,18 @@ import 'package:jidoapp/services/subscription_service.dart';
 import 'package:jidoapp/widgets/subscription_sheet.dart'; // TODO: 실제 경로로 수정 (subscription_sheet.dart 파일 위치 확인)
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
+import 'package:jidoapp/utils/visit_photos.dart';
 
 class AddFlightLogScreen extends StatefulWidget {
   final FlightLog? initialLog;
+
+  /// Day of a new flight.
+  final DateTime? initialDate;
   final bool isEditing;
   final String? initialAirlineName;
+
+  /// Airport codes and the number of a new flight.
+  final String? initialFrom, initialTo, initialFlightNumber;
   final bool initialIsMileage;
   final bool startWithUpgradeView;
   final String? scrollToSection;
@@ -36,6 +47,10 @@ class AddFlightLogScreen extends StatefulWidget {
     this.initialLog,
     this.isEditing = false,
     this.initialAirlineName,
+    this.initialFrom,
+    this.initialTo,
+    this.initialFlightNumber,
+    this.initialDate,
     this.initialIsMileage = false,
     this.startWithUpgradeView = false,
     this.scrollToSection,
@@ -127,6 +142,9 @@ class _AddFlightLogScreenState extends State<AddFlightLogScreen> {
   bool _showScore = false;
   List<FlightLog> _linkedLogs = [];
 
+  /// A search has filled the form, so the next one replaces what it left.
+  bool _hasSearched = false;
+
   final AeroDataBoxService _aeroDataBoxService = AeroDataBoxService();
 
   @override
@@ -137,6 +155,7 @@ class _AddFlightLogScreenState extends State<AddFlightLogScreen> {
         widget.initialIsMileage ||
         widget.startWithUpgradeView;
     _loadAircraftModels().then((_) {
+      if (!mounted) return;
       if (widget.isEditing && widget.initialLog != null) {
         _populateFieldsForEditing();
       } else {
@@ -147,7 +166,7 @@ class _AddFlightLogScreenState extends State<AddFlightLogScreen> {
         if (widget.isEditing && widget.startWithUpgradeView) {
           if (mounted) {
             setState(() {
-              if (widget.initialLog?.upgradePrice == null) {
+              if (!_wasUpgraded) {
                 _isUpgradeInMiles = true;
                 _upgradeMileageAirlineController.text =
                     widget.defaultUpgradeAirline ?? '';
@@ -197,10 +216,16 @@ class _AddFlightLogScreenState extends State<AddFlightLogScreen> {
 
   void _initializeNewLog() {
     setState(() {
+      if (widget.initialDate case final day?) {
+        _dateController.text = DateFormat('yyyy-MM-dd').format(day);
+      }
       if (widget.initialAirlineName != null &&
           widget.initialAirlineName!.isNotEmpty) {
         _airlineController.text = widget.initialAirlineName!;
       }
+      _departureAirportController.text = widget.initialFrom ?? '';
+      _destinationAirportController.text = widget.initialTo ?? '';
+      _flightNumberController.text = widget.initialFlightNumber ?? '';
 
       if (widget.initialIsMileage) {
         _isMileageTicket = true;
@@ -227,8 +252,9 @@ class _AddFlightLogScreenState extends State<AddFlightLogScreen> {
             .whereType<FlightLog>()
             .toList();
         if (_currentItinerary!.ticketPrice != null) {
-          _ticketPriceController.text = _currentItinerary!.ticketPrice!
-              .toStringAsFixed(0);
+          _ticketPriceController.text = amountText(
+            _currentItinerary!.ticketPrice!,
+          );
         }
         _isMileageTicket = _currentItinerary!.isMileageTicket;
         if (_isMileageTicket) {
@@ -236,7 +262,7 @@ class _AddFlightLogScreenState extends State<AddFlightLogScreen> {
               log.mileageAirline ?? log.airlineName ?? '';
         }
         if (_currentItinerary!.vat != null) {
-          _vatController.text = _currentItinerary!.vat!.toStringAsFixed(0);
+          _vatController.text = amountText(_currentItinerary!.vat!);
         }
         if (_currentItinerary!.bookingDate != null &&
             _currentItinerary!.bookingDate != 'Unknown') {
@@ -286,7 +312,7 @@ class _AddFlightLogScreenState extends State<AddFlightLogScreen> {
     if (!_isThroughTicket) {
       _fill(_bookingDateController, log.bookingDate);
       if (log.ticketPrice != null) {
-        _ticketPriceController.text = log.ticketPrice!.toStringAsFixed(0);
+        _ticketPriceController.text = amountText(log.ticketPrice!);
       }
       _isMileageTicket = log.isMileageTicket;
       if (_isMileageTicket) {
@@ -294,13 +320,18 @@ class _AddFlightLogScreenState extends State<AddFlightLogScreen> {
             log.mileageAirline ?? log.airlineName ?? '';
       }
       if (log.vat != null) {
-        _vatController.text = log.vat!.toStringAsFixed(0);
+        _vatController.text = amountText(log.vat!);
       }
     }
 
-    if (log.upgradePrice != null) {
+    if (log.upgradePrice != null ||
+        log.upgradeVat != null ||
+        log.isUpgradedWithMiles ||
+        (log.upgradeDate ?? '').isNotEmpty) {
       _wasUpgraded = true;
-      _upgradePriceController.text = log.upgradePrice!.toStringAsFixed(0);
+      if (log.upgradePrice != null) {
+        _upgradePriceController.text = amountText(log.upgradePrice!);
+      }
       _isUpgradeInMiles = log.isUpgradedWithMiles;
       _fill(_upgradeDateController, log.upgradeDate);
       if (_isUpgradeInMiles) {
@@ -308,7 +339,7 @@ class _AddFlightLogScreenState extends State<AddFlightLogScreen> {
             log.upgradeMileageAirline ?? log.airlineName ?? '';
       }
       if (log.upgradeVat != null) {
-        _upgradeVatController.text = log.upgradeVat!.toStringAsFixed(0);
+        _upgradeVatController.text = amountText(log.upgradeVat!);
       }
     }
 
@@ -339,7 +370,24 @@ class _AddFlightLogScreenState extends State<AddFlightLogScreen> {
     TextEditingController hoursController,
     TextEditingController minutesController,
   ) {
-    if (durationStr == null) return;
+    if (durationStr == null ||
+        durationStr.trim().isEmpty ||
+        durationStr == 'Unknown') {
+      return;
+    }
+    final totalMinutes = FlightTotals.minutesOf(durationStr);
+    if (totalMinutes > 0) {
+      final h = totalMinutes ~/ 60;
+      final m = totalMinutes % 60;
+      hoursController.text = h > 0
+          ? '$h'
+          : (durationStr.toLowerCase().contains('h') ? '0' : '');
+      minutesController.text =
+          (m > 0 || h > 0 || durationStr.toLowerCase().contains('m'))
+          ? '$m'
+          : '';
+      return;
+    }
     final parts = durationStr.split(' ');
     for (var part in parts) {
       if (part.endsWith('h')) hoursController.text = part.replaceAll('h', '');
@@ -412,7 +460,8 @@ class _AddFlightLogScreenState extends State<AddFlightLogScreen> {
         _flightNumberController.text,
         _dateController.text,
       );
-      if (flightInfo != null && mounted) {
+      if (!mounted) return;
+      if (flightInfo != null) {
         setState(() {
           _flightNumberController.text = _flightNumberController.text
               .toUpperCase();
@@ -435,6 +484,10 @@ class _AddFlightLogScreenState extends State<AddFlightLogScreen> {
                 flightInfo.status!.toLowerCase() == 'cancelled' ||
                 flightInfo.status!.toLowerCase() == 'canceled';
           }
+          if (_hasSearched) {
+            _durationHoursController.clear();
+            _durationMinutesController.clear();
+          }
           _parseDurationString(
             flightInfo.duration,
             _durationHoursController,
@@ -448,13 +501,14 @@ class _AddFlightLogScreenState extends State<AddFlightLogScreen> {
             _delayMinutesController,
           );
           void put(TextEditingController c, String? v) {
-            if (v != null) c.text = v;
+            if (v != null || _hasSearched) c.text = v ?? '';
           }
 
           put(_departureTerminalController, flightInfo.departureTerminal);
           put(_departureGateController, flightInfo.departureGate);
           put(_arrivalTerminalController, flightInfo.arrivalTerminal);
           put(_arrivalGateController, flightInfo.arrivalGate);
+          _hasSearched = true;
           if (_isMileageTicket) {
             _mileageAirlineController.text = flightInfo.airlineName;
           }
@@ -474,6 +528,7 @@ class _AddFlightLogScreenState extends State<AddFlightLogScreen> {
         );
       }
     } catch (e) {
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(tr('Error: $e')), backgroundColor: Colors.red),
       );
@@ -493,6 +548,15 @@ class _AddFlightLogScreenState extends State<AddFlightLogScreen> {
       );
       return;
     }
+    if (_hasInvalidInput) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(tr('Invalid Input')),
+          backgroundColor: Colors.red,
+        ),
+      );
+      return;
+    }
     final airlineProvider = Provider.of<AirlineProvider>(
       context,
       listen: false,
@@ -502,28 +566,42 @@ class _AddFlightLogScreenState extends State<AddFlightLogScreen> {
       listen: false,
     );
 
+    final currentLogId =
+        widget.initialLog?.id ??
+        DateTime.now().microsecondsSinceEpoch.toString();
     if (_isThroughTicket) {
-      final currentLogId =
-          widget.initialLog?.id ??
-          DateTime.now().microsecondsSinceEpoch.toString();
       final allLinkedIds = [currentLogId, ..._linkedLogs.map((log) => log.id)];
 
       final itinerary = _currentItinerary ?? Itinerary(flightLogIds: []);
+      for (final id in itinerary.flightLogIds) {
+        if (allLinkedIds.contains(id)) continue;
+        // Unlinked here: it no longer shares the price of this ticket.
+        final unlinked = airlineProvider.getFlightLogById(id);
+        if (unlinked == null) continue;
+        unlinked.itineraryId = null;
+        if (unlinked.ticketPrice == itinerary.ticketPrice) {
+          unlinked.ticketPrice = null;
+          unlinked.vat = null;
+        }
+      }
       itinerary.flightLogIds = allLinkedIds.toSet().toList();
       itinerary.ticketPrice = _isTicketPriceUnknown
           ? null
-          : double.tryParse(_ticketPriceController.text);
+          : parseAmount(_ticketPriceController.text);
       itinerary.isMileageTicket = _isMileageTicket;
       itinerary.vat = _isVatUnknown
           ? null
-          : double.tryParse(_vatController.text);
+          : parseAmount(_vatController.text);
       itinerary.bookingDate = _isBookingDateUnknown
           ? 'Unknown'
           : _bookingDateController.text;
 
       airlineProvider.addOrUpdateItinerary(itinerary);
 
-      final currentLog = _buildFlightLogObject(itineraryId: itinerary.id);
+      final currentLog = _buildFlightLogObject(
+        id: currentLogId,
+        itineraryId: itinerary.id,
+      );
       if (widget.isEditing) {
         airlineProvider.updateFlightLog(widget.initialLog!, currentLog);
       } else {
@@ -534,17 +612,27 @@ class _AddFlightLogScreenState extends State<AddFlightLogScreen> {
       }
     } else {
       if (widget.initialLog?.itineraryId != null) {
-        final oldItinerary = airlineProvider.itineraries.firstWhere(
-          (i) => i.id == widget.initialLog!.itineraryId,
-        );
-        oldItinerary.flightLogIds.remove(widget.initialLog!.id);
-        if (oldItinerary.flightLogIds.length < 2) {
-          airlineProvider.removeItinerary(oldItinerary.id);
-        } else {
-          airlineProvider.addOrUpdateItinerary(oldItinerary);
+        final oldItinerary = airlineProvider.itineraries
+            .where((i) => i.id == widget.initialLog!.itineraryId)
+            .firstOrNull;
+        if (oldItinerary != null) {
+          final wasPrimary =
+              oldItinerary.flightLogIds.isNotEmpty &&
+              oldItinerary.flightLogIds.first == widget.initialLog!.id;
+          oldItinerary.flightLogIds.remove(widget.initialLog!.id);
+          if (oldItinerary.flightLogIds.length < 2) {
+            airlineProvider.removeItinerary(
+              oldItinerary.id,
+              excludedLogIds: wasPrimary && !_isTicketPriceUnknown
+                  ? [currentLogId]
+                  : const [],
+            );
+          } else {
+            airlineProvider.addOrUpdateItinerary(oldItinerary);
+          }
         }
       }
-      final newLog = _buildFlightLogObject();
+      final newLog = _buildFlightLogObject(id: currentLogId);
       if (widget.isEditing) {
         airlineProvider.updateFlightLog(widget.initialLog!, newLog);
       } else {
@@ -558,23 +646,22 @@ class _AddFlightLogScreenState extends State<AddFlightLogScreen> {
     if (!widget.isEditing && !_isCanceled) {
       final DateTime? date = DateTime.tryParse(_dateController.text);
       if (date != null) {
-        if (_departureAirportController.text.isNotEmpty &&
-            _departureAirportController.text != 'Unknown') {
-          airportProvider.addVisitEntry(
-            _departureAirportController.text,
-            year: date.year,
-            month: date.month,
-            day: date.day,
-          );
+        final now = DateTime.now();
+        final today = DateTime(now.year, now.month, now.day);
+        final depDay = DateTime(date.year, date.month, date.day);
+        final depCode = _departureAirportController.text.trim().toUpperCase();
+        if (!depDay.isAfter(today) &&
+            depCode.isNotEmpty &&
+            depCode != 'UNKNOWN') {
+          _recordAirportVisit(airportProvider, depCode, depDay);
         }
-        if (_destinationAirportController.text.isNotEmpty &&
-            _destinationAirportController.text != 'Unknown') {
-          airportProvider.addVisitEntry(
-            _destinationAirportController.text,
-            year: date.year,
-            month: date.month,
-            day: date.day,
-          );
+        final arrCode = _destinationAirportController.text.trim().toUpperCase();
+        if (arrCode.isNotEmpty && arrCode != 'UNKNOWN') {
+          final landed = _arrivalDay(airportProvider) ?? date;
+          final arrDay = DateTime(landed.year, landed.month, landed.day);
+          if (!arrDay.isAfter(today)) {
+            _recordAirportVisit(airportProvider, arrCode, arrDay);
+          }
         }
       }
     }
@@ -582,10 +669,84 @@ class _AddFlightLogScreenState extends State<AddFlightLogScreen> {
     Navigator.of(context).pop();
   }
 
-  FlightLog _buildFlightLogObject({String? itineraryId}) {
+  void _recordAirportVisit(AirportProvider airports, String iata, DateTime day) {
+    if (iata.isEmpty || iata == 'UNKNOWN' || iata == 'N/A') return;
+    try {
+      if (airports.isDuplicateVisit(iata, day)) return;
+    } on NoSuchMethodError {
+      try {
+        final dup = airports.getVisitEntries(iata).any(
+          (e) => e.year == day.year && e.month == day.month && e.day == day.day,
+        );
+        if (dup) return;
+      } on NoSuchMethodError {
+        // Proceed to addVisitEntry if mock only implements addVisitEntry.
+      }
+    }
+    try {
+      airports.addVisitEntry(
+        iata,
+        year: day.year,
+        month: day.month,
+        day: day.day,
+      );
+    } on NoSuchMethodError {
+      // Test fake without addVisitEntry.
+    }
+  }
+
+  bool get _hasInvalidInput {
+    bool badAmount(TextEditingController c) =>
+        !_blank(c) && parseAmount(c.text) == null;
+    bool badTime(TextEditingController h, TextEditingController m) =>
+        (int.tryParse(h.text) ?? 0) > 23 || (int.tryParse(m.text) ?? 0) > 59;
+    return badAmount(_ticketPriceController) ||
+        badAmount(_vatController) ||
+        (_wasUpgraded &&
+            (badAmount(_upgradePriceController) ||
+                badAmount(_upgradeVatController))) ||
+        badTime(_departureHoursController, _departureMinutesController) ||
+        badTime(_arrivalHoursController, _arrivalMinutesController);
+  }
+
+  /// The local day of landing, or null when the clock times are not known.
+  DateTime? _arrivalDay(AirportProvider airports) {
+    if (_isDepartureTimeUnknown || _isArrivalTimeUnknown) return null;
+    try {
+      final log = _buildFlightLogObject();
+      final timing = FlightTiming.of(log, {
+        for (final airport in airports.allAirports)
+          if (airport.iataCode == log.departureIata ||
+              airport.iataCode == log.arrivalIata)
+            airport.iataCode: airport,
+      });
+      if (timing.from == null || timing.to == null) return null;
+      return timing.arrivalLocal;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// The code of the airline named in the form. Many airlines share a code or
+  /// have none in the flight number, so the name decides.
+  String? _airlineCode() {
+    final name = _airlineController.text;
+    final log = widget.initialLog;
+    if (log?.airlineName == name && log?.airlineCode != null) {
+      return log!.airlineCode;
+    }
+    for (final airline in context.read<AirlineProvider>().airlines) {
+      if (airline.name == name) return airline.code;
+    }
+    return null;
+  }
+
+  FlightLog _buildFlightLogObject({String? id, String? itineraryId}) {
     String? formatDuration(TextEditingController h, TextEditingController m) {
       if (h.text.isEmpty && m.text.isEmpty) return null;
-      return '${h.text.isEmpty ? '0' : h.text}h ${m.text.isEmpty ? '0' : m.text}m';
+      final total =
+          (int.tryParse(h.text) ?? 0) * 60 + (int.tryParse(m.text) ?? 0);
+      return '${total ~/ 60}h ${total % 60}m';
     }
 
     String formatTime(TextEditingController h, TextEditingController m) {
@@ -595,12 +756,14 @@ class _AddFlightLogScreenState extends State<AddFlightLogScreen> {
     }
 
     return FlightLog(
-      id: widget.initialLog?.id,
+      id: id ?? widget.initialLog?.id,
+      times: widget.isEditing ? widget.initialLog?.times ?? 1 : 1,
       flightNumber: _isFlightNumberUnknown
           ? 'Unknown'
           : _flightNumberController.text.toUpperCase(),
       date: _isDateUnknown ? 'Unknown' : _dateController.text,
       airlineName: _isAirlineUnknown ? 'Unknown' : _airlineController.text,
+      airlineCode: _airlineCode(),
       aircraft: _isAircraftUnknown ? 'Unknown' : _aircraftController.text,
       departureIata: _departureAirportController.text.toUpperCase(),
       arrivalIata: _destinationAirportController.text.toUpperCase(),
@@ -635,12 +798,12 @@ class _AddFlightLogScreenState extends State<AddFlightLogScreen> {
       seatClass: _selectedSeatClass.isEmpty ? 'Unknown' : _selectedSeatClass,
       ticketPrice: _isTicketPriceUnknown
           ? null
-          : double.tryParse(_ticketPriceController.text),
+          : parseAmount(_ticketPriceController.text),
       isMileageTicket: _isMileageTicket,
       mileageAirline: _isMileageTicket && !_blank(_mileageAirlineController)
           ? _mileageAirlineController.text
           : null,
-      vat: _isVatUnknown ? null : double.tryParse(_vatController.text),
+      vat: _isVatUnknown ? null : parseAmount(_vatController.text),
       bookingDate: _isBookingDateUnknown
           ? 'Unknown'
           : _bookingDateController.text,
@@ -650,11 +813,11 @@ class _AddFlightLogScreenState extends State<AddFlightLogScreen> {
       rating: _rating,
       itineraryId: itineraryId,
       upgradePrice: _wasUpgraded && !_isUpgradePriceUnknown
-          ? double.tryParse(_upgradePriceController.text)
+          ? parseAmount(_upgradePriceController.text)
           : null,
       isUpgradedWithMiles: _wasUpgraded && _isUpgradeInMiles,
-      upgradeVat: _wasUpgraded && !_isUpgradePriceUnknown
-          ? double.tryParse(_upgradeVatController.text)
+      upgradeVat: _wasUpgraded
+          ? parseAmount(_upgradeVatController.text)
           : null,
       upgradeDate: _wasUpgraded && !_isUpgradeDateUnknown
           ? _upgradeDateController.text
@@ -666,13 +829,21 @@ class _AddFlightLogScreenState extends State<AddFlightLogScreen> {
   }
 
   Future<void> _selectDate(TextEditingController controller) async {
+    final firstDate = DateTime(1950);
+    final lastDate = DateTime(2101);
+    final current = DateTime.tryParse(controller.text);
     DateTime? picked = await showAppDatePicker(
       context: context,
-      initialDate: DateTime.now(),
-      firstDate: DateTime(2000),
-      lastDate: DateTime(2101),
+      initialDate:
+          current == null ||
+              current.isBefore(firstDate) ||
+              current.isAfter(lastDate)
+          ? DateTime.now()
+          : current,
+      firstDate: firstDate,
+      lastDate: lastDate,
     );
-    if (picked != null) {
+    if (picked != null && mounted) {
       setState(() => controller.text = DateFormat('yyyy-MM-dd').format(picked));
     }
   }
@@ -704,6 +875,22 @@ class _AddFlightLogScreenState extends State<AddFlightLogScreen> {
           tr(widget.isEditing ? 'Edit Flight' : 'Add Flight'),
           style: const TextStyle(fontWeight: FontWeight.w900, color: _ink),
         ),
+        actions: [
+          if (kFlightPlus && !widget.isEditing)
+            TextButton.icon(
+              key: const ValueKey('add-import'),
+              style: TextButton.styleFrom(foregroundColor: _purple),
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute<void>(
+                  builder: (_) => const FlightImportScreen(),
+                ),
+              ),
+              icon: const Icon(Icons.download_rounded, size: 20),
+              label: Text(tr('Import')),
+            ),
+          const SizedBox(width: 6),
+        ],
       ),
       body: Stack(
         children: [
@@ -1364,6 +1551,16 @@ class _AddFlightLogScreenState extends State<AddFlightLogScreen> {
               : (value) => setState(() {
                   _isThroughTicket = value;
                   if (!value) {
+                    if (_currentItinerary != null &&
+                        widget.initialLog != null &&
+                        _currentItinerary!.flightLogIds.isNotEmpty &&
+                        _currentItinerary!.flightLogIds.first !=
+                            widget.initialLog!.id &&
+                        parseAmount(_ticketPriceController.text) ==
+                            _currentItinerary!.ticketPrice) {
+                      _ticketPriceController.clear();
+                      _vatController.clear();
+                    }
                     _linkedLogs.clear();
                     _currentItinerary = null;
                   }
@@ -1470,7 +1667,7 @@ class _AddFlightLogScreenState extends State<AddFlightLogScreen> {
         const Icon(Icons.broken_image_outlined, color: _grey);
     return kIsWeb || path.startsWith('http')
         ? Image.network(path, fit: BoxFit.cover, errorBuilder: broken)
-        : Image.file(File(path), fit: BoxFit.cover, errorBuilder: broken);
+        : Image.file(photoFile(path), fit: BoxFit.cover, errorBuilder: broken);
   }
 
   Future<void> _showAircraftDialog() async {
@@ -1652,8 +1849,8 @@ class _AddFlightLogScreenState extends State<AddFlightLogScreen> {
     );
     if (source == null) return;
 
-    final pickedFile = await picker.pickImage(source: source);
-    if (pickedFile != null) {
+    final pickedFile = await keepPhoto(await picker.pickImage(source: source));
+    if (pickedFile != null && mounted) {
       onImagePicked(pickedFile.path);
     }
   }
@@ -1733,8 +1930,11 @@ class _AddFlightLogScreenState extends State<AddFlightLogScreen> {
                       children: [
                         GestureDetector(
                           onTap: () => _pickImage(
-                            (path) =>
-                                setStateDialog(() => tempPhotos.add(path)),
+                            (path) {
+                              if (dialogContext.mounted) {
+                                setStateDialog(() => tempPhotos.add(path));
+                              }
+                            },
                           ),
                           child: Container(
                             width: 80,

@@ -65,7 +65,7 @@ class TopLakesScreen extends StatelessWidget {
       showLandmarkDetailSheet(context, landmark, _kTheme);
     } else {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text(tr('${lake.name} details not found in database'))));
+          content: Text(tr('${lake.name} details not found in database', entities: [lake.name]))));
     }
   }
 

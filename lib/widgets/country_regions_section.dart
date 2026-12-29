@@ -21,17 +21,24 @@ import 'package:jidoapp/models/country_model.dart';
 import 'package:jidoapp/providers/subregion_provider.dart';
 import 'package:jidoapp/services/admin_region_repository.dart';
 import 'package:jidoapp/utils/point_in_polygon.dart';
+import 'package:jidoapp/models/state_dex.dart';
+import 'package:jidoapp/screens/state_dex_screen.dart';
+import 'package:jidoapp/widgets/state_dex/confirm_region_removal.dart';
 
 const Color _kMapBackground = Color(0xFFF1F5F9);
 const Color _kUnvisitedFill = Color(0xFFDDE3EA);
 
-void _toggleRegion(
+Future<void> _toggleRegion(
   BuildContext context,
   SubregionProvider provider,
   String countryIsoA3,
   AdminRegion region,
-) {
+) async {
   final nowVisited = !provider.isRegionVisited(countryIsoA3, region);
+  if (!nowVisited) {
+    final ok = await confirmRegionRemoval(context, region, tr(region.name), onlyWithRecords: true);
+    if (!ok || !context.mounted) return;
+  }
   provider.setRegionVisited(countryIsoA3, region, nowVisited);
   HapticFeedback.selectionClick();
   ScaffoldMessenger.of(context)
@@ -108,6 +115,8 @@ class _CountryRegionsSectionState extends State<CountryRegionsSection> {
 
         return CountryRegionAccessGate(
           countryIsoA2: widget.country.isoA2,
+          countryName: widget.country.name,
+          lockedHeader: widget.header,
           builder: (context) => _buildRegionContent(context, regions),
         );
       },
@@ -201,6 +210,11 @@ class _CountryRegionsSectionState extends State<CountryRegionsSection> {
             ),
           ],
         ),
+        // 주 도감(StateDex)이 있는 나라: 지도 아래에 나라 상세의 카테고리 버튼과 같은 입구.
+        if (StateDexRepository.supports(widget.country.isoA2)) ...[
+          const SizedBox(height: 12),
+          StateDexEntryButton(country: widget.country, regions: regions, themeColor: themeColor),
+        ],
       ],
     );
   }
@@ -412,6 +426,7 @@ class CountryRegionsMapScreen extends StatelessWidget {
           appBar: AppBar(title: Text(tr('${country.name} · Regions'), maxLines: 1, overflow: TextOverflow.ellipsis)),
           body: CountryRegionAccessGate(
             countryIsoA2: country.isoA2,
+            countryName: country.name,
             builder: _buildMapScreen,
           ),
         );
@@ -539,6 +554,7 @@ class _RegionListSheetState extends State<_RegionListSheet> {
     Localizations.maybeLocaleOf(context);
     return CountryRegionAccessGate(
       countryIsoA2: widget.country.isoA2,
+      countryName: widget.country.name,
       builder: _buildList,
     );
   }
@@ -678,7 +694,13 @@ class _RegionListSheetState extends State<_RegionListSheet> {
                               Switch(
                                 value: visited,
                                 activeColor: themeColor,
-                                onChanged: (value) {
+                                onChanged: (value) async {
+                                  if (!value &&
+                                      !await confirmRegionRemoval(
+                                          context, region, tr(region.name),
+                                          onlyWithRecords: true)) {
+                                    return;
+                                  }
                                   HapticFeedback.selectionClick();
                                   provider.setRegionVisited(
                                     isoA3,

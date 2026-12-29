@@ -56,7 +56,23 @@ class _SeatClassStatsScreenState extends State<SeatClassStatsScreen> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    // Flights edited on the screens opened from here must show on return.
+    Provider.of<AirlineProvider>(context);
     _prepareData(); // 데이터 로드 및 처리
+  }
+
+  static DateTime? _parseLogDate(String? raw) {
+    if (raw == null) return null;
+    final s = raw.trim();
+    if (s.isEmpty || s.toLowerCase() == 'unknown' || s == 'N/A') return null;
+    final full = DateTime.tryParse(s);
+    if (full != null) return DateTime(full.year, full.month, full.day);
+    final parts = s.split('-');
+    final year = int.tryParse(parts[0]);
+    if (year == null) return null;
+    final month = parts.length > 1 ? (int.tryParse(parts[1]) ?? 1) : 1;
+    final day = parts.length > 2 ? (int.tryParse(parts[2]) ?? 1) : 1;
+    return DateTime(year, month.clamp(1, 12), day.clamp(1, 31));
   }
 
   // --- 데이터 처리 로직 ---
@@ -71,23 +87,41 @@ class _SeatClassStatsScreenState extends State<SeatClassStatsScreen> {
     DateTime? startDate;
     DateTime? endDate;
     final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final endOfToday = DateTime(now.year, now.month, now.day, 23, 59, 59);
 
     switch (_selectedPeriod) {
       case 'Last 30 Days':
-        startDate = now.subtract(const Duration(days: 30));
-        endDate = now;
+        startDate = today.subtract(const Duration(days: 30));
+        endDate = endOfToday;
         break;
       case 'Last 365 Days':
-        startDate = now.subtract(const Duration(days: 365));
-        endDate = now;
+        startDate = today.subtract(const Duration(days: 365));
+        endDate = endOfToday;
         break;
       case 'Year':
         startDate = DateTime(_selectedYear, 1, 1);
-        endDate = DateTime(_selectedYear, 12, 31, 23, 59, 59);
+        final yEnd = DateTime(_selectedYear, 12, 31, 23, 59, 59);
+        endDate = yEnd.isAfter(endOfToday) ? endOfToday : yEnd;
         break;
       case 'Custom':
-        startDate = _customStartDate;
-        endDate = _customEndDate;
+        startDate = _customStartDate == null
+            ? null
+            : DateTime(
+                _customStartDate!.year,
+                _customStartDate!.month,
+                _customStartDate!.day,
+              );
+        endDate = _customEndDate == null
+            ? null
+            : DateTime(
+                _customEndDate!.year,
+                _customEndDate!.month,
+                _customEndDate!.day,
+                23,
+                59,
+                59,
+              );
         break;
       case 'All Time':
       default:
@@ -96,24 +130,15 @@ class _SeatClassStatsScreenState extends State<SeatClassStatsScreen> {
 
     // 2. 기간 및 'Unknown' 좌석 등급 제외 필터링
     final logsInPeriod = allLogs.where((log) {
-      if (log.seatClass == 'Unknown' || log.isCanceled) return false;
-
-      DateTime? logDate;
-      if (log.date != 'Unknown' && log.date.isNotEmpty) {
-        final parts = log.date.split('-');
-        if (parts.isNotEmpty && int.tryParse(parts[0]) != null) {
-          try {
-            final year = int.parse(parts[0]);
-            final month = parts.length > 1 ? int.parse(parts[1]) : 1;
-            final day = parts.length > 2 ? int.parse(parts[2]) : 1;
-            logDate = DateTime(year, month, day);
-          } catch (e) {
-            logDate = null;
-          }
-        }
+      if ((log.seatClass ?? 'Unknown') == 'Unknown' || log.isCanceled) {
+        return false;
       }
 
-      if (_selectedPeriod == 'All Time') return logDate != null;
+      final logDate = _parseLogDate(log.date);
+
+      if (_selectedPeriod == 'All Time') {
+        return logDate == null || !logDate.isAfter(endOfToday);
+      }
 
       if (logDate == null) return false;
       if (startDate != null && logDate.isBefore(startDate)) return false;
@@ -164,17 +189,23 @@ class _SeatClassStatsScreenState extends State<SeatClassStatsScreen> {
   }
 
   void _prepareLineChartData(List<FlightLog> allLogs) {
-    final int currentYear = DateTime.now().year;
+    final now = DateTime.now();
+    final endOfToday = DateTime(now.year, now.month, now.day, 23, 59, 59);
+    final int currentYear = now.year;
     final int startYear = currentYear - 9;
     final Map<int, Map<String, int>> yearlyCounts = {
       for (var i = startYear; i <= currentYear; i++) i: {},
     };
 
     for (var log in allLogs) {
-      if (log.seatClass == 'Unknown' || log.isCanceled || log.date == 'Unknown')
+      if ((log.seatClass ?? 'Unknown') == 'Unknown' ||
+          log.isCanceled ||
+          log.date == 'Unknown')
         continue;
-      final year = int.tryParse(log.date.split('-')[0]);
-      if (year != null && year >= startYear && year <= currentYear) {
+      final d = _parseLogDate(log.date);
+      if (d == null || d.isAfter(endOfToday)) continue;
+      final year = d.year;
+      if (year >= startYear && year <= currentYear) {
         final seatClass = log.seatClass!;
         yearlyCounts[year]![seatClass] =
             (yearlyCounts[year]![seatClass] ?? 0) + log.times;
@@ -294,7 +325,7 @@ class _SeatClassStatsScreenState extends State<SeatClassStatsScreen> {
     final picked = await showAppDateRangePicker(
       context: context,
       firstDate: DateTime(2000),
-      lastDate: DateTime.now(),
+      lastDate: DateTime(DateTime.now().year + 10, 12, 31),
       initialDateRange: _customStartDate != null && _customEndDate != null
           ? DateTimeRange(start: _customStartDate!, end: _customEndDate!)
           : null,
@@ -326,11 +357,13 @@ class _SeatClassStatsScreenState extends State<SeatClassStatsScreen> {
   Widget _buildTrendCard() {
     final startYear = DateTime.now().year - 9;
     final values = _yearlyTrend[_trendSeries] ?? const <double>[];
-    final total = values.fold<double>(0, (a, b) => a + b);
+    final headlineCount = _trendSeries == 'Total'
+        ? _totalFlightsInPeriod
+        : (_classCounts[_trendSeries] ?? 0);
 
     return StatsTrendCard(
-      label: tr('Yearly Trend (10 Years)'),
-      value: '${total.toInt()}',
+      label: '${tr('Total Flights')} · ${tr('Yearly Trend (10 Years)')}',
+      value: '$headlineCount',
       unit: tr('Flights'),
       color: StatsColors.cabins,
       values: values,
@@ -401,7 +434,14 @@ class _SeatClassStatsScreenState extends State<SeatClassStatsScreen> {
     if (_filteredLogsForView.isEmpty) {
       return [_buildEmptyState('flights')];
     }
-    _filteredLogsForView.sort((a, b) => b.date.compareTo(a.date));
+    _filteredLogsForView.sort((a, b) {
+      final da = _parseLogDate(a.date);
+      final db = _parseLogDate(b.date);
+      if (da == null && db == null) return 0;
+      if (da == null) return 1;
+      if (db == null) return -1;
+      return db.compareTo(da);
+    });
     return [for (final log in _filteredLogsForView) _buildLogCard(log)];
   }
 

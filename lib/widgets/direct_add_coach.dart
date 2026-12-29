@@ -101,10 +101,12 @@ class DirectAddCoach {
 
     final result = Completer<bool>();
     late OverlayEntry entry;
+    LocalHistoryEntry? backEntry;
     void close(bool tapped) {
       if (result.isCompleted) return;
-      entry.remove();
       result.complete(tapped);
+      entry.remove();
+      backEntry?.remove();
     }
 
     entry = OverlayEntry(
@@ -120,6 +122,16 @@ class DirectAddCoach {
       ),
     );
     overlay.insert(entry);
+    // The overlay sits above every route, so Back must close it first instead
+    // of closing the screen underneath and leaving the scrim behind.
+    backEntry = LocalHistoryEntry(
+      impliesAppBarDismissal: false,
+      onRemove: () {
+        backEntry = null;
+        close(false);
+      },
+    );
+    ModalRoute.of(context)?.addLocalHistoryEntry(backEntry!);
     return result.future;
   }
 }

@@ -5,6 +5,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:country_flags/country_flags.dart';
 import 'package:flutter/material.dart';
 import 'package:jidoapp/l10n/app_localizations.dart';
+import 'package:jidoapp/utils/city_list_v2.dart';
 
 const Color kPassportBackground = Color(0xFFF2EEE3);
 const Color kPassportPaper = Color(0xFFFCFBF7);
@@ -76,9 +77,10 @@ class CityStamp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final asset = kCityStampAssets[city];
+    final display = cityLabel(city);
+    final asset = kCityStampAssets[city] ?? kCityStampAssets[display];
     return Semantics(
-      label: city,
+      label: display,
       image: true,
       child: Transform.rotate(
         angle: angle * math.pi / 180,
@@ -87,7 +89,7 @@ class CityStamp extends StatelessWidget {
           height: size,
           child: asset != null
               ? Image.asset(asset, filterQuality: FilterQuality.medium, excludeFromSemantics: true)
-              : _NameStamp(name: city, size: size),
+              : _NameStamp(name: display, size: size),
         ),
       ),
     );
@@ -191,7 +193,7 @@ class CityPassportHeader extends StatelessWidget {
           alignment: AlignmentDirectional.centerStart,
           child: IconButton(
             onPressed: onBack,
-            tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+            tooltip: tr('Back'),
             icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20, color: kStampInk),
           ),
         ),
@@ -401,7 +403,7 @@ class CityPassportPage extends StatelessWidget {
                   const SizedBox(width: 10),
                   Flexible(
                     child: Text(
-                      city.toUpperCase(),
+                      cityLabel(city).toUpperCase(),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(

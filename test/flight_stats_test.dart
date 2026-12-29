@@ -290,7 +290,7 @@ class _Saving extends _Flights {
 
 class _Visits extends _Airports {
   @override
-  void addVisitEntry(String iata, {int? year, int? month, int? day, bool isLayover = false, bool isStopover = false, bool isTransfer = false}) {}
+  void addVisitEntry(String iata, {bool undated = false, int? year, int? month, int? day, bool isLayover = false, bool isStopover = false, bool isTransfer = false}) {}
 }
 
 class _Countries extends ChangeNotifier implements CountryProvider {

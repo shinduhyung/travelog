@@ -20,6 +20,7 @@ import 'package:collection/collection.dart';
 import 'package:flutter_rating_bar/flutter_rating_bar.dart';
 import 'package:country_flags/country_flags.dart';
 import 'package:jidoapp/screens/city_tiers_screen.dart';
+import 'package:jidoapp/utils/city_list_v2.dart';
 
 // ====================================================================
 // 모달 헬퍼 (allCities에서 풀 데이터 City 조회 → 국가 테마색 보장)
@@ -97,7 +98,8 @@ class _CityOverviewTabScreenState extends State<CityOverviewTabScreen> {
       final bool hasLived = details.hasLived;
       final bool hasTransfer = details.visitDateRanges.any((r) => r.isTransfer);
       final bool hasLayover = details.visitDateRanges.any((r) => r.isLayover);
-      final bool isNormalVisit = !isHome && !hasLived && !hasTransfer && !hasLayover;
+      final bool isNormalVisit = !isHome && !hasLived &&
+          details.visitDateRanges.any((r) => !r.isTransfer && !r.isLayover);
 
       bool shouldInclude = false;
       if (isNormalVisit) shouldInclude = true;
@@ -496,7 +498,7 @@ class _OverviewContentState extends State<_OverviewContent> {
   }
 
   Widget _buildCityItem(BuildContext context, CityVisitDetail cityDetail, City cityModel, Color themeColor) {
-    final displayCityName = cityDetail.name.split('|').first.trim().replaceAll(RegExp(r'\s*\(.*\)$'), '').trim();
+    final displayCityName = cityLabel(cityDetail.name).split('|').first.trim().replaceAll(RegExp(r'\s*\(.*\)$'), '').trim();
     final visitCount = cityDetail.visitCount;
 
     return Container(
@@ -703,7 +705,7 @@ class _OverviewContentState extends State<_OverviewContent> {
                             ),
                           ),
                           child: Image.asset(
-                            'assets/icons/city.png',
+                            'assets/icons/city.webp',
                             width: 32,
                             height: 32,
                           ),
@@ -1204,7 +1206,7 @@ class _OverviewContentState extends State<_OverviewContent> {
                   getTooltipItems: (ScatterSpot spot) {
                     final city = spotIndexToCity[spots.indexOf(spot)];
                     if (city == null) return ScatterTooltipItem('', textStyle: const TextStyle());
-                    return ScatterTooltipItem(city.name, textStyle: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold));
+                    return ScatterTooltipItem(cityLabel(city.name), textStyle: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold));
                   },
                 ),
               ),
@@ -1284,7 +1286,8 @@ class _OverviewContentState extends State<_OverviewContent> {
       case 'totalDays':
         return details.totalDurationInDays().toDouble();
       case 'rating':
-        return details.rating;
+        // 예전 티어 화면은 10점 만점으로 저장했다.
+        return details.rating > 5 ? details.rating / 2 : details.rating;
       case 'population':
         return city.population.toDouble();
       default:
@@ -1441,6 +1444,7 @@ class _CityOverviewRankingCardState extends State<_CityOverviewRankingCard> {
                       ),
                       child: DropdownButtonHideUnderline(
                         child: DropdownButton<String>(
+                          borderRadius: BorderRadius.circular(16),
                           isExpanded: true,
                           value: _selectedContinent,
                           icon: const Icon(Icons.keyboard_arrow_down_rounded, size: 16, color: Color(0xFF5C5C5C)),
@@ -1463,6 +1467,7 @@ class _CityOverviewRankingCardState extends State<_CityOverviewRankingCard> {
                       ),
                       child: DropdownButtonHideUnderline(
                         child: DropdownButton<String>(
+                          borderRadius: BorderRadius.circular(16),
                           isExpanded: true,
                           value: _selectedCountry,
                           icon: const Icon(Icons.keyboard_arrow_down_rounded, size: 16, color: Color(0xFF5C5C5C)),
@@ -1557,7 +1562,8 @@ class _CityRatingTierCard extends StatelessWidget {
       }
 
       if (details != null && details.rating > 0) {
-        final rating = details.rating;
+        // 예전 티어 화면은 10점 만점으로 저장했다.
+        final rating = details.rating > 5 ? details.rating / 2 : details.rating;
         citiesByRating.putIfAbsent(rating, () => []).add(city);
       }
     }
@@ -1608,7 +1614,7 @@ class _CityRatingTierCard extends StatelessWidget {
                         final chipColor = _continentColors[city.continent] ?? Theme.of(context).primaryColor;
                         return Chip(
                           avatar: _buildFlag(city.countryIsoA2),
-                          label: Text(city.name, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                          label: Text(cityLabel(city.name), style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
                           backgroundColor: chipColor.withOpacity(0.1),
                           side: BorderSide.none,
                           materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,

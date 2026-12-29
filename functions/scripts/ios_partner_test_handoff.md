@@ -14,7 +14,7 @@ Travelog(Flutter, iOS 번들 ID `com.ahnlee.travellog`, App Store Connect 앱 ID
 | 항목 | 값 |
 |---|---|
 | 애플 알림 수신 함수 | `appleNotifications` → `https://us-central1-proboscis-2025.cloudfunctions.net/appleNotifications` |
-| 업체 통계 페이지 | `https://us-central1-proboscis-2025.cloudfunctions.net/partnerStats?t=07e715982142ee3fad98b108add5c34715981485d078b92a` |
+| 업체 통계 페이지 | `https://us-central1-proboscis-2025.cloudfunctions.net/partnerStats?t=<partners/test 문서의 token 값>` |
 | 테스트 업체 문서 | `partners/test`: `codes:["TRVLGTEST1106"]`, `appleOffers:["test_yearly_3m"]`, `rewardPerTrial:1`, `rewardPerConversion:4`, `minPayout:10`, `countTestPurchases:true` |
 | 이벤트 문서 | `partner_events/ios_<originalTransactionId>` (status: trial → paid / expired / refunded) |
 | 알림 기록 | `apple_notifications/<notificationUUID>` (type, subtype, sandbox, 그리고 `sample` = 오퍼 관련 필드) |

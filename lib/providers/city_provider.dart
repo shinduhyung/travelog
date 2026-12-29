@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import 'package:jidoapp/services/statistics_repository.dart';
 import 'package:jidoapp/models/city_model.dart';
 import 'package:jidoapp/models/city_visit_detail_model.dart';
+import 'package:jidoapp/l10n/app_localizations.dart';
 import 'package:jidoapp/models/visit_details_model.dart';
 import 'package:jidoapp/providers/country_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -17,6 +18,12 @@ import 'package:collection/collection.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:jidoapp/services/user_doc_loader.dart';
+import 'package:jidoapp/services/user_records.dart';
+import 'package:jidoapp/utils/city_changes.dart';
+import 'package:jidoapp/utils/city_content_name.dart';
+import 'package:jidoapp/utils/city_list_v2.dart';
+import 'package:jidoapp/utils/record_loading.dart';
+import 'package:jidoapp/utils/record_merge.dart';
 
 // ==============================================================================
 // 1. Parser Functions (Run in Background Isolate)
@@ -128,6 +135,67 @@ const Map<String, String> _legacyCityNames = {
   'Washington, D.C.': 'Washington D.C.',
 };
 
+City _cityFrom(
+  Map<String, dynamic> item,
+  String name,
+  City? statData,
+  Map<String, String> continentMap,
+) {
+  if (statData == null) {
+    return City.fromMapJson(item, continentMap).copyWith(name: name);
+  }
+  return City(
+      name: name,
+      country: statData.country,
+      countryIsoA2: statData.countryIsoA2,
+      continent: statData.continent,
+      population:
+          (item['population'] as num?)?.toInt() ?? statData.population,
+      latitude: (item['latitude'] as num).toDouble(),
+      longitude: (item['longitude'] as num).toDouble(),
+      capitalStatus: statData.capitalStatus,
+      annualVisitors: statData.annualVisitors,
+      avgTemp: statData.avgTemp,
+      avgPrecipitation: statData.avgPrecipitation,
+      altitude: statData.altitude,
+      gdpNominal: statData.gdpNominal,
+      gdpPpp: statData.gdpPpp,
+      starbucksCount: statData.starbucksCount,
+      millionaires: statData.millionaires,
+      billionaires: statData.billionaires,
+      cityTouristRatio: statData.cityTouristRatio,
+      stationsCount: statData.stationsCount,
+      studentScore: statData.studentScore,
+      safetyScore: statData.safetyScore,
+      liveabilityScore: statData.liveabilityScore,
+      surveillanceCameraCount: statData.surveillanceCameraCount,
+      skyscraperCount: statData.skyscraperCount,
+      pollutionScore: statData.pollutionScore,
+      homicideRate: statData.homicideRate,
+      trafficTimeMinutes: statData.trafficTimeMinutes,
+      hollywoodScore: statData.hollywoodScore,
+      gawcTier: statData.gawcTier,
+  );
+}
+
+/// 새 목록([CityListV2]): 번호를 계산하지 않고 파일에 고정된 키를 그대로 쓴다.
+List<City> buildCitiesV2(Map<String, dynamic> message) {
+  final continentMap = Map<String, String>.from(message['continentMap'] as Map);
+  final stats = {
+    for (final item in json.decode(message['citiesJson'] as String) as List)
+      if (City.fromJson(item as Map<String, dynamic>) case final c) '${c.name}|${c.countryIsoA2}': c,
+  };
+  return [
+    for (final row in message['rows'] as List<CityRow>)
+      _cityFrom(
+        row.toMapJson(),
+        row.key,
+        stats['${row.key}|${row.iso}'] ?? stats['${plainCityName(row.key)}|${row.iso}'],
+        continentMap,
+      ),
+  ];
+}
+
 List<City> _mergeAndProcessCities(Map<String, dynamic> message) {
   final String cities15000Json = message['cities15000Json'];
   final String citiesJson = message['citiesJson'];
@@ -137,9 +205,12 @@ List<City> _mergeAndProcessCities(Map<String, dynamic> message) {
 
   final List<dynamic> statsList = json.decode(citiesJson);
   final Map<String, City> statsMap = {};
+  // 이름이 같은 다른 나라 도시(Kingston: 자메이카·노퍽섬)도 자기 통계를 갖게.
+  final Map<String, City> statsByPlace = {};
   for (var item in statsList) {
     final city = City.fromJson(item);
     statsMap[city.name] = city;
+    statsByPlace['${city.name}|${city.countryIsoA2}'] = city;
   }
 
   final List<dynamic> baseList = json.decode(cities15000Json);
@@ -198,48 +269,11 @@ List<City> _mergeAndProcessCities(Map<String, dynamic> message) {
       City? statData;
       if (i == 0) {
         statData = statsMap[cityName];
+      } else {
+        statData = statsByPlace['$cityName|${item['country_code']}'];
       }
 
-      if (statData != null) {
-        mergedList.add(
-          City(
-            name: uniqueName,
-            country: statData.country,
-            countryIsoA2: statData.countryIsoA2,
-            continent: statData.continent,
-            population:
-                (item['population'] as num?)?.toInt() ?? statData.population,
-            latitude: (item['latitude'] as num).toDouble(),
-            longitude: (item['longitude'] as num).toDouble(),
-            capitalStatus: statData.capitalStatus,
-            annualVisitors: statData.annualVisitors,
-            avgTemp: statData.avgTemp,
-            avgPrecipitation: statData.avgPrecipitation,
-            altitude: statData.altitude,
-            gdpNominal: statData.gdpNominal,
-            gdpPpp: statData.gdpPpp,
-            starbucksCount: statData.starbucksCount,
-            millionaires: statData.millionaires,
-            billionaires: statData.billionaires,
-            cityTouristRatio: statData.cityTouristRatio,
-            stationsCount: statData.stationsCount,
-            studentScore: statData.studentScore,
-            safetyScore: statData.safetyScore,
-            liveabilityScore: statData.liveabilityScore,
-            surveillanceCameraCount: statData.surveillanceCameraCount,
-            skyscraperCount: statData.skyscraperCount,
-            pollutionScore: statData.pollutionScore,
-            homicideRate: statData.homicideRate,
-            trafficTimeMinutes: statData.trafficTimeMinutes,
-            hollywoodScore: statData.hollywoodScore,
-            gawcTier: statData.gawcTier,
-          ),
-        );
-      } else {
-        mergedList.add(
-          City.fromMapJson(item, continentMap).copyWith(name: uniqueName),
-        );
-      }
+      mergedList.add(_cityFrom(item, uniqueName, statData, continentMap));
     }
   }
 
@@ -250,9 +284,11 @@ List<City> _mergeAndProcessCities(Map<String, dynamic> message) {
 // 2. CityProvider Class
 // ==============================================================================
 
-class CityProvider with ChangeNotifier {
+/// 방문 기록을 지운 횟수. 입력 카드의 키에 써서, 지운 기록이 남아 보이지 않게 한다.
+int cityDateRangeRemovals = 0;
+
+class CityProvider with ChangeNotifier, RecordLoading {
   // Firebase Instances
-  final FirebaseFirestore _firestore = FirebaseFirestore.instance;
   final FirebaseAuth _auth = FirebaseAuth.instance;
 
   // [DEBUG] 이 인스턴스를 다른 인스턴스와 로그에서 구분하기 위한 식별자.
@@ -270,6 +306,9 @@ class CityProvider with ChangeNotifier {
 
   List<City> _allCities = [];
   List<City> _customCities = []; // For user added cities
+
+  /// 새 목록에서 뺀 도시. 기록이 있을 때만 목록에 넣는다.
+  Map<String, City> _retiredCities = {};
 
   // Themed Lists
   List<City> _summerOlympicsCities = [];
@@ -332,7 +371,6 @@ class CityProvider with ChangeNotifier {
   Map<String, int> _totalCapitalCountsByContinent = {};
   int _totalVisitedCapitals = 0;
   int _totalCapitals = 0;
-  int _totalVisitedCount = 0;
 
   CountryProvider? _countryProvider;
 
@@ -389,7 +427,14 @@ class CityProvider with ChangeNotifier {
   List<Map<String, dynamic>> get financialIndexRawData =>
       _financialIndexRawData;
 
-  Set<String> get visitedCities => _visitDetails.keys.toSet();
+  /// 찜·평점·메모만 있는 도시는 방문으로 세지 않는다.
+  Set<String> get visitedCities => {
+    for (final entry in _visitDetails.entries)
+      if (entry.value.visitDateRanges.isNotEmpty ||
+          entry.value.hasLived ||
+          entry.value.isHome)
+        entry.key,
+  };
   Map<String, CityVisitDetail> get visitDetails => _visitDetails;
   bool get useDefaultCityRankingBarColor => _useDefaultCityRankingBarColor;
   String? get homeCityName => _homeCityName;
@@ -407,7 +452,9 @@ class CityProvider with ChangeNotifier {
       _totalCapitalCountsByContinent;
   int get totalVisitedCapitals => _totalVisitedCapitals;
   int get totalCapitals => _totalCapitals;
-  int get totalVisitedCount => _visitDetails.keys.length;
+  int get totalVisitedCount => visitedCities.length;
+
+  late final Future<void> _firstLoad;
 
   CityProvider() {
     // [DEBUG] 언제, 어떤 유저 기준으로 이 인스턴스가 생성됐는지 추적.
@@ -417,7 +464,7 @@ class CityProvider with ChangeNotifier {
     debugPrint(
       '🆕 [CityProvider#$_instanceId] constructed (currentUser=${_auth.currentUser?.uid})',
     );
-    _initializeData();
+    _firstLoad = _initializeData();
   }
 
   String _getOriginalCityName(String cityName) {
@@ -507,10 +554,19 @@ class CityProvider with ChangeNotifier {
   // cities15000.json은 매번 네트워크로 받으면 로딩이 느려지므로,
   // 로컬 캐시가 있으면 그걸로 즉시 진행하고, 최신본은 백그라운드에서
   // 조용히 받아서 "다음 실행부터" 반영되게 한다.
-  static const String _cities15000CacheKey = 'cached_cities15000_json';
+  // cities15000.json을 바꿔 출시할 때 번호를 올린다. 그래야 업데이트 뒤 첫 실행부터
+  // 옛 목록 대신 새 목록을 쓴다.
+  static const int _cities15000CacheVersion = 3;
+  static const String _cities15000CacheKey =
+      'cached_cities15000_json_v$_cities15000CacheVersion';
 
   Future<String> _loadCities15000WithCache() async {
     final prefs = await SharedPreferences.getInstance();
+    for (final key in prefs.getKeys().toList()) {
+      if (key.startsWith('cached_cities15000_json') && key != _cities15000CacheKey) {
+        await prefs.remove(key);
+      }
+    }
     final cached = prefs.getString(_cities15000CacheKey);
 
     if (cached != null && cached.isNotEmpty) {
@@ -548,22 +604,43 @@ class CityProvider with ChangeNotifier {
     debugPrint(
       '▶️ [CityProvider#$_instanceId] _initializeData START (user=${_auth.currentUser?.uid})',
     );
+    beginLoading();
     try {
       // 1. 핵심 데이터 로드 (지도용 기본 도시 목록) — 최대한 병렬로
       final continentFuture = StatisticsRepository.instance.loadLegacyString('assets/continent.json')
           .then((s) => compute(_parseContinents, s));
       final citiesJsonFuture = StatisticsRepository.instance.loadLegacyString('assets/cities.json');
-      final cities15000Future = _loadCities15000WithCache();
+      final cityListFuture = cityListV2Enabled ? CityListV2.load() : null;
+      final cities15000Future = cityListV2Enabled ? null : _loadCities15000WithCache();
 
       final Map<String, String> countryToContinentMap = await continentFuture;
       final String citiesJsonStr = await citiesJsonFuture;
-      final String cities15000JsonStr = await cities15000Future;
+      if (cityListFuture != null) {
+        final list = await cityListFuture;
+        final built = await compute(buildCitiesV2, {
+          'rows': [...list.cities, ...list.retired],
+          'citiesJson': citiesJsonStr,
+          'continentMap': countryToContinentMap,
+        });
+        _allCities = built.sublist(0, list.cities.length);
+        _retiredCities = {
+          for (final c in built.skip(list.cities.length)) c.name: c,
+        };
+      } else {
+        _allCities = await compute(_mergeAndProcessCities, {
+          'cities15000Json': (await cities15000Future)!,
+          'citiesJson': citiesJsonStr,
+          'continentMap': countryToContinentMap,
+        });
+      }
 
-      _allCities = await compute(_mergeAndProcessCities, {
-        'cities15000Json': cities15000JsonStr,
-        'citiesJson': citiesJsonStr,
-        'continentMap': countryToContinentMap,
-      });
+      // 도시 이름은 어느 언어에서나 영어로 보여 준다 (일부만 번역돼 섞이지 않게).
+      AppLocale.instance.keepInEnglish([
+        for (final c in _allCities.followedBy(_retiredCities.values)) ...[
+          c.name,
+          cityLabel(c.name),
+        ],
+      ]);
 
       // 2. 사용자 데이터 로드 — Firestore 문서를 한 번만 조회해서 재사용
       final user = _auth.currentUser;
@@ -577,11 +654,8 @@ class CityProvider with ChangeNotifier {
         }
       }
 
-      await _loadCustomCities(remoteUserData);
-      await _loadVisitDetails(remoteUserData);
-      await _loadSettings(remoteUserData);
-      await _loadHomeCity(remoteUserData);
-      await _migrateCityKeysV1(remoteUserData);
+      final prefs = await SharedPreferences.getInstance();
+      applyLoaded(prefs, () => _readRecords(prefs, remoteUserData));
 
       if (_countryProvider != null) {
         _syncCityCountryNames();
@@ -723,7 +797,7 @@ class CityProvider with ChangeNotifier {
 
       final city = _allCities.firstWhereOrNull(
         (c) =>
-            c.name.toLowerCase() == name.toLowerCase() &&
+            c.name.toLowerCase() == cityKeyNow(name).toLowerCase() &&
             c.countryIsoA2.toLowerCase() == iso.toLowerCase(),
       );
 
@@ -761,28 +835,30 @@ class CityProvider with ChangeNotifier {
       _loadList('assets/gawc.json', _parseGaWCJson), // 21
     ]);
 
-    _summerOlympicsCities = results[0];
-    _winterOlympicsCities = results[1];
-    _nhlCities = results[2];
-    _nbaCities = results[3];
-    _mlbCities = results[4];
-    _nflCities = results[5];
-    _mlsCities = results[6];
-    _starbucksCities = results[7];
-    _millionaireCities = results[8];
-    _transportationCities = results[9];
-    _stationCities = results[10];
-    _oldestCities = results[11];
-    _studentCities = results[12];
-    _safetyCities = results[13];
-    _liveabilityCities = results[14];
-    _surveillanceCities = results[15];
-    _skyscraperCities = results[16];
-    _pollutionCities = results[17];
-    _homicideCities = results[18];
-    _trafficCities = results[19];
-    _hollywoodCities = results[20];
-    _gawcCities = results[21];
+    final countryOfKey = {for (final c in _allCities) c.name: c.countryIsoA2};
+    List<City> ranked(int i) => rankedCitiesNow(results[i], countryOfKey);
+    _summerOlympicsCities = ranked(0);
+    _winterOlympicsCities = ranked(1);
+    _nhlCities = ranked(2);
+    _nbaCities = ranked(3);
+    _mlbCities = ranked(4);
+    _nflCities = ranked(5);
+    _mlsCities = ranked(6);
+    _starbucksCities = ranked(7);
+    _millionaireCities = ranked(8);
+    _transportationCities = ranked(9);
+    _stationCities = ranked(10);
+    _oldestCities = ranked(11);
+    _studentCities = ranked(12);
+    _safetyCities = ranked(13);
+    _liveabilityCities = ranked(14);
+    _surveillanceCities = ranked(15);
+    _skyscraperCities = ranked(16);
+    _pollutionCities = ranked(17);
+    _homicideCities = ranked(18);
+    _trafficCities = ranked(19);
+    _hollywoodCities = ranked(20);
+    _gawcCities = ranked(21);
 
     // largest는 같은 파일을 두 parser로 쓰므로 한 번만 로드 후 병렬 parse
     final String largestJsonStr = await StatisticsRepository.instance.loadLegacyString(
@@ -792,7 +868,8 @@ class CityProvider with ChangeNotifier {
       compute(_parseCities, largestJsonStr),
       compute(_parseLargestCitiesMap, largestJsonStr),
     ]);
-    _largestCities = largestResults[0] as List<City>;
+    _largestCities =
+        rankedCitiesNow(largestResults[0] as List<City>, countryOfKey);
     _largestCitiesOverrideMap = largestResults[1] as Map<String, String>;
   }
 
@@ -856,7 +933,8 @@ class CityProvider with ChangeNotifier {
   void _mergeTouristRatioData(List<City> cities) {
     for (int i = 0; i < cities.length; i++) {
       final originalCity = cities[i];
-      final originalName = _getOriginalCityName(originalCity.name);
+      // "이름(1)"은 다른 나라의 동명 도시라 이 자료의 도시가 아니다.
+      final originalName = originalCity.name;
       if (_touristRatioData.containsKey(originalName)) {
         cities[i] = originalCity.copyWith(
           cityTouristRatio:
@@ -883,7 +961,6 @@ class CityProvider with ChangeNotifier {
     };
     _totalVisitedCapitals = 0;
     _totalCapitals = 0;
-    _totalVisitedCount = _visitDetails.keys.length;
 
     final bool includeTerritories =
         _countryProvider?.includeTerritories ?? false;
@@ -905,7 +982,7 @@ class CityProvider with ChangeNotifier {
       }
     }
 
-    for (var visitedCityName in _visitDetails.keys) {
+    for (var visitedCityName in visitedCities) {
       City? cityDetail = getCityDetail(visitedCityName);
 
       if (cityDetail != null) {
@@ -941,7 +1018,8 @@ class CityProvider with ChangeNotifier {
     return _getOriginalCityName(cityName);
   }
 
-  City? getCityDetail(String cityName) {
+  City? getCityDetail(String savedName) {
+    final cityName = cityKeyNow(savedName);
     final city = _allCities.firstWhereOrNull((c) => c.name == cityName);
     if (city != null) return city;
 
@@ -977,7 +1055,7 @@ class CityProvider with ChangeNotifier {
       capitalStatus: CapitalStatus.none,
     );
 
-    _customCities.add(newCity);
+    _customCities = [..._customCities, newCity];
     _allCities.add(newCity);
 
     _syncCityCountryNames();
@@ -985,30 +1063,30 @@ class CityProvider with ChangeNotifier {
     notifyListeners();
   }
 
+  String _encodeCustomCities() => json.encode([
+    for (final city in _customCities)
+      {
+        'name': city.name,
+        'country_iso': city.countryIsoA2,
+        'continent': city.continent,
+        'population': city.population,
+        'latitude': city.latitude,
+        'longitude': city.longitude,
+      },
+  ]);
+
   Future<void> _saveCustomCities() async {
+    if (holdSave()) return;
     try {
       final prefs = await SharedPreferences.getInstance();
-      final List<Map<String, dynamic>> jsonList = _customCities
-          .map(
-            (city) => {
-              'name': city.name,
-              'country_iso': city.countryIsoA2,
-              'continent': city.continent,
-              'population': city.population,
-              'latitude': city.latitude,
-              'longitude': city.longitude,
-            },
-          )
-          .toList();
-
-      final String encoded = json.encode(jsonList);
+      final String encoded = _encodeCustomCities();
       await prefs.setString('saved_custom_cities', encoded);
 
       final user = _auth.currentUser;
       if (user != null) {
-        await _firestore.collection('users').doc(user.uid).set({
+        UserRecords.instance.write(user.uid, {
           'saved_custom_cities': encoded,
-        }, SetOptions(merge: true));
+        });
       }
     } catch (e) {
       print('[CityProvider] ERROR saving custom cities: $e');
@@ -1018,15 +1096,32 @@ class CityProvider with ChangeNotifier {
   // remoteData: _initializeData / reloadFromServer에서 한 번만 조회한
   // users/{uid} 문서 데이터를 넘겨받는다. 이 함수 내부에서 별도로
   // Firestore를 조회하지 않는다 (읽기 횟수 절약 = 로딩 속도).
-  Future<void> _loadCustomCities(Map<String, dynamic>? remoteData) async {
+  void _loadCustomCities(SharedPreferences prefs, Map<String, dynamic>? remoteData) {
     try {
-      final prefs = await SharedPreferences.getInstance();
       String? jsonStr = prefs.getString('saved_custom_cities');
 
       if (remoteData != null && remoteData.containsKey('saved_custom_cities')) {
         jsonStr = remoteData['saved_custom_cities'];
+        if (jsonStr != null) prefs.setString('saved_custom_cities', jsonStr);
       }
 
+      _setCustomCities(jsonStr);
+    } catch (e) {
+      print('[CityProvider] ERROR loading custom cities: $e');
+    }
+  }
+
+  void _setCustomCities(String? jsonStr) {
+    try {
+      _allCities.removeWhere(
+        (city) => _customCities.any(
+          (custom) =>
+              custom.name == city.name &&
+              custom.latitude == city.latitude &&
+              custom.longitude == city.longitude,
+        ),
+      );
+      _customCities = [];
       if (jsonStr != null) {
         final List<dynamic> jsonList = json.decode(jsonStr);
         _customCities = jsonList.map((item) {
@@ -1062,25 +1157,242 @@ class CityProvider with ChangeNotifier {
   // 한 번으로 방금 입력한 데이터가 사라지는 사고를 막기 위한 최소한의 보호.
   static const String _visitDetailsSyncedAtKey = 'city_visit_details_synced_at';
 
-  Future<void> _loadVisitDetails(Map<String, dynamic>? remoteData) async {
+  // 기록을 메모리에 채우는 아래 메서드들은 await 없이 한 번에 끝난다. 중간에 화면 조작이
+  // 끼어들면 그 조작이 사라지거나 덜 읽은 기록이 저장된다. (기기 저장은 값이 바로 반영된다)
+  void _readRecords(SharedPreferences prefs, Map<String, dynamic>? remoteData) {
+    _beforeKeyMigration = prefs.getBool(cityKeyMigrationField) != true &&
+        remoteData?[cityKeyMigrationField] != true;
+    _loadCustomCities(prefs, remoteData);
+    _loadVisitDetails(prefs, remoteData);
+    _loadSettings(prefs, remoteData);
+    _loadHomeCity(prefs, remoteData);
+    _migrateCityKeysV1(prefs, remoteData);
+    _beforeKeyMigration = _beforeKeyMigration &&
+        prefs.getBool(cityKeyMigrationField) != true;
+    _separateCustomCities();
+    _loadCityChanges(prefs, remoteData, migrated: !_beforeKeyMigration);
+    _savedVisits = const {};
+    _showRetiredCities();
+  }
+
+  // ─── 새 도시 목록으로 바뀐 내 기록 ───────────────────────────────────────
+
+  /// 방금 읽은, 아직 옮기지 않은 방문 기록.
+  Map<String, dynamic> _savedVisits = const {};
+  CityChanges? _cityChanges;
+
+  /// 이 사용자의 기록에서 달라진 도시. 없으면 null.
+  CityChanges? get cityChanges =>
+      cityListV2Active && !(_cityChanges?.isEmpty ?? true) ? _cityChanges : null;
+
+  void _loadCityChanges(
+    SharedPreferences prefs,
+    Map<String, dynamic>? remoteData, {
+    required bool migrated,
+  }) {
+    _cityChanges = null;
+    if (!cityListV2Active) return;
     try {
-      final prefs = await SharedPreferences.getInstance();
+      final saved = (remoteData?[CityChanges.field] ?? prefs.getString(CityChanges.field)) as String?;
+      final first = saved == null;
+      // 서버를 못 읽었고 기기도 비었으면 아직 모른다. 다음에 읽었을 때 정한다.
+      if (first && _savedVisits.isEmpty && _auth.currentUser != null && remoteData == null) return;
+      final changes = first
+          ? CityChanges()
+          : CityChanges.fromJson(json.decode(saved) as Map<String, dynamic>);
+      final raw = {
+        for (final e in _savedVisits.entries) _legacyCityNames[e.key] ?? e.key: e.value,
+      };
+      final added = changes.collect(
+        raw,
+        first: first,
+        skip: migrated ? null : _cityKeyMigrationV1.containsKey,
+      );
+      _cityChanges = changes;
+      if (first || added) {
+        _saveCityChanges();
+      } else {
+        prefs.setString(CityChanges.field, saved);
+      }
+    } catch (e) {
+      print('[CityProvider] ERROR loading city changes: $e');
+    }
+  }
+
+  Future<void> _saveCityChanges() async {
+    final changes = _cityChanges;
+    if (changes == null) return;
+    final encoded = json.encode(changes.toJson());
+    final user = _auth.currentUser;
+    if (user != null) {
+      UserRecords.instance.write(user.uid, {CityChanges.field: encoded});
+    }
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(CityChanges.field, encoded);
+  }
+
+  Future<void> markCityChangesSeen() async {
+    if (_cityChanges == null || _cityChanges!.seen) return;
+    _cityChanges!.seen = true;
+    await _saveCityChanges();
+  }
+
+  /// 합쳐진 옛 도시들을 다시 따로 두거나([separate]) 큰 도시에 합친다. 따로 둔 곳은 사용자가
+  /// 직접 넣은 도시가 되어, 지도와 도시 수에 예전처럼 나온다.
+  Future<void> setCitiesSeparate(Iterable<String> oldKeys, bool separate) async {
+    final changes = _cityChanges;
+    if (changes == null || isLoading) return;
+    var changed = false;
+    for (final oldKey in oldKeys) {
+      final move = changes.moves[oldKey];
+      if (move == null || move.samePlace || (move.separate != null) == separate) continue;
+      separate ? _separateCity(changes, move) : _joinCity(move);
+      changed = true;
+    }
+    if (!changed) return;
+    _syncCityCountryNames();
+    _calculateCitiesMenuStats();
+    notifyListeners();
+    await Future.wait([_saveCityChanges(), _saveCustomCities(), _saveHomeCity(), _saveVisitDetails()]);
+  }
+
+  void _separateCity(CityChanges changes, CityMove move) {
+    final parent = getCityDetail(move.to);
+    if (parent == null) return;
+    final key = freeCityKey(move.from, {
+      for (final c in _customCities) c.name,
+      ..._visitDetails.keys,
+    });
+    final now = _visitDetails[move.to];
+    move.separate = key;
+    final wasHome = _homeCityName == move.to && move.original.isHome;
+    if (now != null) {
+      final left = changes.without(now, move);
+      final kept = wasHome ? left.copyWith(isHome: false) : left;
+      kept.isEmpty ? _visitDetails.remove(move.to) : _visitDetails[move.to] = kept;
+    }
+    final (lat, lon) = CityListV2.current!.placeOf(move.from) ?? (parent.latitude, parent.longitude);
+    final city = City(
+      name: key,
+      country: parent.country,
+      countryIsoA2: parent.countryIsoA2,
+      continent: parent.continent,
+      population: 0,
+      latitude: lat,
+      longitude: lon,
+      capitalStatus: CapitalStatus.none,
+    );
+    _customCities = [..._customCities, city];
+    _allCities.add(city);
+    _visitDetails[key] = move.original.copyWith(name: key, isHome: wasHome);
+    if (wasHome) _homeCityName = key;
+  }
+
+  void _joinCity(CityMove move) {
+    final key = move.separate!;
+    move.separate = null;
+    _customCities = [for (final c in _customCities) if (c.name != key) c];
+    _allCities.removeWhere((c) => c.name == key);
+    final detail = _visitDetails.remove(key);
+    if (detail == null) return;
+    // 따로 두는 동안 고친 것까지 원본으로 삼는다.
+    move.detail = detail.toJson()..remove('name');
+    final now = _visitDetails[move.to];
+    final part = move.asPart();
+    _visitDetails[move.to] = now == null ? part : mergeCityVisits(now, part);
+    if (_homeCityName == key) _homeCityName = move.to;
+  }
+
+  /// 직접 넣은 도시와 이름만 같은 새 도시가 생겼으면, 기록이 그쪽으로 넘어가지 않게 한다.
+  void _separateCustomCities() {
+    final renames = customCityRenames(_customCities, _visitDetails.keys.toSet());
+    if (renames.isEmpty) return;
+    _customCities = [
+      for (final c in _customCities)
+        if (renames[c.name] case final key?) c.copyWith(name: key) else c,
+    ];
+    _allCities.addAll(_customCities.where((c) => renames.containsValue(c.name)));
+    var visitsChanged = false;
+    renames.forEach((from, to) {
+      final detail = _visitDetails.remove(from);
+      if (detail == null) return;
+      _visitDetails[to] = detail.copyWith(name: to);
+      visitsChanged = true;
+    });
+    _saveCustomCities();
+    if (visitsChanged) _saveVisitDetails();
+    if (renames[_homeCityName] case final home?) {
+      _homeCityName = home;
+      _saveHomeCity();
+    }
+  }
+
+  void _showRetiredCities() {
+    if (_retiredCities.isEmpty) return;
+    final listed = {for (final c in _allCities) c.name};
+    for (final key in _visitDetails.keys) {
+      final city = _retiredCities[key];
+      if (city != null && listed.add(key)) _allCities.add(city);
+    }
+  }
+
+  @override
+  String get recordsName => 'city';
+
+  @override
+  Map<String, Object?> encodeRecords() => {
+    'saved_custom_cities': _encodeCustomCities(),
+    'city_visit_details_v3': _encodeVisitDetails(),
+    'homeCityName': _homeCityName,
+    'useDefaultCityRankingBarColor': _useDefaultCityRankingBarColor,
+  };
+
+  @override
+  void decodeRecords(Map<String, Object?> values) {
+    _setCustomCities(values['saved_custom_cities'] as String?);
+    _visitDetails.clear();
+    _setVisitDetails(values['city_visit_details_v3'] as String?);
+    _homeCityName = values['homeCityName'] as String?;
+    _useDefaultCityRankingBarColor =
+        values['useDefaultCityRankingBarColor'] as bool? ?? false;
+    // 읽는 동안 새 집을 골랐으면 예전 집 표시를 뗀다.
+    if (_homeCityName != null) {
+      for (final entry in _visitDetails.entries.toList()) {
+        if (entry.value.isHome && entry.key != _homeCityName) {
+          _visitDetails[entry.key] = entry.value.copyWith(isHome: false);
+        }
+      }
+    }
+    _showRetiredCities();
+  }
+
+  @override
+  void saveRecords(Set<String> changed) {
+    if (changed.contains('saved_custom_cities')) _saveCustomCities();
+    if (changed.contains('city_visit_details_v3')) _saveVisitDetails();
+    if (changed.contains('homeCityName')) _saveHomeCity();
+    if (changed.contains('useDefaultCityRankingBarColor')) _saveRankingBarColor();
+  }
+
+  void _loadVisitDetails(SharedPreferences prefs, Map<String, dynamic>? remoteData) {
+    try {
       String? detailsString = prefs.getString('city_visit_details_v3');
       final int localSyncedAtMs = prefs.getInt(_visitDetailsSyncedAtKey) ?? 0;
 
       if (remoteData != null &&
           remoteData.containsKey('city_visit_details_v3')) {
         final dynamic rawTimestamp = remoteData['lastUpdated'];
+        // 방금 이 기기가 쓴 저장이 전송 중이면 시각이 비어 있다. 옛 문서가 아니다.
         final int remoteMs = (rawTimestamp is Timestamp)
             ? rawTimestamp.millisecondsSinceEpoch
-            : 0;
+            : localSyncedAtMs;
 
         // 서버가 로컬보다 최신이거나, 로컬에 동기화 시각 기록이 아예 없는
         // 경우(예: 이 기기에서 처음 로그인)에만 서버 값으로 반영한다.
         if (remoteMs >= localSyncedAtMs) {
           detailsString = remoteData['city_visit_details_v3'];
-          await prefs.setString('city_visit_details_v3', detailsString!);
-          await prefs.setInt(_visitDetailsSyncedAtKey, remoteMs);
+          prefs.setString('city_visit_details_v3', detailsString!);
+          prefs.setInt(_visitDetailsSyncedAtKey, remoteMs);
         } else {
           print(
             '[CityProvider] Local visit details are newer than server — keeping local copy.',
@@ -1088,34 +1400,74 @@ class CityProvider with ChangeNotifier {
         }
       }
 
+      _setVisitDetails(detailsString);
+    } catch (e) {
+      print('[CityProvider] FATAL ERROR loading visit details: $e');
+    }
+  }
+
+  void _setVisitDetails(String? detailsString) {
+    try {
       if (detailsString != null) {
         final Map<String, dynamic> decodedMap = json.decode(detailsString);
-        _visitDetails.clear();
-        decodedMap.forEach((rawKey, value) {
-          try {
-            final key = _legacyCityNames[rawKey] ?? rawKey;
-            if (key != rawKey) {
-              if (_visitDetails.containsKey(key)) return;
-              value = Map<String, dynamic>.from(value)..['name'] = key;
-            }
-            _visitDetails[key] = CityVisitDetail.fromJson(value);
-          } catch (e) {
-            print('[CityProvider] Error parsing visit detail: $rawKey');
-          }
-        });
+        _savedVisits = decodedMap;
+        _visitDetails
+          ..clear()
+          ..addAll(parseVisitDetails(decodedMap, beforeKeyMigration: _beforeKeyMigration));
       }
     } catch (e) {
       print('[CityProvider] FATAL ERROR loading visit details: $e');
     }
-    notifyListeners();
   }
 
+  /// 2026-11 키 이전([_cityKeyMigrationV1])을 아직 안 했거나 했는지 모르는 기록인가.
+  /// 그런 기록의 "Victoria(6)"은 홍콩이 아니라 세이셸이라, 이전이 끝난 뒤에만 지금 키로 옮긴다.
+  bool _beforeKeyMigration = false;
+
+  static String _keyNow(String key, bool beforeKeyMigration) =>
+      beforeKeyMigration && _cityKeyMigrationV1.containsKey(key) ? key : cityKeyNow(key);
+
+  /// 저장된 방문 기록. 옛 도시 키는 지금 키로 옮기고, 한 도시가 되는 기록은 합친다.
+  @visibleForTesting
+  static Map<String, CityVisitDetail> parseVisitDetails(
+    Map<String, dynamic> saved, {
+    bool beforeKeyMigration = false,
+  }) {
+    final visits = <String, CityVisitDetail>{};
+    saved.forEach((rawKey, value) {
+      try {
+        final oldKey = _legacyCityNames[rawKey] ?? rawKey;
+        final key = _keyNow(oldKey, beforeKeyMigration);
+        if (key != rawKey) {
+          if (!cityListV2Active && visits.containsKey(key)) return;
+          value = Map<String, dynamic>.from(value)..['name'] = key;
+        }
+        var detail = CityVisitDetail.fromJson(value);
+        final joins = key != oldKey && !(CityListV2.current?.isSamePlace(oldKey) ?? false);
+        if (joins) detail = cityPart(detail, oldKey);
+        final before = cityListV2Active ? visits[key] : null;
+        // 평점처럼 하나만 남는 값은 그 도시에 직접 적은 것이 먼저다.
+        visits[key] = before == null
+            ? detail
+            : key == oldKey
+                ? mergeCityVisits(detail, before)
+                : mergeCityVisits(before, detail);
+      } catch (e) {
+        print('[CityProvider] Error parsing visit detail: $rawKey');
+      }
+    });
+    return visits;
+  }
+
+  String _encodeVisitDetails() => json.encode(
+    _visitDetails.map((key, value) => MapEntry(key, value.toJson())),
+  );
+
   Future<void> _saveVisitDetails() async {
+    if (holdSave()) return;
     try {
       final prefs = await SharedPreferences.getInstance();
-      final String encodedMap = json.encode(
-        _visitDetails.map((key, value) => MapEntry(key, value.toJson())),
-      );
+      final String encodedMap = _encodeVisitDetails();
       await prefs.setString('city_visit_details_v3', encodedMap);
       // 로컬에 저장한 시각을 기록 — 다음 로드 시 서버와 비교해서
       // "누가 더 최신인지" 판단하는 기준이 된다.
@@ -1127,10 +1479,9 @@ class CityProvider with ChangeNotifier {
       final user = _auth.currentUser;
       if (user != null) {
         try {
-          await _firestore.collection('users').doc(user.uid).set({
+          UserRecords.instance.write(user.uid, {
             'city_visit_details_v3': encodedMap,
-            'lastUpdated': FieldValue.serverTimestamp(),
-          }, SetOptions(merge: true));
+          });
           // [DEBUG] 어느 계정 문서에 방문 기록이 실제로 저장됐는지 추적.
           // "다른 계정으로 전환했는데 이전 계정 데이터가 새 계정 문서에
           // 저장되는지"를 검증할 때 이 로그가 핵심 증거가 된다.
@@ -1155,8 +1506,7 @@ class CityProvider with ChangeNotifier {
   // Settings & Home City (Firebase Integrated)
   // ===========================================================================
 
-  Future<void> _loadSettings(Map<String, dynamic>? remoteData) async {
-    final prefs = await SharedPreferences.getInstance();
+  void _loadSettings(SharedPreferences prefs, Map<String, dynamic>? remoteData) {
     _useDefaultCityRankingBarColor =
         prefs.getBool('useDefaultCityRankingBarColor') ?? false;
 
@@ -1164,40 +1514,65 @@ class CityProvider with ChangeNotifier {
         remoteData.containsKey('useDefaultCityRankingBarColor')) {
       _useDefaultCityRankingBarColor =
           remoteData['useDefaultCityRankingBarColor'];
-      await prefs.setBool(
+      prefs.setBool(
         'useDefaultCityRankingBarColor',
         _useDefaultCityRankingBarColor,
       );
     }
   }
 
-  Future<void> _loadHomeCity(Map<String, dynamic>? remoteData) async {
-    final prefs = await SharedPreferences.getInstance();
+  void _loadHomeCity(SharedPreferences prefs, Map<String, dynamic>? remoteData) {
     _homeCityName = prefs.getString('homeCityName');
 
     if (remoteData != null && remoteData.containsKey('homeCityName')) {
       _homeCityName = remoteData['homeCityName'];
       if (_homeCityName != null) {
-        await prefs.setString('homeCityName', _homeCityName!);
+        prefs.setString('homeCityName', _homeCityName!);
       } else {
-        await prefs.remove('homeCityName');
+        prefs.remove('homeCityName');
       }
     }
     _homeCityName = _legacyCityNames[_homeCityName] ?? _homeCityName;
+    if (_homeCityName case final home?) {
+      _homeCityName = _keyNow(home, _beforeKeyMigration);
+    }
   }
 
   void setUseDefaultCityRankingBarColor(bool value) async {
     _useDefaultCityRankingBarColor = value;
+    await _saveRankingBarColor();
+    notifyListeners();
+  }
+
+  Future<void> _saveRankingBarColor() async {
+    if (holdSave()) return;
+    final value = _useDefaultCityRankingBarColor;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool('useDefaultCityRankingBarColor', value);
 
     final user = _auth.currentUser;
     if (user != null) {
-      _firestore.collection('users').doc(user.uid).set({
+      UserRecords.instance.write(user.uid, {
         'useDefaultCityRankingBarColor': value,
-      }, SetOptions(merge: true));
+      });
     }
-    notifyListeners();
+  }
+
+  Future<void> _saveHomeCity() async {
+    if (holdSave()) return;
+    final prefs = await SharedPreferences.getInstance();
+    if (_homeCityName == null) {
+      await prefs.remove('homeCityName');
+    } else {
+      await prefs.setString('homeCityName', _homeCityName!);
+    }
+
+    final user = _auth.currentUser;
+    if (user != null) {
+      UserRecords.instance.write(user.uid, {
+        'homeCityName': _homeCityName,
+      });
+    }
   }
 
   void setCityHomeStatus(String cityName, bool isHome) async {
@@ -1230,20 +1605,7 @@ class CityProvider with ChangeNotifier {
       }
     }
 
-    final prefs = await SharedPreferences.getInstance();
-    if (_homeCityName == null) {
-      await prefs.remove('homeCityName');
-    } else {
-      await prefs.setString('homeCityName', _homeCityName!);
-    }
-
-    final user = _auth.currentUser;
-    if (user != null) {
-      _firestore.collection('users').doc(user.uid).set({
-        'homeCityName': _homeCityName,
-      }, SetOptions(merge: true));
-    }
-
+    await _saveHomeCity();
     await _saveVisitDetails();
     notifyListeners();
   }
@@ -1270,10 +1632,7 @@ class CityProvider with ChangeNotifier {
       );
       final updatedDetail = _visitDetails[cityName]!;
 
-      if (!updatedDetail.hasLived &&
-          updatedDetail.visitDateRanges.isEmpty &&
-          !updatedDetail.isWishlisted &&
-          updatedDetail.rating == 0.0) {
+      if (updatedDetail.isEmpty) {
         _visitDetails.remove(cityName);
       }
     }
@@ -1293,9 +1652,7 @@ class CityProvider with ChangeNotifier {
       final detail = _visitDetails[cityName];
       if (detail != null) {
         final updatedDetail = detail.copyWith(visitDateRanges: []);
-        if (!updatedDetail.hasLived &&
-            !updatedDetail.isWishlisted &&
-            updatedDetail.rating == 0.0) {
+        if (updatedDetail.isEmpty) {
           _visitDetails.remove(cityName);
         } else {
           _visitDetails[cityName] = updatedDetail;
@@ -1311,9 +1668,7 @@ class CityProvider with ChangeNotifier {
     if (_visitDetails.containsKey(cityName)) {
       final detail = _visitDetails[cityName]!;
       final updatedDetail = detail.copyWith(visitDateRanges: []);
-      if (!updatedDetail.hasLived &&
-          !updatedDetail.isWishlisted &&
-          updatedDetail.rating == 0.0) {
+      if (updatedDetail.isEmpty) {
         _visitDetails.remove(cityName);
       } else {
         _visitDetails[cityName] = updatedDetail;
@@ -1366,29 +1721,18 @@ class CityProvider with ChangeNotifier {
       final detail = _visitDetails[cityName]!;
       _visitDetails[cityName] = detail.copyWith(hasLived: !detail.hasLived);
 
-      if (!detail.hasLived && detail.isHome) {
+      if (detail.hasLived && detail.isHome) {
         _visitDetails[cityName] = _visitDetails[cityName]!.copyWith(
           isHome: false,
         );
         if (_homeCityName == cityName) {
           _homeCityName = null;
-          final prefs = await SharedPreferences.getInstance();
-          await prefs.remove('homeCityName');
-
-          final user = _auth.currentUser;
-          if (user != null) {
-            _firestore.collection('users').doc(user.uid).set({
-              'homeCityName': null,
-            }, SetOptions(merge: true));
-          }
+          await _saveHomeCity();
         }
       }
 
       final updatedDetail = _visitDetails[cityName]!;
-      if (!updatedDetail.hasLived &&
-          updatedDetail.visitDateRanges.isEmpty &&
-          !updatedDetail.isWishlisted &&
-          updatedDetail.rating == 0.0) {
+      if (updatedDetail.isEmpty) {
         _visitDetails.remove(cityName);
       }
     }
@@ -1402,6 +1746,7 @@ class CityProvider with ChangeNotifier {
       _visitDetails[cityName] = _visitDetails[cityName]!.copyWith(
         rating: rating,
       );
+      if (_visitDetails[cityName]!.isEmpty) _visitDetails.remove(cityName);
       await _saveVisitDetails();
       notifyListeners();
     } else if (rating > 0.0) {
@@ -1444,20 +1789,46 @@ class CityProvider with ChangeNotifier {
     }
   }
 
+  /// 방문 기록 가운데 하나라도 그 구를 골랐으면 간 곳이다.
+  bool isDistrictVisited(String cityName, String district) =>
+      _visitDetails[cityName]?.visitDateRanges.any((r) => r.districts.contains(district)) ?? false;
+
+  /// 기록을 열지 않고 구만 켜고 끈다. 켜면 가장 최근에 만든 기록(없으면 새 기록)에 넣고, 끄면 모든 기록에서 뺀다.
+  void setDistrictVisited(String cityName, String district, bool visited) async {
+    if (visited == isDistrictVisited(cityName, district)) return;
+    final detail = _visitDetails[cityName] ?? CityVisitDetail(name: cityName);
+    final ranges = List<DateRange>.from(detail.visitDateRanges);
+    if (visited) {
+      if (ranges.isEmpty) ranges.add(DateRange());
+      ranges.last = ranges.last.copyWith(districts: [...ranges.last.districts, district]);
+    } else {
+      for (var i = 0; i < ranges.length; i++) {
+        if (!ranges[i].districts.contains(district)) continue;
+        ranges[i] = ranges[i].copyWith(districts: [
+          for (final d in ranges[i].districts)
+            if (d != district) d,
+        ]);
+      }
+    }
+    _visitDetails[cityName] = detail.copyWith(visitDateRanges: ranges);
+    await _saveVisitDetails();
+    _calculateCitiesMenuStats();
+    notifyListeners();
+  }
+
   void removeCityDateRange(String cityName, int index) async {
+    cityDateRangeRemovals++;
     if (_visitDetails.containsKey(cityName)) {
       final detail = _visitDetails[cityName]!;
       if (index >= 0 && index < detail.visitDateRanges.length) {
         final newRanges = List<DateRange>.from(detail.visitDateRanges)
           ..removeAt(index);
 
-        if (newRanges.isEmpty &&
-            !detail.hasLived &&
-            !detail.isWishlisted &&
-            detail.rating == 0.0) {
+        final updatedDetail = detail.copyWith(visitDateRanges: newRanges);
+        if (updatedDetail.isEmpty) {
           _visitDetails.remove(cityName);
         } else {
-          _visitDetails[cityName] = detail.copyWith(visitDateRanges: newRanges);
+          _visitDetails[cityName] = updatedDetail;
         }
         await _saveVisitDetails();
         notifyListeners();
@@ -1528,6 +1899,9 @@ class CityProvider with ChangeNotifier {
       '⚠️ [CityProvider#$_instanceId] reloadFromServer() called directly — '
       'expected path is now remount via main.dart, verify caller (user=${_auth.currentUser?.uid})',
     );
+    await restartLoading(_firstLoad);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_visitDetailsSyncedAtKey);
     final user = _auth.currentUser;
     Map<String, dynamic>? remoteData;
     if (user != null) {
@@ -1539,11 +1913,8 @@ class CityProvider with ChangeNotifier {
       }
     }
 
-    await _loadVisitDetails(remoteData);
-    await _loadSettings(remoteData);
-    await _loadHomeCity(remoteData);
-    await _migrateCityKeysV1(remoteData);
-    await _loadCustomCities(remoteData);
+    applyLoaded(prefs, () => _readRecords(prefs, remoteData));
+    _calculateCitiesMenuStats();
     notifyListeners();
   }
 
@@ -1551,7 +1922,20 @@ class CityProvider with ChangeNotifier {
   // 동명 도시의 대표 이름을 통계 국가/지정 국가 쪽으로 맞추면서, 예전에
   // "Name(k)"로 저장됐던 진짜 도시가 이제 "Name"이 됐다. 저장 키를 한 번만
   // 옮긴다(이후 새로 저장되는 "Valencia(1)" = 베네수엘라를 다시 옮기면 안 됨).
-  static const String _cityKeyMigrationV1Flag = 'cityKeyMigrationV1';
+  /// 이전을 두 번 하면 이미 새 이름인 기록이 다른 나라 도시로 바뀐다. 그래서 기기나
+  /// 서버 어느 한쪽에라도 끝났다는 표시가 있으면 하지 않는다. 로그인 중인데 서버를 못
+  /// 읽었으면 다음 실행에서 정한다.
+  @visibleForTesting
+  static bool cityKeyMigrationNeeded({
+    required bool signedIn,
+    required Map<String, dynamic>? server,
+    required bool deviceDone,
+  }) {
+    if (deviceDone) return false;
+    if (!signedIn) return true;
+    return server != null && server[cityKeyMigrationField] != true;
+  }
+
   static const Map<String, String> _cityKeyMigrationV1 = {
     'Valencia(1)': 'Valencia', // 스페인 (예전 'Valencia'는 베네수엘라였음)
     'Douglas(1)': 'Douglas', // Isle of Man
@@ -1562,10 +1946,20 @@ class CityProvider with ChangeNotifier {
     'Victoria(6)': 'Victoria', // Seychelles
   };
 
-  Future<void> _migrateCityKeysV1(Map<String, dynamic>? remoteData) async {
-    final prefs = await SharedPreferences.getInstance();
-    if (prefs.getBool(_cityKeyMigrationV1Flag) == true ||
-        remoteData?[_cityKeyMigrationV1Flag] == true) {
+  void _migrateCityKeysV1(SharedPreferences prefs, Map<String, dynamic>? remoteData) {
+    final user = _auth.currentUser;
+    final deviceDone = prefs.getBool(cityKeyMigrationField) == true;
+    if (!cityKeyMigrationNeeded(
+      signedIn: user != null,
+      server: remoteData,
+      deviceDone: deviceDone,
+    )) {
+      if (user != null &&
+          deviceDone &&
+          remoteData != null &&
+          remoteData[cityKeyMigrationField] != true) {
+        UserRecords.instance.write(user.uid, {cityKeyMigrationField: true});
+      }
       return;
     }
 
@@ -1597,43 +1991,29 @@ class CityProvider with ChangeNotifier {
           visitDateRanges: [...existing.visitDateRanges, ...moving.visitDateRanges],
           hasLived: existing.hasLived || moving.hasLived,
           rating: existing.rating > 0 ? existing.rating : moving.rating,
+          memo: (existing.memo ?? '').isEmpty ? moving.memo : existing.memo,
+          photos: [...existing.photos, ...moving.photos],
         );
         if (home == from) home = to;
       }
     });
 
-    if (changed) await _saveVisitDetails();
-    if (home != _homeCityName) {
+    if (changed) _saveVisitDetails();
+    final homeChanged = home != _homeCityName;
+    if (homeChanged) {
       _homeCityName = home;
-      await prefs.setString('homeCityName', home!);
+      prefs.setString('homeCityName', home!);
     }
 
-    await prefs.setBool(_cityKeyMigrationV1Flag, true);
-    final user = _auth.currentUser;
+    prefs.setBool(cityKeyMigrationField, true);
     if (user != null) {
-      try {
-        await _firestore.collection('users').doc(user.uid).set({
-          _cityKeyMigrationV1Flag: true,
-          'homeCityName': _homeCityName,
-        }, SetOptions(merge: true));
-      } catch (e) {
-        print('[CityProvider] city key migration flag save failed: $e');
-      }
+      UserRecords.instance.write(user.uid, {
+        cityKeyMigrationField: true,
+        if (homeChanged) 'homeCityName': home,
+      });
     }
   }
 
-  // ─── 케이스 1: 로컬 데이터를 Firestore로 업로드 ─────────────────────────
-  Future<void> uploadLocalToFirestore() async {
-    await _saveVisitDetails();
-    await _saveCustomCities();
-    final user = _auth.currentUser;
-    if (user != null) {
-      _firestore.collection('users').doc(user.uid).set({
-        'useDefaultCityRankingBarColor': _useDefaultCityRankingBarColor,
-        'homeCityName': _homeCityName,
-      }, SetOptions(merge: true));
-    }
-  }
 }
 
 // Helper: CopyWith Extension

@@ -135,6 +135,25 @@ import '../screens/flight_transfer_stats_screen.dart' as s117;
 import '../screens/seat_class_stats_screen.dart' as s118;
 import '../screens/purchase_stats_screen.dart' as s119;
 import '../screens/new_landmarks_screen.dart' as s120;
+import '../screens/new_cities_screen.dart' as s121;
+import '../screens/city_changes_screen.dart' as city_changes;
+import '../screens/trip_builder_screen.dart' as trip_builder;
+import '../screens/trip_notes_screen.dart' as trip_notes;
+import '../screens/trip_story_screen.dart' as trip_story;
+import '../screens/trip_visits_screen.dart' as trip_visits;
+import '../trips/trip_passport.dart' as trip_passport;
+import '../screens/state_dex_screen.dart' as state_dex;
+import '../screens/state_art_screen.dart' as state_art;
+import '../screens/city_map_gallery_screen.dart' as city_gallery;
+import '../screens/update_details_screen.dart' as update_details;
+import '../flight_plus/passport_screen.dart' as fp_passport;
+import '../flight_plus/import_screen.dart' as fp_import;
+import '../flight_plus/flight_replay.dart' as fp_replay;
+import '../flight_plus/flight_detail.dart' as fp_detail;
+import '../flight_plus/year_story.dart' as fp_year_story;
+import '../flight_plus/airport_page.dart' as fp_topic;
+import '../flight_plus/departure_board.dart' as fp_board;
+import '../flight_plus/passport_shelf.dart' as fp_shelf;
 
 /// Typed mapping of the widget Flutter has ALREADY built. No builder replay,
 /// element-tree polling, string class names, route replacement, or title matching.
@@ -276,6 +295,25 @@ const Map<Type, String> screenWidgetNames = {
   s118.SeatClassStatsScreen: 'seat_class_stats',
   s119.PurchaseStatsScreen: 'purchase_stats',
   s120.NewLandmarksScreen: 'new_landmarks',
+  s121.NewCitiesScreen: 'new_cities',
+  city_changes.CityChangesScreen: 'city_changes',
+  trip_builder.TripBuilderScreen: 'trip_builder',
+  trip_notes.TripNotesScreen: 'trip_notes',
+  trip_story.TripStoryScreen: 'trip_story',
+  trip_visits.TripVisitsScreen: 'trip_visits',
+  trip_passport.TripPassportScreen: 'trip_passport',
+  state_dex.StateDexScreen: 'state_dex',
+  state_art.StateArtScreen: 'state_art',
+  city_gallery.CityMapGalleryScreen: 'city_map_gallery',
+  update_details.UpdateDetailsScreen: 'update_details',
+  fp_passport.PassportScreen: 'flight_passport',
+  fp_import.FlightImportScreen: 'flight_import',
+  fp_replay.FlightReplayScreen: 'flight_replay',
+  fp_detail.FlightDetailScreen: 'flight_detail',
+  fp_year_story.YearStoryScreen: 'flight_year_story',
+  fp_topic.LogTopicScreen: 'flight_log_topic',
+  fp_board.DepartureBoardScreen: 'departure_board',
+  fp_shelf.ShelfScreen: 'passport_shelf',
 };
 
 String? screenNameForWidget(Widget widget) =>

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io' show Platform;
 import 'dart:convert';
 import 'dart:math';
@@ -9,9 +10,11 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:crypto/crypto.dart';
 import 'package:sign_in_with_apple/sign_in_with_apple.dart';
-import 'package:jidoapp/services/storage_service.dart';
 import 'package:jidoapp/services/country_regions_notice_service.dart';
+import 'package:jidoapp/services/game_scores_sync_service.dart';
 import 'package:jidoapp/services/user_doc_loader.dart';
+import 'package:jidoapp/services/user_records.dart';
+import 'package:jidoapp/social/services/social_repository.dart';
 
 class AuthProvider extends ChangeNotifier {
   final FirebaseAuth _auth = FirebaseAuth.instance;
@@ -40,14 +43,12 @@ class AuthProvider extends ChangeNotifier {
   bool _isNewAccountForRegionsUpdate = false;
   bool get isNewAccountForRegionsUpdate => _isNewAccountForRegionsUpdate;
 
-  // 로그인 후 Provider들이 처리해야 할 액션을 담는 변수
-  // 'upload': 로컬 데이터를 Firestore로 업로드 (케이스 1 - 새 계정)
-  // 'reload': Firestore 데이터로 로컬 덮어씌우기 (케이스 2 - 기존 계정)
-  // null: 액션 없음
+  // 로그인 후 기록을 맞춘 다음 'reload'가 된다: AuthGateRoot가 Provider 트리를
+  // 새로 만들고 clearPendingLoginAction()을 부른다. null이면 할 일 없음.
   String? _pendingLoginAction;
   String? get pendingLoginAction => _pendingLoginAction;
 
-  // 케이스 1/2 처리 완료 여부 — login_prompt_screen에서 대기용
+  // 로그인 처리(기록 맞추기) 중인가 — login_prompt_screen에서 대기용
   bool _isHandlingLoginAction = false;
   bool get isHandlingLoginAction => _isHandlingLoginAction;
 
@@ -58,66 +59,80 @@ class AuthProvider extends ChangeNotifier {
   bool get isSigningIn => _isSigningIn;
 
   AuthProvider() {
+    UserRecords.instance.onBackfilled = (uid) async {
+      final user = _auth.currentUser;
+      if (user?.uid == uid) await SocialRepository.instance.refreshMyProfile(user!);
+    };
     _auth.authStateChanges().listen(_onAuthStateChanged);
   }
 
   Future<void> _onAuthStateChanged(User? firebaseUser) async {
-    print("🚀 AUTH CHANGED");
-    print(" currentUser.uid = ${firebaseUser?.uid}");
-
     if (firebaseUser == null) _isNewAccountForRegionsUpdate = false;
-    _user = firebaseUser;
 
-    if (firebaseUser != null) {
-      _saveUserToFirestore(firebaseUser);
+    // 로그인 화면에서 온 로그인은 _finishSignIn이 기록을 연다.
+    if (!_isHandlingLoginAction) {
+      try {
+        if (firebaseUser == null) {
+          await UserRecords.instance.openGuest();
+        } else {
+          await UserRecords.instance.open(firebaseUser.uid);
+        }
+      } catch (e) {
+        debugPrint('[Auth] 기록 열기 실패: $e');
+      }
+      // 기다리는 동안 로그인 상태가 또 바뀌었으면 그쪽이 처리한다.
+      if (_auth.currentUser?.uid != firebaseUser?.uid) return;
+      if (firebaseUser != null) _saveUserToFirestore(firebaseUser);
     }
 
+    _user = firebaseUser;
     _isAuthReady = true;
     notifyListeners();
   }
 
-  // Firebase 로그인 전에 호출 — UID로 Firestore 조회해서 케이스 1/2 판단
-  Future<void> _prepareLoginAction(String uid) async {
+  /// 로그인이 시작될 때(Firebase 로그인 전) 부른다. 이때부터 로그인 전 화면의
+  /// Provider가 남기는 저장은 새 계정으로 나가지 않는다.
+  void _beginSignIn() {
     _isHandlingLoginAction = true;
-    notifyListeners();
-
-    try {
-      final doc = await _firestore
-          .collection('users')
-          .doc(uid)
-          .get()
-          .timeout(const Duration(seconds: 5));
-
-      final bool isExistingUser =
-          doc.exists && (doc.data()?['onboardingCompleted'] == true);
-      print("🔍 [_prepareLoginAction] doc.exists=${doc.exists}, onboardingCompleted=${doc.data()?['onboardingCompleted']}, isExistingUser=$isExistingUser");
-
-      if (isExistingUser) {
-        print("✅ 기존 계정 확인 (onboardingCompleted=true) → reload 예약 (케이스 2)");
-        _pendingLoginAction = 'reload';
-      } else {
-        print("✅ 새 계정 확인 (onboardingCompleted 없음) → upload 예약 (케이스 1)");
-        _pendingLoginAction = 'upload';
-        // 플래그 저장 — 이후 로그인부터는 기존 계정으로 처리
-        await _firestore.collection('users').doc(uid).set({
-          'onboardingCompleted': true,
-        }, SetOptions(merge: true));
-      }
-    } catch (e) {
-      print("⚠️ 케이스 판단 오류: $e → 안전하게 reload");
-      _pendingLoginAction = 'reload';
-    }
-    notifyListeners();
+    UserRecords.instance.pause();
   }
 
-  // Provider들이 pendingLoginAction을 처리한 후 호출하여 초기화
-  void clearPendingLoginAction() {
+  void _cancelSignIn() {
     _pendingLoginAction = null;
     _isHandlingLoginAction = false;
+    UserRecords.instance.resume();
+  }
+
+  /// Firebase 로그인 뒤 실제 uid로 기기 기록과 서버 기록을 맞추고, Provider 트리를
+  /// 새로 만들게 한다. 화면은 isHandlingLoginAction으로 끝을 기다린다.
+  Future<void> _finishSignIn(UserCredential credential) async {
+    final user = credential.user ?? _auth.currentUser;
+    if (user == null) {
+      _cancelSignIn();
+      notifyListeners();
+      return;
+    }
+    try {
+      await _recordRegionsNoticeEligibility(credential);
+      await UserRecords.instance.open(user.uid, limit: const Duration(seconds: 12));
+    } catch (e) {
+      debugPrint('[Auth] 로그인 기록 처리 오류: $e');
+    }
+    unawaited(_saveUserToFirestore(user, signedIn: true));
+    unawaited(GameScoresSyncService.instance.reloadFromServer());
+    _user = user;
+    _isAuthReady = true;
+    _pendingLoginAction = 'reload';
     notifyListeners();
   }
 
-  Future<void> _saveUserToFirestore(User user) async {
+  // AuthGateRoot가 Provider 트리를 새로 만든 뒤 호출
+  void clearPendingLoginAction() {
+    _cancelSignIn();
+    notifyListeners();
+  }
+
+  Future<void> _saveUserToFirestore(User user, {bool signedIn = false}) async {
     // users/{uid}를 서버에서 한 번 읽은 뒤에 쓴다. 이 기기 캐시에 문서가
     // 없는 상태(새로 설치 → 튜토리얼에서 로그인)에서 merge 쓰기가 먼저
     // 나가면, Firestore 캐시에 이 6개 필드만 있는 문서가 생기고 이후
@@ -129,9 +144,11 @@ class AuthProvider extends ChangeNotifier {
     try {
       await _firestore.collection('users').doc(user.uid).set({
         'uid': user.uid,
-        'email': user.email,
-        'displayName': user.displayName,
-        'photoURL': user.photoURL,
+        // 로그인 방식에 따라 값이 없을 수 있다. 없는 값으로 있던 값을 지우지 않는다.
+        if (user.email != null) 'email': user.email,
+        if (user.displayName != null) 'displayName': user.displayName,
+        if (user.photoURL != null) 'photoURL': user.photoURL,
+        if (signedIn) 'onboardingCompleted': true,
         'lastSignInAt': FieldValue.serverTimestamp(),
         // 기기 로케일 기준 국가코드 — homeCountryIsoA3를 직접 설정 안 한
         // 유저의 국적을 관리자 통계에서 추정하는 용도. GPS/IP 아님, 어디까지나
@@ -141,7 +158,6 @@ class AuthProvider extends ChangeNotifier {
             'unknown',
       }, SetOptions(merge: true));
 
-      print("✅ Firestore 저장 시도 완료 (UID = ${user.uid})");
     } catch (e) {
       print("⚠️ Firestore user 저장 시도 중 에러: $e");
     }
@@ -166,23 +182,19 @@ class AuthProvider extends ChangeNotifier {
     }
   }
 
-  // 🍎 Apple 로그인
-  Future<void> signInWithApple() async {
-    if (_isSigningIn) return;
+  // 🍎 Apple 로그인. 사용자가 취소하면 false.
+  Future<bool> signInWithApple() async {
+    if (_isSigningIn) return false;
     _isSigningIn = true;
     notifyListeners();
     try {
+      final UserCredential userCredential;
       if (Platform.isAndroid) {
         final provider = OAuthProvider("apple.com");
         provider.addScope('email');
         provider.addScope('name');
-        // Android: signInWithProvider 결과로 UID 확인 후 케이스 판단
-        final userCredential = await _auth.signInWithProvider(provider);
-        if (userCredential.user != null) {
-          await _prepareLoginAction(userCredential.user!.uid);
-          await _recordRegionsNoticeEligibility(userCredential);
-          notifyListeners();
-        }
+        _beginSignIn();
+        userCredential = await _auth.signInWithProvider(provider);
       } else {
         final rawNonce = _generateNonce();
         final nonce = _sha256ofString(rawNonce);
@@ -195,31 +207,52 @@ class AuthProvider extends ChangeNotifier {
           nonce: nonce,
         );
 
-        // iOS: userIdentifier가 Firebase UID와 동일
-        final String appleUid = appleCredential.userIdentifier ?? "";
-        if (appleUid.isNotEmpty) {
-          await _prepareLoginAction(appleUid);
-        }
-
         final OAuthCredential credential = OAuthProvider("apple.com").credential(
           idToken: appleCredential.identityToken,
           rawNonce: rawNonce,
           accessToken: appleCredential.authorizationCode,
         );
 
-        final userCredential = await _auth.signInWithCredential(credential);
-        await _recordRegionsNoticeEligibility(userCredential);
+        _beginSignIn();
+        userCredential = await _auth.signInWithCredential(credential);
+        await _saveAppleName(userCredential.user, appleCredential);
       }
+      unawaited(_finishSignIn(userCredential));
+      return true;
     } catch (e) {
-      debugPrint("Error signing in with Apple: $e");
-      _pendingLoginAction = null;
-      _isHandlingLoginAction = false;
+      debugPrint("Error signing in with Apple: ${e.runtimeType}");
+      _cancelSignIn();
+      if (_isCancelled(e)) return false;
       rethrow;
     } finally {
       _isSigningIn = false;
       notifyListeners();
     }
   }
+
+  /// Apple은 이름을 첫 로그인 때 한 번만 준다.
+  Future<void> _saveAppleName(
+    User? user,
+    AuthorizationCredentialAppleID apple,
+  ) async {
+    final name = [apple.givenName, apple.familyName]
+        .where((part) => part != null && part.trim().isNotEmpty)
+        .join(' ');
+    if (user == null || name.isEmpty || (user.displayName ?? '').isNotEmpty) return;
+    try {
+      await user.updateDisplayName(name).timeout(const Duration(seconds: 5));
+      await user.reload().timeout(const Duration(seconds: 5));
+    } catch (e) {
+      debugPrint('[Auth] Apple 이름 저장 실패: ${e.runtimeType}');
+    }
+  }
+
+  static bool _isCancelled(Object e) =>
+      (e is SignInWithAppleAuthorizationException &&
+          e.code == AuthorizationErrorCode.canceled) ||
+      (e is FirebaseAuthException &&
+          const {'canceled', 'web-context-canceled', 'web-context-cancelled', 'user-cancelled'}
+              .contains(e.code));
 
   String _generateNonce([int length = 32]) {
     const charset = '0123456789ABCDEFGHIJKLMNOPQRSTUVXYZabcdefghijklmnopqrstuvwxyz-._';
@@ -233,23 +266,15 @@ class AuthProvider extends ChangeNotifier {
     return digest.toString();
   }
 
-  // 🔐 Google 로그인
-  Future<void> signInWithGoogle() async {
-    if (_isSigningIn) return;
+  // 🔐 Google 로그인. 사용자가 취소하면 false.
+  Future<bool> signInWithGoogle() async {
+    if (_isSigningIn) return false;
     _isSigningIn = true;
     notifyListeners();
 
     try {
-      print("🔥 Google 로그인 시작 (kIsWeb=$kIsWeb)");
-
       final googleUser = await _googleSignIn.signIn();
-      if (googleUser == null) {
-        print("⚠️ Google 로그인 취소됨");
-        return;
-      }
-
-      // Firebase 로그인 전에 UID로 Firestore 조회 → 케이스 1/2 미리 판단
-      await _prepareLoginAction(googleUser.id);
+      if (googleUser == null) return false;
 
       final googleAuth = await googleUser.authentication;
       final credential = GoogleAuthProvider.credential(
@@ -257,14 +282,14 @@ class AuthProvider extends ChangeNotifier {
         accessToken: googleAuth.accessToken,
       );
 
+      _beginSignIn();
       final userCredential = await _auth.signInWithCredential(credential);
-      await _recordRegionsNoticeEligibility(userCredential);
-      print(" Firebase 로그인 성공: ${userCredential.user?.email}");
+      unawaited(_finishSignIn(userCredential));
+      return true;
     } catch (e, st) {
-      print("❌ Google 로그인 실패: $e");
+      debugPrint("Google 로그인 실패: ${e.runtimeType}");
       debugPrintStack(stackTrace: st);
-      _pendingLoginAction = null;
-      _isHandlingLoginAction = false;
+      _cancelSignIn();
       rethrow;
     } finally {
       _isSigningIn = false;
@@ -276,8 +301,8 @@ class AuthProvider extends ChangeNotifier {
   // 케이스 3: 로그아웃
   // → _onAuthStateChanged(null) 호출 → main.dart에서 _sessionKey++ → MultiProvider 재생성
   // → 메모리는 Provider 재생성으로 초기화됨
-  // → 로컬 SharedPreferences/SQLite는 지우지 않음
-  //   (재로그인 시 reloadFromServer()가 Firestore로 덮어씌우기 때문)
+  // → 로컬 SharedPreferences/SQLite는 지우지 않음. 주인 uid가 적혀 있어서 다른
+  //   계정으로 로그인하면 UserRecords가 치워 두고, 같은 계정이면 그대로 이어진다.
   Future<void> signOut() async {
     print("🔥 로그아웃 실행");
     try {

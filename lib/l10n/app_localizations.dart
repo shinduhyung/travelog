@@ -15,6 +15,22 @@ T tr<T extends String?>(T value, {Iterable<String> entities = const []}) =>
 
 /// Cabin labels share English words with economics; keep their display context
 /// explicit while persisting the original cabin value.
+/// [tr] for a word with several meanings: [use] says which one is meant, and
+/// is part of the key in the catalogs, as in "Square (shape)".
+String trAs(String word, String use) {
+  final key = '$word ($use)';
+  return !AppLocale.instance.isEnglish && AppLocale.instance.knows(key) ? tr(key) : tr(word);
+}
+
+/// [tr] for the paragraphs of one description: all of them in the language of
+/// the reader, or, while any of [texts] has no translation yet, all in English.
+String Function(String) trTogether(Iterable<String?> texts) =>
+    texts.every((t) => t == null || AppLocale.instance.knows(t)) ? tr : (text) => text;
+
+/// The button that plays a trip or a flight. Not tr('Play'): that one is the
+/// games' "play a game" in many languages.
+String trPlay() => AppLocale.instance.isEnglish ? 'Play' : tr('Play trip');
+
 String trSeatClass(String? value) {
   if (value == null) return tr('Unknown');
   if (AppLocale.instance.isEnglish) return value;
@@ -32,13 +48,13 @@ class AppLanguage {
   /// The manifest entry: catalog file name, checksum, bundled flag.
   final Map<String, dynamic> entry;
 
-  /// Codes follow BCP 47 subtags: `ko`, `zh-Hant`, `pt-BR`.
+  /// Codes follow BCP 47 subtags: `ko`, `zh-Hant`, `pt-BR`, `es-419`.
   Locale get locale {
     final parts = code.split('-');
     return Locale.fromSubtags(
       languageCode: parts.first,
       scriptCode: parts.length > 1 && parts[1].length == 4 ? parts[1] : null,
-      countryCode: parts.length > 1 && parts[1].length == 2 ? parts[1] : null,
+      countryCode: parts.length > 1 && parts[1].length < 4 ? parts[1] : null,
     );
   }
 }
@@ -64,21 +80,61 @@ class AppLocale extends ChangeNotifier with WidgetsBindingObserver {
   AppLanguage get current =>
       _languages.firstWhere((l) => l.code == code, orElse: () => english);
   Locale get locale => current.locale;
-  String get _deviceLanguage {
-    for (final device in WidgetsBinding.instance.platformDispatcher.locales) {
-      for (final language in _languages) {
+  String get _deviceLanguage => matchDevice(
+      WidgetsBinding.instance.platformDispatcher.locales, _languages);
+
+  /// The best language for the device's preference list. The first device
+  /// locale with any match wins; among regional variants of that language the
+  /// closest region is chosen (pt_PT -> pt-PT, es_MX -> es-419).
+  static String matchDevice(List<Locale> devices, List<AppLanguage> languages) {
+    for (final device in devices) {
+      AppLanguage? best;
+      var bestScore = -1;
+      for (final language in languages) {
         final candidate = language.locale;
         if (candidate.languageCode != device.languageCode) continue;
         // zh-Hant must not be picked for a simplified-Chinese device.
-        if (candidate.scriptCode != null &&
-            device.scriptCode != null &&
-            candidate.scriptCode != device.scriptCode) {
+        final script = _script(candidate), deviceScript = _script(device);
+        if (script != null && deviceScript != null && script != deviceScript) {
           continue;
         }
-        return language.code;
+        final score = _regionScore(candidate, device);
+        if (score > bestScore) {
+          best = language;
+          bestScore = score;
+        }
       }
+      if (best != null) return best.code;
     }
     return english.code;
+  }
+
+  static String? _script(Locale locale) {
+    if (locale.scriptCode != null || locale.languageCode != 'zh') {
+      return locale.scriptCode;
+    }
+    return switch (locale.countryCode) {
+      'TW' || 'HK' || 'MO' => 'Hant',
+      'CN' || 'SG' => 'Hans',
+      _ => null,
+    };
+  }
+
+  /// Ties keep manifest order, so plain `pt` stays Brazilian.
+  static int _regionScore(Locale candidate, Locale device) {
+    final region = candidate.countryCode, home = device.countryCode;
+    if (region == home) return 3;
+    if (home != null) {
+      final parent = switch ((device.languageCode, home)) {
+        ('es', 'ES' || 'GQ' || 'PH') => null,
+        ('es', _) => '419',
+        ('pt', _) => 'PT', // Angola, Mozambique, ... follow European usage
+        ('zh', 'MO') => 'HK',
+        _ => null,
+      };
+      if (parent != null && region == parent) return 2;
+    }
+    return region == null ? 1 : 0;
   }
 
   String? _catalogCode;
@@ -305,14 +361,31 @@ class AppLocale extends ChangeNotifier with WidgetsBindingObserver {
         (aliases[localized]?.any((alias) => alias.contains(search)) ?? false);
   }
 
-  final _placeNames = <String>{};
+  /// Starts with city spellings that museum, airport and landmark data use but
+  /// the city list does not; [keepInEnglish] adds the rest.
+  final _placeNames = <String>{
+    'bârsana', 'brasilia', 'delos', 'mycenae', 'naqa', 'new york', //
+    'notodden', 'stanford', 'tichitt', 'tiya',
+  };
 
-  /// Landmark and World Heritage names stay English in every language: only
-  /// some of them exist in the catalogs, so translating them mixes languages.
-  /// Catches names that reach [translate] through shared widgets. Names that
-  /// could also be interface words must be shown without tr().
+  /// Places whose name is also an interface word, month, colour, category or
+  /// continent (Best, Netherlands; Orange, France; the Palace nightclub).
+  /// These still translate, so show such places without tr().
+  static const _interfaceWords = {
+    'amber', 'andes', 'asia', 'august', 'best', 'cable cars', 'canton', //
+    'dark', 'date', 'federal', 'green', 'hot springs', 'huaiyang', 'imperial',
+    'independence', 'jan', 'jiangxi', 'march', 'medina', 'mon', 'normal',
+    'old city', 'orange', 'palace', 'republic', 'rugby', 'spring', 'taizhou',
+    'temple', 'university',
+  };
+
+  /// City, landmark and World Heritage names stay English in every language:
+  /// only some of them exist in the catalogs, so translating them mixes
+  /// languages. Catches names that reach [translate] through shared widgets.
   void keepInEnglish(Iterable<String> names) {
-    _placeNames.addAll(names.map((name) => name.toLowerCase()));
+    _placeNames.addAll(names
+        .map((name) => name.toLowerCase())
+        .where((name) => !_interfaceWords.contains(name)));
     _cache.clear();
   }
 
@@ -341,6 +414,13 @@ class AppLocale extends ChangeNotifier with WidgetsBindingObserver {
     );
   }
 
+  /// Whether [value] itself has a translation, not only parts of it.
+  bool knows(String value) =>
+      isEnglish ||
+      !_latinLetters.hasMatch(value) ||
+      _messages.containsKey(value) ||
+      _messages.containsKey(value.trim());
+
   String translate(String value) {
     if (_catalogCode != code ||
         isEnglish ||
@@ -357,6 +437,21 @@ class AppLocale extends ChangeNotifier with WidgetsBindingObserver {
     return translation;
   }
 
+  static final _counts = RegExp(r'^\^\(\.\*\?\)( [a-z]+)* ([a-z]+s|ago)\$$');
+  static final _amount = RegExp('[0-9٠-٩\uE000]');
+  static final _phrase = RegExp(r'^[a-z]+( [a-z]+)+[.!?]?$');
+
+  /// Whether what fills a template can be meant by it. "Pick cities" is no
+  /// number of cities, and "Added to your visits" names no place: a text that
+  /// has no translation of its own stays English rather than half of one.
+  bool _fits(String pattern, RegExpMatch match) {
+    final parts = [for (var i = 1; i <= match.groupCount; i++) match[i]!.trim()];
+    if (parts.any((p) => _phrase.hasMatch(p) && !knows(p))) return false;
+    return !_counts.hasMatch(pattern) ||
+        pattern.endsWith(' wins\$') ||
+        _amount.hasMatch(parts.first);
+  }
+
   String _translateFromCatalog(String value) {
     if (_isPlaceName(value)) return value;
     final exact = _messages[value] ?? _countries[value];
@@ -369,7 +464,7 @@ class AppLocale extends ChangeNotifier with WidgetsBindingObserver {
     if (normalized != null) return value.replaceFirst(trimmed, normalized);
     for (final (pattern, translation) in _templates) {
       final match = pattern.firstMatch(value);
-      if (match == null) continue;
+      if (match == null || !_fits(pattern.pattern, match)) continue;
       return translation.replaceAllMapped(RegExp(r'\{(\d+)\}'), (placeholder) {
         final index = int.parse(placeholder[1]!) + 1;
         final argument = index <= match.groupCount
@@ -382,6 +477,8 @@ class AppLocale extends ChangeNotifier with WidgetsBindingObserver {
     for (final separator in [' • ', ' · ', ' | ', '\n', ', ']) {
       if (!value.contains(separator)) continue;
       final parts = value.split(separator);
+      // A sentence without a translation stays English as a whole.
+      if (parts.any((part) => part.trim().split(' ').length > 6)) continue;
       if (parts.any((part) => _countries.containsKey(part.trim()))) {
         return parts
             .map((part) => _countries[part.trim()] ?? part)

@@ -49,7 +49,7 @@ class TopPublicSquaresScreen extends StatelessWidget {
       showLandmarkDetailSheet(context, landmark, _kTheme);
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(tr('$name details not found in database'))));
+          SnackBar(content: Text(tr('$name details not found in database', entities: [name]))));
     }
   }
 

@@ -25,7 +25,8 @@ const Color _kGold = Color(0xFFFFC94A);
 const Color _kChip = Color(0xFF173B5A);
 const Color _kChipVisited = Color(0xFF1E88C8);
 
-/// The longest rivers on their real courses.
+/// The longest rivers on their real courses. Lengths include the headstreams
+/// (Mississippi with the Missouri); the Murray is without the Darling.
 class TopRiversScreen extends StatelessWidget {
   const TopRiversScreen({super.key});
 
@@ -44,8 +45,8 @@ class TopRiversScreen extends StatelessWidget {
     ('Mekong River', 4350, 'VN'),
     ('Mackenzie River', 4241, 'CA'),
     ('Niger River', 4180, 'NG'),
-    ('Murray River', 3672, 'AU'),
     ('Volga River', 3530, 'RU'),
+    ('Murray River', 2508, 'AU'),
   ];
 
   static int _rankOf(String name) =>
@@ -60,7 +61,7 @@ class TopRiversScreen extends StatelessWidget {
       showLandmarkDetailSheet(context, landmark, _kTheme);
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(tr('$name details not found in database'))));
+          SnackBar(content: Text(tr('$name details not found in database', entities: [name]))));
     }
   }
 

@@ -21,9 +21,12 @@
 // it finds. New difficulties/metrics are picked up automatically.
 //
 // Wired into the same "upload on login" / "reload on login" pipeline the
-// other providers use (see main.dart's _handlePendingLoginAction) -- this
+// other providers use (see main.dart's _handlePendingLoginAction), and called
+// again after every finished game so later scores are saved too -- this
 // service isn't a ChangeNotifier/Provider, just a plain singleton, so it's
 // called directly rather than via context.read<...>().
+
+import 'dart:convert';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -45,6 +48,7 @@ class GameScoresSyncService {
     'flag_guess_scores_',
     'timezone_impostor_scores_',
     'higher_or_lower_scores_',
+    'airport_code_scores_',
     'insane_trial_used_',
   ];
 
@@ -53,81 +57,175 @@ class GameScoresSyncService {
     'respawn_home_country_code',
   ];
 
-  bool _keyBelongsToGames(String key) {
+  /// The account the game data on this device belongs to. Signing out leaves
+  /// the data in place, so without this the next account would inherit it.
+  static const String _ownerKey = 'game_scores_owner_uid';
+
+  /// Another account's game data, put aside until it signs in here again.
+  static const String _asidePrefix = 'game_scores_aside_';
+
+  static const int _maxStoredRecords = 20;
+  static const Duration _serverTimeout = Duration(seconds: 20);
+
+  static bool _keyBelongsToGames(String key) {
     if (_exactKeys.contains(key)) return true;
     return _keyPrefixes.any((prefix) => key.startsWith(prefix));
   }
 
-  /// Pushes every local game-related SharedPreferences entry up to
-  /// Firestore, merged into the signed-in user's document. Safe to call
-  /// even if nothing has been played yet (just writes an empty diff).
-  Future<void> uploadLocalToFirestore() async {
-    final uid = FirebaseAuth.instance.currentUser?.uid;
-    if (uid == null) return;
+  /// Merges this device's game data with the signed-in user's document and
+  /// writes the result to both. Called on sign-up and after every finished
+  /// game. Safe to call even if nothing has been played yet.
+  Future<void> uploadLocalToFirestore() => _sync(preferServer: false);
 
+  /// The same merge after signing in to an existing account, so leaderboards,
+  /// the Respawn home country, and Insane-trial-used flags all follow the
+  /// account rather than staying stuck on one device. The account's own
+  /// Respawn home country wins over this device's.
+  Future<void> reloadFromServer() => _sync(preferServer: true);
+
+  Future<void> _sync({required bool preferServer}) async {
     try {
-      final prefs = await SharedPreferences.getInstance();
-      final data = <String, dynamic>{};
+      final uid = FirebaseAuth.instance.currentUser?.uid;
+      if (uid == null) return;
 
-      for (final key in prefs.getKeys()) {
-        if (!_keyBelongsToGames(key)) continue;
-        final value = prefs.get(key);
-        // Score leaderboards are stored as JSON-encoded strings; the
-        // Insane-trial flags are bools; the Respawn home country is a
-        // plain string. All three round-trip cleanly through Firestore
-        // as-is, so no re-encoding is needed here.
-        if (value is String || value is bool) {
-          data[key] = value;
+      final prefs = await SharedPreferences.getInstance();
+      await claimLocalData(prefs, uid);
+
+      // Must be the server's own copy: writing on top of an unknown or stale
+      // one could replace a longer leaderboard. If it can't be read, the data
+      // stays on this device and goes up after the next game.
+      final ref = FirebaseFirestore.instance.collection(_collection).doc(uid);
+      final doc = await ref
+          .get(const GetOptions(source: Source.server))
+          .timeout(_serverTimeout);
+      if (FirebaseAuth.instance.currentUser?.uid != uid) return;
+
+      final server = doc.data() ?? const <String, dynamic>{};
+      final local = _localData(prefs);
+      final merged = merge(local, server, preferServer: preferServer);
+
+      for (final entry in merged.entries) {
+        if (entry.value != local[entry.key]) {
+          await _setLocal(prefs, entry.key, entry.value);
         }
       }
-
-      if (data.isEmpty) return;
-
-      await FirebaseFirestore.instance
-          .collection(_collection)
-          .doc(uid)
-          .set(data, SetOptions(merge: true));
-
-      debugPrint('[GameScoresSyncService] uploaded ${data.length} game key(s)');
+      final changed = {
+        for (final entry in merged.entries)
+          if (entry.value != server[entry.key]) entry.key: entry.value,
+      };
+      if (changed.isEmpty) return;
+      await ref.set(changed, SetOptions(merge: true));
+      debugPrint('[GameScoresSyncService] uploaded ${changed.length} game key(s)');
     } catch (e) {
-      debugPrint('[GameScoresSyncService] upload error: $e');
+      debugPrint('[GameScoresSyncService] sync error: $e');
     }
   }
 
-  /// Pulls the signed-in user's game data back down from Firestore into
-  /// local SharedPreferences, overwriting whatever's on this device.
-  /// Called after login (or re-login on a new device) so leaderboards,
-  /// the Respawn home country, and Insane-trial-used flags all follow
-  /// the account rather than staying stuck on one device.
-  Future<void> reloadFromServer() async {
-    final uid = FirebaseAuth.instance.currentUser?.uid;
-    if (uid == null) return;
+  // Score leaderboards are stored as JSON-encoded strings; the Insane-trial
+  // flags are bools; the Respawn home country is a plain string. All three
+  // round-trip cleanly through Firestore as-is.
+  static Map<String, Object> _localData(SharedPreferences prefs) {
+    final data = <String, Object>{};
+    for (final key in prefs.getKeys()) {
+      if (!_keyBelongsToGames(key)) continue;
+      final value = prefs.get(key);
+      if (value is String || value is bool) data[key] = value!;
+    }
+    return data;
+  }
 
-    try {
-      final doc = await FirebaseFirestore.instance.collection(_collection).doc(uid).get();
-      if (!doc.exists) return;
+  static Future<void> _setLocal(
+    SharedPreferences prefs,
+    String key,
+    Object? value,
+  ) async {
+    if (value is String) await prefs.setString(key, value);
+    if (value is bool) await prefs.setBool(key, value);
+  }
 
-      final data = doc.data();
-      if (data == null || data.isEmpty) return;
-
-      final prefs = await SharedPreferences.getInstance();
-      var applied = 0;
-
-      for (final entry in data.entries) {
-        if (!_keyBelongsToGames(entry.key)) continue;
-        final value = entry.value;
-        if (value is String) {
-          await prefs.setString(entry.key, value);
-          applied++;
-        } else if (value is bool) {
-          await prefs.setBool(entry.key, value);
-          applied++;
-        }
+  /// Makes the game data on this device [uid]'s. Another account's data is put
+  /// aside, never uploaded and never lost; data without an owner (played before
+  /// signing in) joins [uid].
+  @visibleForTesting
+  static Future<void> claimLocalData(SharedPreferences prefs, String uid) async {
+    final owner = prefs.getString(_ownerKey);
+    if (owner == uid) return;
+    if (owner != null) {
+      final data = _localData(prefs);
+      await prefs.setString('$_asidePrefix$owner', jsonEncode(data));
+      for (final key in data.keys) {
+        await prefs.remove(key);
       }
+    }
+    await prefs.setString(_ownerKey, uid);
 
-      debugPrint('[GameScoresSyncService] reloaded $applied game key(s)');
-    } catch (e) {
-      debugPrint('[GameScoresSyncService] reload error: $e');
+    final aside = prefs.getString('$_asidePrefix$uid');
+    if (aside == null) return;
+    final restored = merge(
+      _localData(prefs),
+      jsonDecode(aside) as Map<String, dynamic>,
+      preferServer: false,
+    );
+    for (final entry in restored.entries) {
+      await _setLocal(prefs, entry.key, entry.value);
+    }
+    await prefs.remove('$_asidePrefix$uid');
+  }
+
+  /// Leaderboards keep the best runs of both sides, a used trial stays used,
+  /// and for anything else [preferServer] decides.
+  @visibleForTesting
+  static Map<String, Object> merge(
+    Map<String, dynamic> local,
+    Map<String, dynamic> server, {
+    required bool preferServer,
+  }) {
+    final merged = <String, Object>{};
+    for (final key in {...local.keys, ...server.keys}) {
+      if (!_keyBelongsToGames(key)) continue;
+      final Object? a = local[key];
+      final Object? b = server[key];
+      final Object? value;
+      if (a is bool && b is bool) {
+        value = a || b;
+      } else if (a is String && b is String && key.contains('_scores_')) {
+        value = _mergeLeaderboards(a, b, preferServer: preferServer);
+      } else {
+        value = preferServer ? (b ?? a) : (a ?? b);
+      }
+      if (value is String || value is bool) merged[key] = value!;
+    }
+    return merged;
+  }
+
+  static String _mergeLeaderboards(
+    String local,
+    String server, {
+    required bool preferServer,
+  }) {
+    if (local == server) return local;
+    final a = _records(local);
+    final b = _records(server);
+    if (a == null && b == null) return preferServer ? server : local;
+    if (a == null) return server;
+    if (b == null) return local;
+    // The same run has the same time stamp on both sides.
+    final runs = <String, Map<String, dynamic>>{
+      for (final run in [...b, ...a]) '${run['playedAt']}|${run['score']}': run,
+    }.values.toList()
+      ..sort((x, y) => (y['score'] as num).compareTo(x['score'] as num));
+    return jsonEncode(runs.take(_maxStoredRecords).toList());
+  }
+
+  /// Null when [raw] is not a readable leaderboard.
+  static List<Map<String, dynamic>>? _records(String raw) {
+    try {
+      final runs = (jsonDecode(raw) as List)
+          .map((e) => Map<String, dynamic>.from(e as Map))
+          .toList();
+      return runs.every((run) => run['score'] is num) ? runs : null;
+    } catch (_) {
+      return null;
     }
   }
 }

@@ -16,8 +16,8 @@
 //     assets:
 //       - assets/data/airport_code.json
 
+import 'question_history.dart';
 import 'dart:convert';
-import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:jidoapp/l10n/app_localizations.dart';
@@ -96,7 +96,10 @@ class _AirportBank {
   static Future<List<_Airport>>? _cache;
 
   static Future<List<_Airport>> load() {
-    return _cache ??= _loadFromAsset();
+    return _cache ??= _loadFromAsset().catchError((Object error) {
+      _cache = null;
+      throw error;
+    });
   }
 
   static Future<List<_Airport>> _loadFromAsset() async {
@@ -664,7 +667,7 @@ class _GameScreenState extends State<_GameScreen> {
   _RoundPhase _phase = _RoundPhase.loading;
   String? _loadError;
   double _remaining = _timeLimit;
-  DateTime? _roundStart;
+  final _roundClock = Stopwatch();
 
   List<String> _choices = [];
   String? _selected;
@@ -704,6 +707,8 @@ class _GameScreenState extends State<_GameScreen> {
       _phase = _RoundPhase.loading;
       _loadError = null;
     });
+    await QuestionHistory.prepare();
+    if (!mounted) return;
     try {
       final all = await _AirportBank.load();
       if (!mounted) return;
@@ -723,7 +728,7 @@ class _GameScreenState extends State<_GameScreen> {
       setState(() {
         _cityFlags = flags;
         _maxRounds = pool.length < _maxRoundsCap ? pool.length : _maxRoundsCap;
-        _rounds = pool.take(_maxRounds).toList();
+        _rounds = _history.draw(pool, _maxRounds, (q) => q.code);
       });
       _startRound();
     } catch (e) {
@@ -735,7 +740,10 @@ class _GameScreenState extends State<_GameScreen> {
     }
   }
 
+  late final _history = QuestionHistory('airport_${widget.difficulty.name}');
+
   void _startRound() {
+    _history.record(_current.code, limit: 180);
     final answer = _current;
     final choices = <String>[answer.city, ...answer.distractors]..shuffle();
     setState(() {
@@ -745,7 +753,7 @@ class _GameScreenState extends State<_GameScreen> {
       _lastRoundScore = null;
       _remaining = _timeLimit;
       _phase = _RoundPhase.playing;
-      _roundStart = DateTime.now();
+      _roundClock..reset()..start();
     });
     _codeController.clear();
     _tick();
@@ -754,7 +762,7 @@ class _GameScreenState extends State<_GameScreen> {
   void _tick() {
     Future.delayed(const Duration(milliseconds: 100), () {
       if (!mounted || _phase != _RoundPhase.playing) return;
-      final elapsed = DateTime.now().difference(_roundStart!).inMilliseconds / 1000.0;
+      final elapsed = _roundClock.elapsedMilliseconds / 1000.0;
       final remaining = _timeLimit - elapsed;
       if (remaining <= 0) {
         setState(() => _remaining = 0);
@@ -768,7 +776,12 @@ class _GameScreenState extends State<_GameScreen> {
 
   void _onSelect(String choice) {
     if (_phase != _RoundPhase.playing) return;
-    final elapsed = DateTime.now().difference(_roundStart!).inMilliseconds / 1000.0;
+    final elapsed = _roundClock.elapsedMilliseconds / 1000.0;
+    if (elapsed >= _timeLimit) {
+      setState(() => _remaining = 0);
+      _reveal(correct: false);
+      return;
+    }
     final correct = choice == _current.city;
 
     int? score;
@@ -796,7 +809,12 @@ class _GameScreenState extends State<_GameScreen> {
     if (_phase != _RoundPhase.playing) return;
     if (value.length < 3) return;
 
-    final elapsed = DateTime.now().difference(_roundStart!).inMilliseconds / 1000.0;
+    final elapsed = _roundClock.elapsedMilliseconds / 1000.0;
+    if (elapsed >= _timeLimit) {
+      setState(() => _remaining = 0);
+      _reveal(correct: false);
+      return;
+    }
     final correct = value.toUpperCase() == _current.code.toUpperCase();
 
     int? score;
@@ -820,6 +838,7 @@ class _GameScreenState extends State<_GameScreen> {
 
   void _reveal({required bool correct}) {
     setState(() => _phase = _RoundPhase.revealed);
+    if (!correct || _roundIndex + 1 >= _maxRounds) _save();
     Future.delayed(Duration(milliseconds: correct ? 1200 : 2200), () {
       if (!mounted) return;
       if (!correct) {
@@ -864,9 +883,8 @@ class _GameScreenState extends State<_GameScreen> {
       _bestRoundScore = 0;
       _combo = 0;
       _recorded = false;
-      _rounds.shuffle();
     });
-    _startRound();
+    _load();
   }
 
   @override

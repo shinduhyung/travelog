@@ -13,6 +13,7 @@ import 'package:intl/intl.dart';
 // Models
 import 'package:jidoapp/models/airline_model.dart';
 import 'package:jidoapp/models/airport_model.dart';
+import 'package:jidoapp/widgets/flight_design/flight_parts.dart' show isAirportCode;
 
 class FlightsShare {
   static Future<void> share({
@@ -124,12 +125,12 @@ class FlightsShare {
     final airportMap = {for (var a in airports) a.iataCode: a};
 
     for (var log in logs) {
-      if (log.times <= 0) continue;
+      if (log.times <= 0 || log.isCanceled) continue;
 
       totalFlights += log.times;
 
-      if (log.departureIata != null) visitedAirports.add(log.departureIata!);
-      if (log.arrivalIata != null) visitedAirports.add(log.arrivalIata!);
+      if (isAirportCode(log.departureIata)) visitedAirports.add(log.departureIata!);
+      if (isAirportCode(log.arrivalIata)) visitedAirports.add(log.arrivalIata!);
       if (log.airlineName != null && log.airlineName != 'Unknown') {
         flownAirlines.add(log.airlineName!);
       }
@@ -223,7 +224,7 @@ class FlightsShare {
               Row(
                 children: [
                   Image.asset(
-                    'assets/icons/app_logo_large.png',
+                    'assets/icons/app_logo_large.webp',
                     width: 36,
                     height: 36,
                     errorBuilder: (_, __, ___) => const Icon(Icons.public, size: 36, color: primaryColor),

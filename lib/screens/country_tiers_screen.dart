@@ -133,8 +133,8 @@ class _CountryTiersScreenState extends State<CountryTiersScreen> {
 
   Widget _buildStarRating(double rating, {double size = 11}) {
     if (rating <= 0) return Text(tr('-'), style: TextStyle(fontSize: size));
-    int fullStars = (rating / 2).floor();
-    bool hasHalfStar = (rating / 2 - fullStars) >= 0.25;
+    int fullStars = rating.floor();
+    bool hasHalfStar = (rating - fullStars) >= 0.25;
     List<Widget> stars = [];
     for (int i = 0; i < fullStars; i++) stars.add(Icon(Icons.star, color: Colors.amber, size: size + 2));
     if (hasHalfStar) stars.add(Icon(Icons.star_half, color: Colors.amber, size: size + 2));
@@ -177,9 +177,10 @@ class _CountryTiersScreenState extends State<CountryTiersScreen> {
               _buildFlag(c.isoA2, size: 22), const SizedBox(width: 8),
               Expanded(child: Text(tr(c.name), style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold), overflow: TextOverflow.ellipsis)),
               Row(children: List.generate(5, (index) {
-                double starValue = (index + 1) * 2.0;
-                IconData icon = (rat >= starValue) ? Icons.star : (rat >= starValue - 1.0 ? Icons.star_half : Icons.star_border);
-                return GestureDetector(onTapDown: (d) => setDS(() => rat = d.localPosition.dx < 12 ? starValue - 1.0 : starValue), child: Icon(icon, color: Colors.amber, size: 22));
+                // 별점은 다른 화면과 같이 0~5(반 칸 0.5)로 저장한다.
+                double starValue = index + 1.0;
+                IconData icon = (rat >= starValue) ? Icons.star : (rat >= starValue - 0.5 ? Icons.star_half : Icons.star_border);
+                return GestureDetector(onTapDown: (d) => setDS(() => rat = d.localPosition.dx < 12 ? starValue - 0.5 : starValue), child: Icon(icon, color: Colors.amber, size: 22));
               })),
             ]),
             content: SizedBox(
@@ -231,7 +232,15 @@ class _CountryTiersScreenState extends State<CountryTiersScreen> {
         content: SizedBox(width: 300, height: 350, child: Column(children: [
           TextField(decoration:  InputDecoration(hintText: tr('Search...'), prefixIcon: Icon(Icons.search)), onChanged: (v) => setDS(() => q = v)),
           Expanded(child: ListView.builder(itemCount: list.length, itemBuilder: (c, idx) => ListTile(dense: true, leading: _buildFlag(list[idx].isoA2), title: Text(tr(list[idx].name)), onTap: () {
-            setState(() { _currentState.countries.add(list[idx].name); _currentState.filter1 = 'custom'; });
+            setState(() {
+              // 차트는 앞의 5개만 그리므로, 가득 찼으면 새 나라를 맨 앞에 넣어 보이게 한다.
+              if (_viewMode == 'chart' && _currentState.countries.length >= 5) {
+                _currentState.countries.insert(0, list[idx].name);
+              } else {
+                _currentState.countries.add(list[idx].name);
+              }
+              _currentState.filter1 = 'custom';
+            });
             Navigator.pop(ctx);
             if (!_hasAnyData(provider.visitDetails[list[idx].name])) _showEditSlidersDialog(list[idx], provider);
           }))),

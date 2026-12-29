@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show rootBundle;
+import 'package:jidoapp/utils/city_list_v2.dart';
 
 /// assets/data/*.json (tool/build_assets.py로 Travelog 원본에서 만든 경량 데이터) 조회.
 /// 키는 Travelog가 Firestore에 저장하는 키와 같다:
@@ -34,7 +35,30 @@ class GeoData {
     if (_instance != null) return;
     const files = ['geo', 'cities', 'landmarks', 'unesco', 'airports', 'airlines', 'badges'];
     final raws = await Future.wait(files.map((f) => rootBundle.loadString('assets/social/$f.json')));
-    _instance = await compute(_parse, raws);
+    final data = await compute(_parse, raws);
+    if (cityListV2Enabled) data.useCityList(await CityListV2.load());
+    _instance = data;
+  }
+
+  /// 새 도시 목록으로 바꾼다. 수도 표시는 같은 키의 옛 값을 물려받는다.
+  void useCityList(CityListV2 list) {
+    final capitals = {for (final c in cities.values) if (c.isCapital) cityKeyNow(c.key)};
+    cities
+      ..clear()
+      ..addEntries([
+        for (final c in [...list.cities, ...list.retired])
+          MapEntry(
+            c.key,
+            CityMeta(
+              key: c.key,
+              iso2: c.iso,
+              lat: c.latitude,
+              lng: c.longitude,
+              population: c.population,
+              isCapital: capitals.contains(c.key),
+            ),
+          ),
+      ]);
   }
 
   /// 테스트용
@@ -316,8 +340,8 @@ class BadgeMeta {
 
 /// "Chinatown(1)" -> "Chinatown"
 String displayCityName(String key) {
-  final match = RegExp(r'^(.*)\(\d+\)$').firstMatch(key);
-  return match?.group(1) ?? key;
+  final match = RegExp(r'^(.*)\(\d+\)$').firstMatch(cityLabel(key));
+  return match?.group(1) ?? cityLabel(key);
 }
 
 /// "KR" -> 🇰🇷

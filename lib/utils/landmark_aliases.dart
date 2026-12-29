@@ -35,6 +35,24 @@ const landmarkAliases = <String, String>{
   'Drum and Bell Towers': 'Drum Tower',
   'Binondo': 'Binondo Chinatown',
   'Eureka Tower': 'Melbourne Skydeck',
+  // 2026-12-24 audit: names used by earlier versions, and one duplicate.
+  'Kasai Rinkai Aquarium': 'Tokyo Sea Life Park',
+  'Vinicunca': 'Rainbow Mountain',
+  'Grand Bazaar': 'Grand Bazaar of Istanbul',
+  'Tehran Grand Bazaar': 'Grand Bazaar of Tehran',
+  'Basilica of Santa Maria Maggiore': 'Basilica di Santa Maria Maggiore',
+  'Cathedral of Our Lady, Antewerp': 'Cathedral of Our Lady, Antwerp',
+  'Old Town (Bucharest)': 'Old Town, Bucharest',
+  'The Triumphal Arch (Bucharest)': 'The Triumphal Arch, Bucharest',
+  'Royal Castle (Warsaw)': 'Royal Castle, Warsaw',
+  'Motherland Monument (Kyiv)': 'Motherland Monument, Kyiv',
+  'Palácio da Bolsa (Stock Exchange Palace)': 'Palácio da Bolsa',
+  'Sé do Porto (Porto Cathedral)': 'Porto Cathedral',
+  'Zagreb Upper Town (Gornji Grad)': 'Gornji Grad',
+  'Belgrade Fortress (Kalemegdan)': 'Belgrade Fortress',
+  'Casco Viejo (Bilbao)': 'Casco Viejo, Bilbao',
+  'Independence Square, Acra': 'Independence Square, Accra',
+  'National Palace (Dominican Republic)': 'National Palace, Dominican Republic',
 };
 
 String canonicalLandmarkName(String name) => landmarkAliases[name] ?? name;

@@ -2,8 +2,15 @@
 
 import 'dart:math';
 
+// ignore: depend_on_referenced_packages
+import 'package:cloud_firestore_platform_interface/cloud_firestore_platform_interface.dart';
+import 'package:firebase_core/firebase_core.dart';
+// ignore: depend_on_referenced_packages
+import 'package:firebase_core_platform_interface/test.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:jidoapp/models/badge_model.dart';
+import 'package:jidoapp/providers/badge_provider.dart';
 import 'package:jidoapp/social/data/geo_data.dart';
 import 'package:jidoapp/social/models/duel.dart';
 import 'package:jidoapp/social/social_hub.dart';
@@ -11,11 +18,59 @@ import 'package:jidoapp/social/models/social_profile.dart';
 import 'package:jidoapp/social/services/social_store.dart';
 import 'package:jidoapp/social/theme.dart';
 import 'package:jidoapp/social/widgets/cards.dart';
+import 'package:provider/provider.dart';
 
 const sizes = [Size(360, 740), Size(412, 915)];
 const scales = [1.0, 1.3];
 
 late SocialStore store;
+
+/// 앱처럼 화면 위에 배지 목록이 있게 한다. id는 testProfile의 badgeIds와 같다.
+class _Badges extends ChangeNotifier implements BadgeProvider {
+  @override
+  final List<Achievement> achievements = [
+    for (var i = 0; i < 87; i++)
+      Achievement(
+        id: 'b$i',
+        name: 'Badge $i',
+        description: '',
+        difficulty: AchievementDifficulty.values.first,
+        points: 10,
+        imagePath: '',
+        category: AchievementCategory.values.first,
+      ),
+  ];
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// 서버 없이 도는 Firestore: 친구 요청 목록 구독에 빈 목록을 돌려준다.
+class _FakeFirestore extends FirebaseFirestorePlatform {
+  @override
+  FirebaseFirestorePlatform delegateFor({required FirebaseApp app, required String databaseId}) => this;
+
+  @override
+  CollectionReferencePlatform collection(String collectionPath) => _FakeCollection(this, collectionPath);
+}
+
+class _FakeCollection extends CollectionReferencePlatform {
+  _FakeCollection(super.firestore, super.path);
+
+  @override
+  DocumentReferencePlatform doc([String? path]) => _FakeDocument(firestore, '${this.path}/$path');
+
+  @override
+  Stream<QuerySnapshotPlatform> snapshots({bool includeMetadataChanges = false, required ListenSource listenSource}) =>
+      Stream.value(QuerySnapshotPlatform([], [], SnapshotMetadataPlatform(false, false)));
+}
+
+class _FakeDocument extends DocumentReferencePlatform {
+  _FakeDocument(super.firestore, super.path);
+
+  @override
+  CollectionReferencePlatform collection(String collectionPath) => _FakeCollection(firestore, '$path/$collectionPath');
+}
 
 SocialProfile testProfile(String uid, String name, int seed, {bool rich = true, String plan = 'none', String home = 'KOR'}) {
   final geo = GeoData.I;
@@ -259,13 +314,16 @@ Future<void> pumpScreen(WidgetTester tester, Widget screen, Size size, double sc
   tester.view.physicalSize = size * 3;
   tester.view.devicePixelRatio = 3;
   await tester.pumpWidget(
-    MaterialApp(
-      theme: buildTheme(),
-      builder: (context, child) => MediaQuery(
-        data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(scale)),
-        child: SocialScope(store: store, child: child!),
+    ChangeNotifierProvider<BadgeProvider>(
+      create: (_) => _Badges(),
+      child: MaterialApp(
+        theme: buildTheme(),
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(scale)),
+          child: SocialScope(store: store, child: child!),
+        ),
+        home: screen,
       ),
-      home: screen,
     ),
   );
   // 애니메이션(링, 게이지)과 지연 레이아웃 정리
@@ -292,6 +350,9 @@ Future<void> scrollThrough(WidgetTester tester) async {
 /// 모든 화면 테스트가 같은 데이터로 시작하도록
 Future<void> setUpTestWorld() async {
   TestWidgetsFlutterBinding.ensureInitialized();
+  setupFirebaseCoreMocks();
+  await Firebase.initializeApp();
+  FirebaseFirestorePlatform.instance = _FakeFirestore();
   useGoogleFonts = false;
   LandmarkImage.offline = true;
   await GeoData.load();

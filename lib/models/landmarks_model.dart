@@ -71,7 +71,7 @@ class Landmark {
   final String? brand;
   final int? numberOfLocations;
   final String? length;
-  final int? area;
+  final double? area;
   final String? month;
   final String? location;
   final String? releaseDate;
@@ -155,6 +155,12 @@ class Landmark {
       return null;
     }
 
+    double? parseNullableDouble(dynamic value) {
+      if (value is num) return value.toDouble();
+      if (value is String) return double.tryParse(value.replaceAll(',', ''));
+      return null;
+    }
+
     double parseDouble(dynamic value, {double defaultValue = 0.0}) {
       if (value == null) return defaultValue;
       if (value is num) return value.toDouble();
@@ -214,7 +220,7 @@ class Landmark {
       brand: json['brand']?.toString(),
       numberOfLocations: parseNullableInt(json['number_of_locations']),
       length: json['length']?.toString(),
-      area: parseNullableInt(json['area']),
+      area: parseNullableDouble(json['area']),
       month: json['Month']?.toString(),
       location: json['Location']?.toString(),
       releaseDate: json['Release date']?.toString(),

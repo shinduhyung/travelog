@@ -107,7 +107,7 @@ class _TopCathedralsScreenState extends State<TopCathedralsScreen> {
     }
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(tr('${cathedral.name} details not found in database')),
+        content: Text(tr('${cathedral.name} details not found in database', entities: [cathedral.name])),
       ),
     );
   }

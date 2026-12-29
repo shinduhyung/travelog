@@ -71,7 +71,11 @@ class FlightsMenuView extends StatelessWidget {
     required this.map,
     required this.globe,
     this.designKey,
+    this.next,
   });
+
+  /// The next flight, while there is one.
+  final Widget? next;
 
   /// Marks the live design button for [DesignCoach]; previews leave it null.
   final GlobalKey? designKey;
@@ -120,13 +124,22 @@ class FlightsMenuView extends StatelessWidget {
 
   // ------------------------------------------------------------ shared parts
 
+  void _openHub() {
+    NewTags.open('flight_hub');
+    data.onHub();
+  }
+
+  Widget _newHub(Widget child) =>
+      NewTagged(id: 'flight_hub', top: -6, right: -4, child: child);
+
   void _openLogs() {
-    NewTags.open('flight_logs');
+    NewTags.open('flight_logs_2027');
     data.onLogs();
   }
 
-  Widget _tagIf(bool isNew, Widget child) =>
-      isNew ? NewTagged(id: 'flight_logs', top: -6, right: -10, child: child) : child;
+  Widget _tagIf(bool isNew, Widget child) => isNew
+      ? NewTagged(id: 'flight_logs_2027', top: -6, right: -10, child: child)
+      : child;
 
   Widget _circle({
     required Key key,
@@ -239,10 +252,9 @@ class FlightsMenuView extends StatelessWidget {
     FontWeight weight = FontWeight.w800,
     String? font,
     double? spacing,
-  }) => Text(
+  }) => FittedBox(fit: BoxFit.scaleDown, alignment: AlignmentDirectional.centerStart, child: Text(
     text,
     maxLines: 1,
-    overflow: TextOverflow.ellipsis,
     style: TextStyle(
       fontSize: size,
       color: color,
@@ -251,7 +263,7 @@ class FlightsMenuView extends StatelessWidget {
       fontFamily: font,
       fontFamilyFallback: font == null ? null : const ['serif'],
     ),
-  );
+  ));
 
   /// A number that shrinks rather than overflows.
   Widget _number(String text, double size, Color color, {String? font}) =>
@@ -287,7 +299,7 @@ class FlightsMenuView extends StatelessWidget {
   }) => GestureDetector(
     key: const ValueKey('menu-hub'),
     behavior: HitTestBehavior.opaque,
-    onTap: data.onHub,
+    onTap: _openHub,
     child: Row(
       children: [
         if (leading != null) ...[leading, const SizedBox(width: 12)],
@@ -296,7 +308,14 @@ class FlightsMenuView extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              _text(title ?? tr('Flight Hub'), 17, color: color, font: font),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Flexible(child: _text(title ?? tr('Flight Hub'), 17, color: color, font: font)),
+                  const SizedBox(width: 6),
+                  const NewTag('flight_hub'),
+                ],
+              ),
               _text(
                 tr('Logs, Maps & Stats'),
                 12,
@@ -380,7 +399,7 @@ class FlightsMenuView extends StatelessWidget {
     children: [
       Expanded(
         child: NewTagged(
-          id: 'flight_logs',
+          id: 'flight_logs_2027',
           top: -7,
           right: -4,
           child: _action(
@@ -570,62 +589,103 @@ class FlightsMenuView extends StatelessWidget {
     child: child,
   );
 
+  /// [body] below [header], with the ticket of the next flight reaching [by]
+  /// up over the header. [back] paints behind the body, from the header down.
+  Widget _under({
+    required Widget header,
+    required double height,
+    required double by,
+    required Widget body,
+    Widget? back,
+    double side = 18,
+  }) {
+    final ticket = next;
+    if (ticket == null) by = 0;
+    return Stack(
+      children: [
+        SizedBox(width: double.infinity, child: header),
+        Padding(
+          padding: EdgeInsets.only(top: height - by),
+          child: Stack(
+            children: [
+              if (back != null) Positioned.fill(top: by, child: back),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (ticket != null)
+                    Padding(
+                      padding: EdgeInsets.fromLTRB(side, 0, side, 12),
+                      child: ticket,
+                    ),
+                  body,
+                ],
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
   // ------------------------------------------------------------ night sheet
 
   Widget _nightSheet(double top) {
     const night = Color(0xFF0E1326);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _mapHeader(
-          top,
-          const MapLook(
-            sea: night,
-            land: Color(0xFF222B45),
-            border: Color(0xFF36426A),
-          ),
-          330,
-          dark: true,
+    return _under(
+      header: _mapHeader(
+        top,
+        const MapLook(
+          sea: night,
+          land: Color(0xFF222B45),
+          border: Color(0xFF36426A),
         ),
-        ColoredBox(
-          color: night,
-          child: Container(
-            padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
-            decoration: const BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.vertical(top: Radius.circular(30)),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Center(
-                  child: Container(
-                    width: 40,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFDDDDDD),
-                      borderRadius: BorderRadius.circular(2),
-                    ),
+        330,
+        dark: true,
+      ),
+      height: top + 330,
+      by: 80,
+      back: const ColoredBox(
+        color: night,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.vertical(top: Radius.circular(30)),
+          ),
+        ),
+      ),
+      body: Padding(
+        padding: EdgeInsets.fromLTRB(20, next == null ? 10 : 2, 20, 0),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (next == null) ...[
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFDDDDDD),
+                    borderRadius: BorderRadius.circular(2),
                   ),
                 ),
-                const SizedBox(height: 12),
-                _hubLine(leading: _badge()),
-                const SizedBox(height: 12),
-                _subMenu(
-                  background: _purple,
-                  foreground: Colors.white,
-                  addBackground: Colors.white,
-                  addForeground: _deep,
-                  addBorder: _purple,
-                ),
-                const SizedBox(height: 6),
-                _listRow(true, divider: const Color(0xFFEEEEEE)),
-                _listRow(false, divider: const Color(0xFFEEEEEE)),
-              ],
+              ),
+              const SizedBox(height: 12),
+            ],
+            _hubLine(leading: _badge()),
+            const SizedBox(height: 12),
+            _subMenu(
+              background: _purple,
+              foreground: Colors.white,
+              addBackground: Colors.white,
+              addForeground: _deep,
+              addBorder: _purple,
             ),
-          ),
+            const SizedBox(height: 6),
+            _listRow(true, divider: const Color(0xFFEEEEEE)),
+            _listRow(false, divider: const Color(0xFFEEEEEE)),
+          ],
         ),
-      ],
+      ),
     );
   }
 
@@ -642,46 +702,45 @@ class FlightsMenuView extends StatelessWidget {
           stops: [.55, 1],
         ),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          SizedBox(
-            height: top + 390,
-            child: Stack(
-              children: [
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  top: top + 56,
-                  child: globe(space, 326),
-                ),
-                _tools(top, dark: true),
-              ],
-            ),
+      child: _under(
+        header: SizedBox(
+          height: top + 390,
+          child: Stack(
+            children: [
+              Positioned(
+                left: 0,
+                right: 0,
+                top: top + 56,
+                child: globe(space, 326),
+              ),
+              _tools(top, dark: true),
+            ],
           ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 18),
-            child: Column(
-              children: [
-                _card(
-                  child: Column(
-                    children: [
-                      _hubLine(leading: _badge()),
-                      const SizedBox(height: 12),
-                      _subMenu(
-                        background: Colors.white,
-                        foreground: _deep,
-                        border: _purple,
-                      ),
-                    ],
-                  ),
+        ),
+        height: top + 390,
+        by: 80,
+        body: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 18),
+          child: Column(
+            children: [
+              _card(
+                child: Column(
+                  children: [
+                    _hubLine(leading: _badge()),
+                    const SizedBox(height: 12),
+                    _subMenu(
+                      background: Colors.white,
+                      foreground: _deep,
+                      border: _purple,
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 12),
-                _tiles(),
-              ],
-            ),
+              ),
+              const SizedBox(height: 12),
+              _tiles(),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
@@ -696,6 +755,7 @@ class FlightsMenuView extends StatelessWidget {
       VoidCallback onTap, {
       bool main = false,
       bool isNew = false,
+      String? newId,
     }) => Expanded(
       child: GestureDetector(
         key: key,
@@ -703,8 +763,7 @@ class FlightsMenuView extends StatelessWidget {
         onTap: onTap,
         child: Column(
           children: [
-            _tagIf(
-              isNew,
+            (newId == null ? (Widget w) => _tagIf(isNew, w) : _newHub)(
               Container(
                 width: 60,
                 height: 60,
@@ -771,6 +830,11 @@ class FlightsMenuView extends StatelessWidget {
             ],
           ),
         ),
+        if (next case final ticket?)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 18),
+            child: ticket,
+          ),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 14),
           child: Row(
@@ -780,8 +844,9 @@ class FlightsMenuView extends StatelessWidget {
                 const ValueKey('menu-hub'),
                 Icons.flight_takeoff,
                 tr('Flight Hub'),
-                data.onHub,
+                _openHub,
                 main: true,
+                newId: 'flight_hub',
               ),
               round(
                 const ValueKey('hub-flight-logs'),
@@ -867,7 +932,7 @@ class FlightsMenuView extends StatelessWidget {
                   child: _text(label, 14, color: _deep),
                 ),
               ),
-              if (isNew) ...const [SizedBox(width: 6), NewTag('flight_logs')],
+              if (isNew) ...const [SizedBox(width: 6), NewTag('flight_logs_2027')],
             ],
           ),
         ),
@@ -931,111 +996,110 @@ class FlightsMenuView extends StatelessWidget {
       height: 20,
       decoration: const BoxDecoration(color: blue, shape: BoxShape.circle),
     );
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _mapHeader(
-          top,
-          const MapLook(
-            sea: blue,
-            land: Color(0xFF3E6BE0),
-            border: Color(0xFF6F92EE),
-          ),
-          300,
+    return _under(
+      header: _mapHeader(
+        top,
+        const MapLook(
+          sea: blue,
+          land: Color(0xFF3E6BE0),
+          border: Color(0xFF6F92EE),
         ),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 18),
-          child: Column(
-            children: [
-              Material(
-                color: Colors.white,
-                clipBehavior: Clip.antiAlias,
-                borderRadius: BorderRadius.circular(22),
-                child: Column(
-                  children: [
-                    InkWell(
-                      key: const ValueKey('menu-hub'),
-                      onTap: data.onHub,
-                      child: Column(
-                        children: [
-                          Container(
-                            color: _deep,
-                            padding: const EdgeInsets.fromLTRB(18, 8, 12, 8),
-                            child: Row(
-                              children: [
-                                Expanded(
-                                  child: _text(
-                                    tr('Flight Hub').toUpperCase(),
-                                    13,
-                                    color: Colors.white,
-                                    spacing: 2,
-                                  ),
-                                ),
-                                const Icon(
-                                  Icons.chevron_right_rounded,
+        300,
+      ),
+      height: top + 300,
+      by: 84,
+      body: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 18),
+        child: Column(
+          children: [
+            Material(
+              color: Colors.white,
+              clipBehavior: Clip.antiAlias,
+              borderRadius: BorderRadius.circular(22),
+              child: Column(
+                children: [
+                  InkWell(
+                    key: const ValueKey('menu-hub'),
+                    onTap: _openHub,
+                    child: Column(
+                      children: [
+                        Container(
+                          color: _deep,
+                          padding: const EdgeInsets.fromLTRB(18, 8, 12, 8),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: _text(
+                                  tr('Flight Hub').toUpperCase(),
+                                  13,
                                   color: Colors.white,
+                                  spacing: 2,
                                 ),
-                              ],
-                            ),
+                              ),
+                              const Icon(
+                                Icons.chevron_right_rounded,
+                                color: Colors.white,
+                              ),
+                            ],
                           ),
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(24, 10, 24, 10),
-                            child: Row(
-                              children: [
-                                figure(tr('Flights'), '${data.flights}'),
-                                const RotatedBox(
-                                  quarterTurns: 1,
-                                  child: Icon(
-                                    Icons.flight_rounded,
-                                    color: _deep,
-                                    size: 38,
-                                  ),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(24, 10, 24, 10),
+                          child: Row(
+                            children: [
+                              figure(tr('Flights'), '${data.flights}'),
+                              const RotatedBox(
+                                quarterTurns: 1,
+                                child: Icon(
+                                  Icons.flight_rounded,
+                                  color: _deep,
+                                  size: 38,
                                 ),
-                                figure('km', '${data.kilometres}', end: true),
-                              ],
-                            ),
+                              ),
+                              figure('km', '${data.kilometres}', end: true),
+                            ],
                           ),
-                        ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  Stack(
+                    clipBehavior: Clip.none,
+                    alignment: Alignment.center,
+                    children: [
+                      const Padding(
+                        padding: EdgeInsets.symmetric(horizontal: 14),
+                        child: _Dashes(),
                       ),
-                    ),
-                    Stack(
-                      clipBehavior: Clip.none,
-                      alignment: Alignment.center,
-                      children: [
-                        const Padding(
-                          padding: EdgeInsets.symmetric(horizontal: 14),
-                          child: _Dashes(),
-                        ),
-                        Positioned(left: -10, child: notch()),
-                        Positioned(right: -10, child: notch()),
-                      ],
-                    ),
-                    Row(
-                      children: [
-                        stub(
-                          const ValueKey('hub-flight-logs'),
-                          Icons.airplane_ticket_outlined,
-                          tr('Flight Logs'),
-                          _openLogs,
-                          isNew: true,
-                        ),
-                        stub(
-                          const ValueKey('hub-add-flight'),
-                          Icons.add_circle_outline,
-                          tr('Add Flight'),
-                          data.onAdd,
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
+                      Positioned(left: -10, child: notch()),
+                      Positioned(right: -10, child: notch()),
+                    ],
+                  ),
+                  Row(
+                    children: [
+                      stub(
+                        const ValueKey('hub-flight-logs'),
+                        Icons.airplane_ticket_outlined,
+                        tr('Flight Logs'),
+                        _openLogs,
+                        isNew: true,
+                      ),
+                      stub(
+                        const ValueKey('hub-add-flight'),
+                        Icons.add_circle_outline,
+                        tr('Add Flight'),
+                        data.onAdd,
+                      ),
+                    ],
+                  ),
+                ],
               ),
-              const SizedBox(height: 12),
-              Row(children: [tag(true), const SizedBox(width: 12), tag(false)]),
-            ],
-          ),
+            ),
+            const SizedBox(height: 12),
+            Row(children: [tag(true), const SizedBox(width: 12), tag(false)]),
+          ],
         ),
-      ],
+      ),
     );
   }
 
@@ -1045,60 +1109,59 @@ class FlightsMenuView extends StatelessWidget {
     const cyan = Color(0xFF00E5FF);
     const pink = Color(0xFFFF4D9D);
     const amber = Color(0xFFFFC857);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _mapHeader(
-          top,
-          const MapLook(
-            sea: Color(0xFF07090F),
-            land: Color(0xFF121826),
-            border: Color(0xFF22304A),
-          ),
-          300,
-          dark: true,
+    return _under(
+      header: _mapHeader(
+        top,
+        const MapLook(
+          sea: Color(0xFF07090F),
+          land: Color(0xFF121826),
+          border: Color(0xFF22304A),
         ),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 18),
-          child: Column(
-            children: [
-              _card(
-                color: const Color(0xFF121826),
-                border: const Color(0xFF2A3A5C),
-                radius: 20,
-                child: Column(
-                  children: [
-                    _hubLine(
-                      leading: _badge(color: amber, icon: Colors.black),
-                      color: Colors.white,
-                      title: tr('Flight Hub').toUpperCase(),
-                      countColor: amber,
-                    ),
-                    const SizedBox(height: 12),
-                    _subMenu(
-                      background: Colors.transparent,
-                      foreground: cyan,
-                      border: cyan,
-                      addForeground: pink,
-                      addBorder: pink,
-                    ),
-                  ],
-                ),
+        300,
+        dark: true,
+      ),
+      height: top + 300,
+      by: 78,
+      body: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 18),
+        child: Column(
+          children: [
+            _card(
+              color: const Color(0xFF121826),
+              border: const Color(0xFF2A3A5C),
+              radius: 20,
+              child: Column(
+                children: [
+                  _hubLine(
+                    leading: _badge(color: amber, icon: Colors.black),
+                    color: Colors.white,
+                    title: tr('Flight Hub').toUpperCase(),
+                    countColor: amber,
+                  ),
+                  const SizedBox(height: 12),
+                  _subMenu(
+                    background: Colors.transparent,
+                    foreground: cyan,
+                    border: cyan,
+                    addForeground: pink,
+                    addBorder: pink,
+                  ),
+                ],
               ),
-              const SizedBox(height: 4),
-              for (final airport in [true, false])
-                _listRow(
-                  airport,
-                  color: Colors.white,
-                  iconColor: cyan,
-                  countColor: amber,
-                  divider: const Color(0xFF1E2940),
-                  upper: true,
-                ),
-            ],
-          ),
+            ),
+            const SizedBox(height: 4),
+            for (final airport in [true, false])
+              _listRow(
+                airport,
+                color: Colors.white,
+                iconColor: cyan,
+                countColor: amber,
+                divider: const Color(0xFF1E2940),
+                upper: true,
+              ),
+          ],
         ),
-      ],
+      ),
     );
   }
 
@@ -1138,6 +1201,11 @@ class FlightsMenuView extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 12),
+        if (next case final ticket?)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 0, 18, 12),
+            child: ticket,
+          ),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 18),
           child: Column(
@@ -1219,7 +1287,7 @@ class FlightsMenuView extends StatelessWidget {
         );
     final hub = GestureDetector(
       key: const ValueKey('menu-hub'),
-      onTap: data.onHub,
+      onTap: _openHub,
       child: Container(
         width: 136,
         height: 136,
@@ -1300,7 +1368,7 @@ class FlightsMenuView extends StatelessWidget {
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         NewTagged(
-                          id: 'flight_logs',
+                          id: 'flight_logs_2027',
                           top: -4,
                           right: 2,
                           child: orb(
@@ -1312,7 +1380,7 @@ class FlightsMenuView extends StatelessWidget {
                         ),
                         Padding(
                           padding: const EdgeInsets.only(bottom: 26),
-                          child: hub,
+                          child: _newHub(hub),
                         ),
                         orb(
                           const ValueKey('hub-add-flight'),
@@ -1328,6 +1396,11 @@ class FlightsMenuView extends StatelessWidget {
             ],
           ),
         ),
+        if (next case final ticket?)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 8, 18, 6),
+            child: ticket,
+          ),
         Padding(
           padding: const EdgeInsets.fromLTRB(18, 8, 18, 0),
           child: _tiles(),
@@ -1349,56 +1422,51 @@ class FlightsMenuView extends StatelessWidget {
         child: child,
       ),
     );
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _mapHeader(
-          top,
-          const MapLook(
-            sea: dusk,
-            land: Color(0xFF555999),
-            border: Color(0xFF8A8DBE),
-          ),
-          300,
-          dark: true,
+    return _under(
+      header: _mapHeader(
+        top,
+        const MapLook(
+          sea: dusk,
+          land: Color(0xFF555999),
+          border: Color(0xFF8A8DBE),
         ),
-        DecoratedBox(
-          decoration: const BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [dusk, Color(0xFF8B5FBF), Color(0xFFE08A8E)],
-              stops: [0, .35, 1],
-            ),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(18, 8, 18, 24),
-            child: Column(
-              children: [
-                glass(
-                  Column(
-                    children: [
-                      const SizedBox(height: 4),
-                      _hubLine(color: Colors.white),
-                      const SizedBox(height: 10),
-                      _subMenu(background: Colors.white, foreground: _deep),
-                      const SizedBox(height: 4),
-                    ],
-                  ),
-                ),
-                for (final airport in [true, false])
-                  glass(
-                    _listRow(
-                      airport,
-                      color: Colors.white,
-                      iconColor: Colors.white,
-                    ),
-                  ),
-              ],
-            ),
+        300,
+        dark: true,
+      ),
+      height: top + 300,
+      by: 76,
+      back: const DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [dusk, Color(0xFF8B5FBF), Color(0xFFE08A8E)],
+            stops: [0, .35, 1],
           ),
         ),
-      ],
+      ),
+      body: Padding(
+        padding: const EdgeInsets.fromLTRB(18, 8, 18, 24),
+        child: Column(
+          children: [
+            glass(
+              Column(
+                children: [
+                  const SizedBox(height: 4),
+                  _hubLine(color: Colors.white),
+                  const SizedBox(height: 10),
+                  _subMenu(background: Colors.white, foreground: _deep),
+                  const SizedBox(height: 4),
+                ],
+              ),
+            ),
+            for (final airport in [true, false])
+              glass(
+                _listRow(airport, color: Colors.white, iconColor: Colors.white),
+              ),
+          ],
+        ),
+      ),
     );
   }
 }

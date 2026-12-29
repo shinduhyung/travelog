@@ -38,16 +38,6 @@
       "records": [
         {
           "dimensions": {
-            "name": "Anaheim",
-            "country": "United States"
-          },
-          "values": {
-            "latitude": 33.8366,
-            "longitude": -117.9143
-          }
-        },
-        {
-          "dimensions": {
             "name": "Atlanta",
             "country": "United States"
           },
@@ -58,12 +48,12 @@
         },
         {
           "dimensions": {
-            "name": "Baltimore",
+            "name": "Austin",
             "country": "United States"
           },
           "values": {
-            "latitude": 39.2904,
-            "longitude": -76.6122
+            "latitude": 30.2672,
+            "longitude": -97.7431
           }
         },
         {
@@ -72,8 +62,18 @@
             "country": "United States"
           },
           "values": {
-            "latitude": 42.3601,
-            "longitude": -71.0589
+            "latitude": 42.3584,
+            "longitude": -71.0598
+          }
+        },
+        {
+          "dimensions": {
+            "name": "Charlotte",
+            "country": "United States"
+          },
+          "values": {
+            "latitude": 35.2271,
+            "longitude": -80.8431
           }
         },
         {
@@ -82,8 +82,8 @@
             "country": "United States"
           },
           "values": {
-            "latitude": 41.8781,
-            "longitude": -87.6298
+            "latitude": 41.85,
+            "longitude": -87.65
           }
         },
         {
@@ -92,18 +92,18 @@
             "country": "United States"
           },
           "values": {
-            "latitude": 39.1031,
-            "longitude": -84.512
+            "latitude": 39.1271,
+            "longitude": -84.5144
           }
         },
         {
           "dimensions": {
-            "name": "Cleveland",
+            "name": "Columbus",
             "country": "United States"
           },
           "values": {
-            "latitude": 41.4993,
-            "longitude": -81.6944
+            "latitude": 39.9612,
+            "longitude": -82.9988
           }
         },
         {
@@ -112,18 +112,8 @@
             "country": "United States"
           },
           "values": {
-            "latitude": 32.7767,
-            "longitude": -96.797
-          }
-        },
-        {
-          "dimensions": {
-            "name": "Arlington",
-            "country": "United States"
-          },
-          "values": {
-            "latitude": 32.7357,
-            "longitude": -97.1081
+            "latitude": 32.7831,
+            "longitude": -96.8067
           }
         },
         {
@@ -133,17 +123,7 @@
           },
           "values": {
             "latitude": 39.7392,
-            "longitude": -104.9903
-          }
-        },
-        {
-          "dimensions": {
-            "name": "Detroit",
-            "country": "United States"
-          },
-          "values": {
-            "latitude": 42.3314,
-            "longitude": -83.0458
+            "longitude": -104.9847
           }
         },
         {
@@ -152,8 +132,8 @@
             "country": "United States"
           },
           "values": {
-            "latitude": 29.7604,
-            "longitude": -95.3698
+            "latitude": 29.7633,
+            "longitude": -95.3633
           }
         },
         {
@@ -182,18 +162,8 @@
             "country": "United States"
           },
           "values": {
-            "latitude": 25.7617,
-            "longitude": -80.1918
-          }
-        },
-        {
-          "dimensions": {
-            "name": "Milwaukee",
-            "country": "United States"
-          },
-          "values": {
-            "latitude": 43.0389,
-            "longitude": -87.9065
+            "latitude": 25.7743,
+            "longitude": -80.1937
           }
         },
         {
@@ -202,8 +172,28 @@
             "country": "United States"
           },
           "values": {
-            "latitude": 44.9778,
-            "longitude": -93.265
+            "latitude": 44.98,
+            "longitude": -93.2638
+          }
+        },
+        {
+          "dimensions": {
+            "name": "Montreal",
+            "country": "Canada"
+          },
+          "values": {
+            "latitude": 45.5088,
+            "longitude": -73.5878
+          }
+        },
+        {
+          "dimensions": {
+            "name": "Nashville",
+            "country": "United States"
+          },
+          "values": {
+            "latitude": 36.1659,
+            "longitude": -86.7844
           }
         },
         {
@@ -212,18 +202,18 @@
             "country": "United States"
           },
           "values": {
-            "latitude": 40.7128,
+            "latitude": 40.7143,
             "longitude": -74.006
           }
         },
         {
           "dimensions": {
-            "name": "Oakland",
+            "name": "Orlando",
             "country": "United States"
           },
           "values": {
-            "latitude": 37.8044,
-            "longitude": -122.2712
+            "latitude": 28.5383,
+            "longitude": -81.3792
           }
         },
         {
@@ -232,28 +222,38 @@
             "country": "United States"
           },
           "values": {
-            "latitude": 39.9526,
-            "longitude": -75.1652
+            "latitude": 39.9524,
+            "longitude": -75.1636
           }
         },
         {
           "dimensions": {
-            "name": "Phoenix",
+            "name": "Portland",
             "country": "United States"
           },
           "values": {
-            "latitude": 33.4484,
-            "longitude": -112.074
+            "latitude": 45.5234,
+            "longitude": -122.6762
           }
         },
         {
           "dimensions": {
-            "name": "Pittsburgh",
+            "name": "Saint Paul",
             "country": "United States"
           },
           "values": {
-            "latitude": 40.4406,
-            "longitude": -79.9959
+            "latitude": 44.9444,
+            "longitude": -93.0933
+          }
+        },
+        {
+          "dimensions": {
+            "name": "Salt Lake City",
+            "country": "United States"
+          },
+          "values": {
+            "latitude": 40.7608,
+            "longitude": -111.8911
           }
         },
         {
@@ -263,17 +263,17 @@
           },
           "values": {
             "latitude": 32.7157,
-            "longitude": -117.1611
+            "longitude": -117.1647
           }
         },
         {
           "dimensions": {
-            "name": "San Francisco",
+            "name": "San Jose",
             "country": "United States"
           },
           "values": {
-            "latitude": 37.7749,
-            "longitude": -122.4194
+            "latitude": 37.3394,
+            "longitude": -121.895
           }
         },
         {
@@ -292,28 +292,8 @@
             "country": "United States"
           },
           "values": {
-            "latitude": 38.627,
-            "longitude": -90.1994
-          }
-        },
-        {
-          "dimensions": {
-            "name": "St. Petersburg",
-            "country": "United States"
-          },
-          "values": {
-            "latitude": 27.7676,
-            "longitude": -82.6403
-          }
-        },
-        {
-          "dimensions": {
-            "name": "Tampa",
-            "country": "United States"
-          },
-          "values": {
-            "latitude": 27.9506,
-            "longitude": -82.4572
+            "latitude": 38.6273,
+            "longitude": -90.1979
           }
         },
         {
@@ -322,8 +302,18 @@
             "country": "Canada"
           },
           "values": {
-            "latitude": 43.6532,
-            "longitude": -79.3832
+            "latitude": 43.7064,
+            "longitude": -79.3986
+          }
+        },
+        {
+          "dimensions": {
+            "name": "Vancouver",
+            "country": "Canada"
+          },
+          "values": {
+            "latitude": 49.2497,
+            "longitude": -123.1193
           }
         },
         {
@@ -332,8 +322,8 @@
             "country": "United States"
           },
           "values": {
-            "latitude": 38.9072,
-            "longitude": -77.0369
+            "latitude": 38.8951,
+            "longitude": -77.0364
           }
         }
       ]

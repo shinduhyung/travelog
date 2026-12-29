@@ -44,8 +44,18 @@ class GameAdService {
   // iOS 게임 전용 광고 단위 (travelog_apple_interstitial_games)
   static const String _iosAdUnitId = 'ca-app-pub-3945470636956441/7830493670';
 
-  static String get _adUnitId =>
-      Platform.isIOS ? _iosAdUnitId : _androidAdUnitId;
+  // Google's test interstitials, so debug/profile builds never request live ads.
+  static const String _androidTestAdUnitId =
+      'ca-app-pub-3940256099942544/1033173712';
+  static const String _iosTestAdUnitId =
+      'ca-app-pub-3940256099942544/4411468910';
+
+  static String get _adUnitId {
+    if (!kReleaseMode) {
+      return Platform.isIOS ? _iosTestAdUnitId : _androidTestAdUnitId;
+    }
+    return Platform.isIOS ? _iosAdUnitId : _androidAdUnitId;
+  }
 
   static const int _gamesPerAd = 3;
   static const Duration _postGameDelay = Duration(seconds: 2);
@@ -64,6 +74,9 @@ class GameAdService {
 
   int _finishedGamesCount = 0;
   Timer? _pendingAdTimer;
+
+  // The ad on screen right now, so a new round never starts underneath it.
+  Future<void>? _adInProgress;
 
   bool _respawnPlayedThisVisit = false;
 
@@ -122,7 +135,7 @@ class GameAdService {
   }
 
   /// Call right before navigating into a new game round (from every game
-  /// EXCEPT Respawn). If a post-game ad is still pending (the player acted
+  /// EXCEPT Respawn), including "Play Again". If a post-game ad is still pending (the player acted
   /// faster than the 2s delay), it's shown right now, first -- only after
   /// it's dismissed does this return, so the caller can safely proceed to
   /// start the new game.
@@ -132,6 +145,9 @@ class GameAdService {
       _pendingAdTimer!.cancel();
       _pendingAdTimer = null;
       await _showAdNow();
+    } else {
+      // "Play Again" was tapped just as the ad was opening.
+      await _adInProgress;
     }
   }
 
@@ -175,7 +191,15 @@ class GameAdService {
     );
   }
 
-  Future<void> _showAdNow() async {
+  Future<void> _showAdNow() {
+    final running = _adInProgress;
+    if (running != null) return running;
+    return _adInProgress = _presentAd().whenComplete(
+      () => _adInProgress = null,
+    );
+  }
+
+  Future<void> _presentAd() async {
     if (_isPremium) return;
 
     if (_interstitialAd != null &&
@@ -199,7 +223,9 @@ class GameAdService {
     _adLoadedAt = null;
 
     final completer = Completer<void>();
+    var visible = false;
     ad.fullScreenContentCallback = FullScreenContentCallback(
+      onAdShowedFullScreenContent: (_) => visible = true,
       onAdDismissedFullScreenContent: (ad) {
         ad.dispose();
         _preloadAd();
@@ -212,7 +238,17 @@ class GameAdService {
       },
     );
 
-    await ad.show();
-    await completer.future;
+    try {
+      await ad.show();
+    } catch (e) {
+      debugPrint('[GameAdService] failed to show: $e');
+      if (!completer.isCompleted) completer.complete();
+    }
+    // Some ad SDKs never report back; the game must still start (same limits
+    // as AdService.showTutorialEndAd).
+    await completer.future.timeout(const Duration(seconds: 3), onTimeout: () {});
+    if (visible && !completer.isCompleted) {
+      await completer.future.timeout(const Duration(minutes: 3), onTimeout: () {});
+    }
   }
 }

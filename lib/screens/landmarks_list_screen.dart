@@ -260,12 +260,15 @@ class _LandmarksListScreenState extends State<LandmarksListScreen> {
     if (landmark.countriesIsoA3.isEmpty) return 'Unknown';
     final country = cp.allCountries.firstWhereOrNull(
             (c) => c.isoA3 == landmark.countriesIsoA3.first);
+    // Antarctica is not among the countries.
+    if (landmark.countriesIsoA3.first == 'ATA') return 'Antarctica';
     return country?.continent ?? 'Unknown';
   }
 
   String _getCountryName(Landmark item, CountryProvider cp) {
     if (item.countriesIsoA3.isEmpty) return 'Unknown';
     if (item.countriesIsoA3.length > 1) return 'Multinational';
+    if (item.countriesIsoA3.first == 'ATA') return 'Antarctica';
     return cp.isoToCountryNameMap[item.countriesIsoA3.first] ?? 'Unknown';
   }
 

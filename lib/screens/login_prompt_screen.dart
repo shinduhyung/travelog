@@ -66,7 +66,7 @@ class _LoginPromptScreenState extends State<LoginPromptScreen> {
 
                   // 앱 로고
                   Image.asset(
-                    'assets/icons/app_logo_large.png',
+                    'assets/icons/app_logo_large.webp',
                     height: 80,
                     fit: BoxFit.contain,
                     errorBuilder: (context, error, stackTrace) {
@@ -268,6 +268,13 @@ class _BenefitRow extends StatelessWidget {
   }
 }
 
+/// 맨 아래 루트 화면은 남겨야 푸시 이동·안내·뱃지 알림이 계속 동작한다.
+void _goHome(BuildContext context) {
+  Navigator.of(context).popUntil((route) => route.isFirst);
+  MainScreen.tabRequest.value = 0;
+  MainScreen.tabRequest.value = null;
+}
+
 class _GoogleSignInButton extends StatelessWidget {
   const _GoogleSignInButton();
 
@@ -280,10 +287,11 @@ class _GoogleSignInButton extends StatelessWidget {
       borderRadius: BorderRadius.circular(40),
       onTap: () async {
         try {
-          await authProvider.signInWithGoogle();
+          // 사용자가 취소하면 로그인 화면에 그대로 있는다.
+          if (!await authProvider.signInWithGoogle()) return;
           if (!context.mounted) return;
 
-          // 케이스 1/2: pendingLoginAction 처리 완료까지 로딩 표시
+          // 기록을 맞추는 동안 로딩 표시
           if (authProvider.isHandlingLoginAction ||
               authProvider.pendingLoginAction != null) {
             showDialog(
@@ -303,12 +311,7 @@ class _GoogleSignInButton extends StatelessWidget {
 
           if (context.mounted) {
             // My Trips 탭으로 강제 이동
-            Navigator.of(context).pushAndRemoveUntil(
-              MaterialPageRoute(
-                builder: (context) => const MainScreen(initialIndex: 0),
-              ),
-                  (route) => false,
-            );
+            _goHome(context);
           }
         } catch (e) {
           if (context.mounted) {
@@ -379,10 +382,10 @@ class _AppleSignInButton extends StatelessWidget {
       borderRadius: BorderRadius.circular(40),
       onTap: () async {
         try {
-          await authProvider.signInWithApple();
+          if (!await authProvider.signInWithApple()) return;
           if (!context.mounted) return;
 
-          // 케이스 1/2: pendingLoginAction 처리 완료까지 로딩 표시
+          // 기록을 맞추는 동안 로딩 표시
           if (authProvider.isHandlingLoginAction ||
               authProvider.pendingLoginAction != null) {
             showDialog(
@@ -402,12 +405,7 @@ class _AppleSignInButton extends StatelessWidget {
 
           if (context.mounted) {
             // My Trips 탭으로 강제 이동
-            Navigator.of(context).pushAndRemoveUntil(
-              MaterialPageRoute(
-                builder: (context) => const MainScreen(initialIndex: 3),
-              ),
-                  (route) => false,
-            );
+            _goHome(context);
           }
         } catch (e) {
           if (context.mounted) {

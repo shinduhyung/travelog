@@ -9,6 +9,7 @@ import 'package:jidoapp/models/landmarks_model.dart';
 import 'package:jidoapp/providers/country_provider.dart';
 import 'package:jidoapp/providers/landmarks_provider.dart';
 import 'package:jidoapp/services/app_open_notices.dart';
+import 'package:jidoapp/widgets/landmark_detail_sheet.dart';
 import 'package:jidoapp/widgets/landmark_details_modal.dart';
 import 'package:jidoapp/widgets/my_hub_board.dart'
     show contactEmail, openContactEmail;
@@ -358,7 +359,7 @@ class _NewLandmarksScreenState extends State<NewLandmarksScreen> {
         IconButton(
           tooltip: tr('Visited'),
           isSelected: visited,
-          onPressed: () => provider.toggleVisitedStatus(landmark.name),
+          onPressed: () => toggleLandmarkVisited(context, provider, landmark),
           icon: Icon(
             visited
                 ? Icons.check_circle_rounded

@@ -45,15 +45,24 @@ class _TravelerTypeAiScreenState extends State<TravelerTypeAiScreen> {
     final landmarks = context.watch<LandmarksProvider>();
     _profile = countries.isLoading || cities.isLoading || landmarks.isLoading
         ? null
-        : DiscoverRecommendationRuntime.load().then(
-            (model) => DiscoverUserProfile.capture(
-              model,
-              countries,
-              cities,
-              landmarks,
-            ),
-          );
+        : _captureProfile(countries, cities, landmarks);
   }
+
+  /// 로딩에 실패한 Future는 다시 기다려도 같은 오류이므로 새로 불러온다.
+  void _retryProfile() {
+    final countries = context.read<CountryProvider>();
+    final cities = context.read<CityProvider>();
+    final landmarks = context.read<LandmarksProvider>();
+    setState(() => _profile = _captureProfile(countries, cities, landmarks));
+  }
+
+  Future<DiscoverUserProfile> _captureProfile(
+    CountryProvider countries,
+    CityProvider cities,
+    LandmarksProvider landmarks,
+  ) => DiscoverRecommendationRuntime.load().then(
+    (model) => DiscoverUserProfile.capture(model, countries, cities, landmarks),
+  );
 
   Future<void> _loadSavedAnalysis() async {
     try {
@@ -70,7 +79,13 @@ class _TravelerTypeAiScreenState extends State<TravelerTypeAiScreen> {
 
   Future<void> _runAnalysis() async {
     if (_isLoading || _profile == null) return;
-    final profile = await _profile!;
+    final DiscoverUserProfile profile;
+    try {
+      profile = await _profile!;
+    } catch (_) {
+      if (mounted) _retryProfile();
+      return;
+    }
     if (!mounted || _isLoading || profile.ratedCount < 5) return;
     setState(() {
       _isLoading = true;
@@ -125,7 +140,7 @@ class _TravelerTypeAiScreenState extends State<TravelerTypeAiScreen> {
             Icons.travel_explore_rounded,
             'Your travel story is waiting',
             'Please try again in a moment.',
-            action: _runAnalysis,
+            action: _retryProfile,
           );
         if (snapshot.connectionState != ConnectionState.done ||
             !snapshot.hasData) {

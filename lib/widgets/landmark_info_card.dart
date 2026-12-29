@@ -98,7 +98,7 @@ class LandmarkInfoCard extends StatelessWidget {
         Padding(
           padding: const EdgeInsets.only(left: 4.0),
           child: Text(
-            tr(content),
+            trTogether([overview, historySignificance, highlights])(content),
             style: TextStyle(
               fontSize: 14,
               height: 1.6,

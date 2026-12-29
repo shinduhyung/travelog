@@ -25,7 +25,7 @@ class ActivitiesMenuScreen extends StatelessWidget {
       {'title': 'National Dishes', 'imagePath': 'assets/explore_art/food.webp', 'attributes': ['Food']},
       {'title': 'Restaurants', 'imagePath': 'assets/explore_art/restaurants.webp', 'attributes': ['Restaurant']},
       {'title': 'Breweries', 'imagePath': 'assets/explore_art/brewery.webp', 'attributes': ['Brewery', 'Winery']},
-      {'title': 'Starbucks Reserve', 'imagePath': 'assets/explore_art/starbucks.webp', 'attributes': ['Cafe']},
+      {'title': 'Starbucks Reserve', 'imagePath': 'assets/explore_art/starbucks.webp', 'attributes': ['Starbucks Reserve']},
       {'title': 'Fast Food', 'imagePath': 'assets/explore_art/fast_food.webp', 'attributes': ['Fast Food']},
     ];
 

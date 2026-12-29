@@ -3,13 +3,22 @@ rules_version = '2';
 // Objects outside private/ are published content (quizzes, l10n catalogs,
 // badge/landmark/passport images) read by the app over plain HTTPS without
 // auth. private/ contains server-only poll archives and is never client-readable.
-// The app never writes to Storage from the client; uploads go through
-// the Admin SDK / gcloud (e.g. tool/l10n/publish.py), which bypass these rules.
+// Only get, not list: the app always knows the exact path.
+// Published content is uploaded through the Admin SDK / gcloud
+// (e.g. tool/l10n/publish.py), which bypass these rules.
+// user_photos/{uid}/ holds the photos of one traveller and is theirs alone
+// (lib/services/photo_backup.dart). Delete it together with the account.
 service firebase.storage {
   match /b/{bucket}/o {
     match /{top}/{allPaths=**} {
-      allow read: if top != 'private';
+      allow get: if top != 'private' && top != 'user_photos';
       allow write: if false;
+    }
+    match /user_photos/{uid}/{name} {
+      allow get, delete: if request.auth != null && request.auth.uid == uid;
+      allow create, update: if request.auth != null && request.auth.uid == uid
+        && request.resource.size <= 20 * 1024 * 1024
+        && request.resource.contentType.matches('image/.*');
     }
   }
 }

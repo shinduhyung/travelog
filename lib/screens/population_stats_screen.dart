@@ -657,7 +657,7 @@ class _CombinedRankingCardState extends State<_CombinedRankingCard> {
     Localizations.maybeLocaleOf(context);
     final textTheme = Theme.of(context).textTheme;
     final compactFormatter = NumberFormat.compact();
-    final topValue = _rankedList.isNotEmpty ? _selectedRanking.valueAccessor(_rankedList.first) ?? 1.0 : 1.0;
+    final topValue = _rankedList.isNotEmpty ? _rankedList.map((c) => _selectedRanking.valueAccessor(c) ?? 0).reduce(math.max) : 1.0;
 
     // 1. 랭킹표의 테마색을 가져옵니다.
     final rankingThemeColor = _selectedRanking.themeColor;
@@ -733,7 +733,7 @@ class _CombinedRankingCardState extends State<_CombinedRankingCard> {
                           selectedBackgroundColor: rankingThemeColor.withOpacity(0.8),
                           backgroundColor: Colors.white,
                           side: BorderSide(color: Colors.grey.shade300, width: 1),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                           padding: const EdgeInsets.symmetric(horizontal: 0, vertical: 6),
                         ),
                       ),

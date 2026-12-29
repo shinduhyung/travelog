@@ -295,7 +295,7 @@ class _BadgesScreenState extends State<BadgesScreen> {
                     ],
                   ),
                 ),
-                Image.asset(ChristmasCampaign.levelImage(level), width: 112, height: 76, fit: BoxFit.contain),
+                Image.asset(ChristmasCampaign.levelImage(level), width: 132, height: 100, fit: BoxFit.contain),
               ],
             ),
           ),
@@ -1037,7 +1037,7 @@ class _ProgressInput {
   late final _flown = airlines.airlines.where((a) => a.totalTimes > 0).toList();
   late final Set<String> _codes = _flown.map((a) => a.code).toSet();
   late final Set<String> _names = _flown.map((a) => a.name).toSet();
-  late final Set<String> _code3s = _flown.where((a) => a.code3 != null).map((a) => a.code3!).toSet();
+  late final Set<String> _code3s = BadgeProvider.allianceCode3sOf(_flown);
   late final Set<String> _airports = airports.visitedAirports;
 
   ({int current, int total}) of(Achievement achievement) {

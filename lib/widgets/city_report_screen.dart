@@ -95,6 +95,57 @@ const _tocSyncScript = r"""
 })();
 """;
 
+/// Tells the app which links were on screen: at least half visible for one second.
+/// The eSIM plan list lives in an iframe, and the hotel and plan lists are redrawn when a
+/// filter changes, so new links are picked up as they appear.
+const _linksSeenScript = r"""
+(function () {
+  if (!window.IntersectionObserver) return;
+  var timers = new Map(), done = {}, watched = new WeakSet();
+  function report(url) {
+    if (done[url]) return;
+    done[url] = true;
+    window.flutter_inappwebview.callHandler('linkSeen', url);
+  }
+  var io = new IntersectionObserver(function (entries) {
+    entries.forEach(function (e) {
+      var a = e.target;
+      clearTimeout(timers.get(a));
+      timers.delete(a);
+      if (!e.isIntersecting || e.intersectionRatio < 0.5) return;
+      timers.set(a, setTimeout(function () {
+        timers.delete(a);
+        if (a.isConnected && document.visibilityState === 'visible') report(a.href);
+      }, 1000));
+    });
+  }, { threshold: [0, 0.5] });
+  function scan(doc) {
+    [].forEach.call(doc.querySelectorAll('a[href^="http"]'), function (a) {
+      if (watched.has(a)) return;
+      watched.add(a);
+      io.observe(a);
+    });
+  }
+  function watch(doc) {
+    if (!doc || !doc.body || watched.has(doc)) return;
+    watched.add(doc);
+    var queued = false;
+    new MutationObserver(function () {
+      if (queued) return;
+      queued = true;
+      setTimeout(function () { queued = false; scan(doc); }, 200);
+    }).observe(doc.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['href'] });
+    scan(doc);
+  }
+  watch(document);
+  [].forEach.call(document.querySelectorAll('iframe'), function (f) {
+    function go() { try { watch(f.contentDocument); } catch (e) {} }
+    f.addEventListener('load', go);
+    go();
+  });
+})();
+""";
+
 class CityReportScreen extends StatefulWidget {
   const CityReportScreen({super.key, required this.city, this.fromInfo = false});
 
@@ -107,11 +158,19 @@ class CityReportScreen extends StatefulWidget {
 
 class _CityReportScreenState extends State<CityReportScreen> {
   late final Future<String?> _html = CityReports.html(widget.city);
+  late final AffiliateViews _views;
 
   @override
   void initState() {
     super.initState();
+    _views = AffiliateViews(city: widget.city, source: 'city_report');
     unawaited(_logCityView());
+  }
+
+  @override
+  void dispose() {
+    _views.dispose();
+    super.dispose();
   }
 
   /// Counts which city guide was opened. GA4 shows these values as its built-in
@@ -168,7 +227,14 @@ class _CityReportScreenState extends State<CityReportScreen> {
             initialData: InAppWebViewInitialData(data: html, baseUrl: WebUri('https://travelogapp.uk/'), mimeType: 'text/html', encoding: 'utf-8'),
             initialUserScripts: UnmodifiableListView([
               UserScript(source: _tocSyncScript, injectionTime: UserScriptInjectionTime.AT_DOCUMENT_END, forMainFrameOnly: true),
+              UserScript(source: _linksSeenScript, injectionTime: UserScriptInjectionTime.AT_DOCUMENT_END, forMainFrameOnly: true),
             ]),
+            onWebViewCreated: (controller) => controller.addJavaScriptHandler(
+              handlerName: 'linkSeen',
+              callback: (args) {
+                if (args.isNotEmpty && args.first is String) _views.seen(args.first as String);
+              },
+            ),
             initialSettings: InAppWebViewSettings(
               javaScriptEnabled: true,
               useShouldOverrideUrlLoading: true,

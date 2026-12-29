@@ -7,13 +7,13 @@ import 'package:jidoapp/services/ai_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 // Firebase Imports
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:jidoapp/services/user_doc_loader.dart';
+import 'package:jidoapp/services/user_records.dart';
+import 'package:jidoapp/utils/record_loading.dart';
 
-class ItineraryProvider with ChangeNotifier {
+class ItineraryProvider with ChangeNotifier, RecordLoading {
   final AiService _aiService;
-  final FirebaseFirestore _firestore = FirebaseFirestore.instance;
   final FirebaseAuth _auth = FirebaseAuth.instance;
 
   List<ItineraryEntry> _entries = [];
@@ -22,50 +22,72 @@ class ItineraryProvider with ChangeNotifier {
   List<ItineraryEntry> get entries => _entries;
   bool get isLoading => _isLoading;
 
+  late final Future<void> _firstLoad;
+
   ItineraryProvider(this._aiService) {
-    _loadEntries();
+    _firstLoad = _loadEntries();
   }
+
+  @override
+  String get recordsName => 'itinerary';
+
+  @override
+  Map<String, Object?> encodeRecords() =>
+      {'saved_itineraries': json.encode(_entries.map((e) => e.toJson()).toList())};
+
+  @override
+  void decodeRecords(Map<String, Object?> values) => _entries = [
+        for (final j in json.decode(values['saved_itineraries'] as String? ?? '[]') as List)
+          ItineraryEntry.fromJson(j),
+      ];
+
+  @override
+  void saveRecords(Set<String> changed) => _saveEntries();
 
   // 1. 일정 로드 (서버 + 로컬 동기화)
   Future<void> _loadEntries() async {
+    beginLoading();
+    await _loadRecords();
+  }
+
+  Future<void> _loadRecords() async {
     final prefs = await SharedPreferences.getInstance();
     final user = _auth.currentUser;
-
-    // 1-1. 로컬 로드
-    final String? localJson = prefs.getString('saved_itineraries');
-    if (localJson != null) {
-      try {
-        final List<dynamic> jsonList = json.decode(localJson);
-        _entries = jsonList.map((j) => ItineraryEntry.fromJson(j)).toList();
-      } catch (e) {
-        debugPrint("Error parsing local itineraries: $e");
-      }
-    }
-
-    // 1-2. 서버 로드
+    applyLoaded(prefs, () => _readRecords(prefs, null), done: user == null);
     if (user != null) {
+      notifyListeners();
+      Map<String, dynamic>? server;
       try {
-        final doc = await UserDocLoader.instance.load(user.uid);
-        if (doc.exists && doc.data()!.containsKey('saved_itineraries')) {
-          final String serverJson = doc.data()!['saved_itineraries'];
-          // 서버 데이터 파싱
-          final List<dynamic> jsonList = json.decode(serverJson);
-          _entries = jsonList.map((j) => ItineraryEntry.fromJson(j)).toList();
-
-          // 로컬 동기화
-          await prefs.setString('saved_itineraries', serverJson);
-        }
+        server = (await UserDocLoader.instance.load(user.uid)).data();
       } catch (e) {
         debugPrint("Failed to load itineraries from server: $e");
       }
+      applyLoaded(prefs, () => _readRecords(prefs, server));
     }
-
     _isLoading = false;
     notifyListeners();
   }
 
+  /// await 없이 한 번에 끝나야 한다 (RecordLoading.applyLoaded).
+  void _readRecords(SharedPreferences prefs, Map<String, dynamic>? server) {
+    try {
+      decodeRecords({'saved_itineraries': prefs.getString('saved_itineraries')});
+    } catch (e) {
+      debugPrint("Error parsing local itineraries: $e");
+    }
+    if (server?['saved_itineraries'] case final String text) {
+      try {
+        decodeRecords({'saved_itineraries': text});
+        prefs.setString('saved_itineraries', text);
+      } catch (e) {
+        debugPrint("Failed to read server itineraries: $e");
+      }
+    }
+  }
+
   // 2. 일정 저장 (서버 + 로컬)
   Future<void> _saveEntries() async {
+    if (holdSave()) return;
     final prefs = await SharedPreferences.getInstance();
     final user = _auth.currentUser;
 
@@ -77,10 +99,7 @@ class ItineraryProvider with ChangeNotifier {
 
       // 2-2. 서버 저장
       if (user != null) {
-        await _firestore.collection('users').doc(user.uid).set({
-          'saved_itineraries': jsonString,
-          'lastUpdated': FieldValue.serverTimestamp(),
-        }, SetOptions(merge: true));
+        UserRecords.instance.write(user.uid, {'saved_itineraries': jsonString});
       }
     } catch (e) {
       debugPrint("Error saving itineraries: $e");
@@ -161,35 +180,9 @@ class ItineraryProvider with ChangeNotifier {
   // ─── 케이스 2: Firestore 데이터로 로컬 덮어씌우기 ──────────────────────
   // 로컬 데이터를 먼저 비운 후 Firestore에서 새로 로드
   Future<void> reloadFromServer() async {
-    final prefs = await SharedPreferences.getInstance();
-    final user = _auth.currentUser;
-
-    // 1. 메모리 + 로컬 초기화
-    _entries = [];
-    await prefs.remove('saved_itineraries');
-
-    // 2. Firestore에서 새로 로드
-    if (user != null) {
-      try {
-        final doc = await UserDocLoader.instance.load(user.uid);
-        if (doc.exists && doc.data()!.containsKey('saved_itineraries')) {
-          final String serverJson = doc.data()!['saved_itineraries'];
-          final List<dynamic> jsonList = json.decode(serverJson);
-          _entries = jsonList.map((j) => ItineraryEntry.fromJson(j)).toList();
-          await prefs.setString('saved_itineraries', serverJson);
-        }
-      } catch (e) {
-        debugPrint("Failed to reload itineraries from server: $e");
-      }
-    }
-
-    _isLoading = false;
-    notifyListeners();
+    await restartLoading(_firstLoad);
+    await _loadRecords();
   }
 
-  // ─── 케이스 1: 로컬 데이터를 Firestore로 업로드 ─────────────────────────
-  Future<void> uploadLocalToFirestore() async {
-    await _saveEntries();
-  }
 
 }

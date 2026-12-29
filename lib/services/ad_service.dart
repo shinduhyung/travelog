@@ -132,7 +132,10 @@ class AdService {
   bool _tutorialEndAdVisible = false;
   bool _isOnboardingActive = false;
   bool _isCountrySelectionActive = false;
-  bool _isUiOverlayActive = false; // 로그인/구독/프로필 시트 표시 중
+  // 로그인/구독/프로필 시트 표시 중. 프로필 위에 구독 시트가 뜨는 것처럼 겹칠 수
+  // 있어서 개수로 센다 — 전부 닫혀야 풀린다.
+  int _uiOverlayCount = 0;
+  bool get _isUiOverlayActive => _uiOverlayCount > 0;
   bool _isPremium = false;
 
   // [추가] 게임 허브(Travelog Games) 진입 중에는 메인 앱의 터치/시간 광고 트리거를 완전히
@@ -164,6 +167,8 @@ class AdService {
   // 2026-11-20: 배너를 끄면서 전면광고 빈도를 소폭 올림 (130초/40회 -> 115초/35회).
   // 저장된 그룹 라벨의 숫자와 상관없이 모든 기기에 이 값을 쓴다.
   static const int _fixedTimeCondition = 115; // 초
+  static const int adEverySeconds = _fixedTimeCondition; // Trip Logs도 같은 값
+  static const int adEveryTouches = _fixedTouchCondition;
   static const int _fixedTouchCondition = 35; // 회
 
   int _cooldownSeconds = _fixedTimeCondition;
@@ -422,13 +427,13 @@ class AdService {
 
   /// 로그인/구독/프로필 시트 표시 시 호출 — 터치·타이머 광고 일시정지
   void setUiOverlayActive() {
-    _isUiOverlayActive = true;
+    _uiOverlayCount++;
     _refreshTimerState();
     debugPrint('[AdService] UI overlay started - ads paused');
   }
 
   void clearUiOverlayActive() {
-    _isUiOverlayActive = false;
+    if (_uiOverlayCount > 0) _uiOverlayCount--;
     _refreshTimerState();
     debugPrint('[AdService] UI overlay ended - ads resumed');
   }
@@ -459,6 +464,51 @@ class AdService {
   }
 
   void resumeForPersonalityTest(Object token) => _resumePreservedPause(token);
+
+  /// Trip Logs runs on its own ad rules (TripAds); these stand still meanwhile.
+  Object pauseForTrips() {
+    final token = Object();
+    _preservedPause.begin(token, DateTime.now());
+    _refreshTimerState();
+    loadInterstitialAd();
+    return token;
+  }
+
+  void resumeForTrips(Object token) => _resumePreservedPause(token);
+
+  /// The ad on screen belongs to Trip Logs: it touches none of the counters here.
+  bool _tripAdShowing = false;
+
+  /// Shows the loaded interstitial for Trip Logs. False when none is ready.
+  bool showTripAd({
+    required String trigger,
+    required int elapsedSeconds,
+    required int touches,
+  }) {
+    if (_isPremium || isTutorialActive || _isOnboardingActive || _isUiOverlayActive) {
+      return false;
+    }
+    if (_interstitialAd != null && _isLoadedAdStale) {
+      _interstitialAd!.dispose();
+      _interstitialAd = null;
+    }
+    final ad = _interstitialAd;
+    if (ad == null) {
+      loadInterstitialAd();
+      return false;
+    }
+    _shownAdSource = _loadedAdSource;
+    _shownAdAgeSeconds = _loadedAdAgeSeconds;
+    _pendingTriggerSource = trigger;
+    _pendingElapsedSeconds = elapsedSeconds;
+    _pendingTouchesSinceLastAd = touches;
+    _tripAdShowing = true;
+    _interstitialAd = null;
+    _adLoadedAt = null;
+    _loadedAdSource = null;
+    ad.show();
+    return true;
+  }
 
   void _resumePreservedPause(Object token) {
     _lastShownAt = _preservedPause.end(token, DateTime.now(), _lastShownAt);
@@ -654,13 +704,18 @@ class AdService {
       await prefs.setString(_prefKeyAssignedAt, now.toIso8601String());
       _assignedAt = now;
       debugPrint('[AdService] new experiment group assigned: $saved');
-      final docRef = await _logExperimentAssignment(saved);
       // 배정 문서 ID를 저장해둠 — 나중에 필드를 또 추가해야 할 때
       // (지금의 deviceId 케이스처럼) 이 기기의 배정 문서를 정확히 찾아서
       // 백필할 수 있게 하기 위함.
-      if (docRef != null) {
-        await prefs.setString(_prefKeyAssignmentDocId, docRef.id);
-      }
+      // 서버에 못 닿으면 이 기록은 끝나지 않으므로 기다리지 않는다.
+      // 기다리면 첫 실행이 시작 화면에서 멈춘다.
+      unawaited(
+        _logExperimentAssignment(saved).then((docRef) async {
+          if (docRef != null) {
+            await prefs.setString(_prefKeyAssignmentDocId, docRef.id);
+          }
+        }),
+      );
     } else {
       final savedAt = prefs.getString(_prefKeyAssignedAt);
       _assignedAt = savedAt != null ? DateTime.tryParse(savedAt) : null;
@@ -799,7 +854,11 @@ class AdService {
                   currencyCode: currencyCode,
                   precision: precision,
                   adSourceName: adSourceName,
-                  placement: _tutorialEndAd != null ? 'tutorial_end' : null,
+                  placement: _tripAdShowing
+                      ? 'trip_log'
+                      : _tutorialEndAd != null
+                      ? 'tutorial_end'
+                      : null,
                 );
               };
 
@@ -820,6 +879,10 @@ class AdService {
               _interstitialAd = null;
               loadInterstitialAd();
               _completeTutorialEndAd();
+              if (_tripAdShowing) {
+                _tripAdShowing = false;
+                return;
+              }
 
               _dismissCount++;
               if (_dismissCount % _subscriptionPromptEvery == 0) {
@@ -868,7 +931,9 @@ class AdService {
                   // 띄우기에 실패했으면 이번 광고 차례를 버리지 않고 다시
                   // pending으로 되살려, 다음 화면 전환 때 새 광고로 재시도한다.
                   // 튜토리얼 끝 광고는 재시도 없이 바로 홈으로 보낸다.
-                  if (!_completeTutorialEndAd()) {
+                  if (_tripAdShowing) {
+                    _tripAdShowing = false;
+                  } else if (!_completeTutorialEndAd()) {
                     _restorePendingAfterShowFailure();
                   }
                   loadInterstitialAd();

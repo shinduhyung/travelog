@@ -136,7 +136,7 @@ class CitiesMapShare {
               Row(
                 children: [
                   Image.asset(
-                    'assets/icons/app_logo_large.png',
+                    'assets/icons/app_logo_large.webp',
                     width: 32,
                     height: 32,
                     errorBuilder: (_, __, ___) => const Icon(Icons.public, size: 32),

@@ -44,6 +44,9 @@ class _LoungeStatsScreenState extends State<LoungeStatsScreen> {
     final airportProvider = Provider.of<AirportProvider>(context, listen: false);
 
     // 1. 기간에 해당하는 전체 공항 방문 기록 필터링
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final endOfToday = DateTime(now.year, now.month, now.day, 23, 59, 59);
     final allVisitsInPeriod = airportProvider.allAirports.expand((airport) {
       return airportProvider.getVisitEntries(airport.iataCode)
           .map((entry) => {'airport': airport, 'entry': entry});
@@ -52,16 +55,45 @@ class _LoungeStatsScreenState extends State<LoungeStatsScreen> {
       if (date == null) return _selectedPeriod == 'All Time';
 
       DateTime? startDate, endDate;
-      final now = DateTime.now();
       switch (_selectedPeriod) {
-        case '30 Days': startDate = now.subtract(const Duration(days: 30)); endDate = now; break;
-        case '365 Days': startDate = now.subtract(const Duration(days: 365)); endDate = now; break;
-        case 'Year': startDate = DateTime(_selectedYear, 1, 1); endDate = DateTime(_selectedYear, 12, 31, 23, 59, 59); break;
-        case 'Custom': startDate = _customStartDate; endDate = _customEndDate; break;
-        case 'All Time': return true;
+        case '30 Days':
+          startDate = today.subtract(const Duration(days: 30));
+          endDate = endOfToday;
+          break;
+        case '365 Days':
+          startDate = today.subtract(const Duration(days: 365));
+          endDate = endOfToday;
+          break;
+        case 'Year':
+          startDate = DateTime(_selectedYear, 1, 1);
+          final yEnd = DateTime(_selectedYear, 12, 31, 23, 59, 59);
+          endDate = yEnd.isAfter(endOfToday) ? endOfToday : yEnd;
+          break;
+        case 'Custom':
+          startDate = _customStartDate == null
+              ? null
+              : DateTime(
+                  _customStartDate!.year,
+                  _customStartDate!.month,
+                  _customStartDate!.day,
+                );
+          endDate = _customEndDate == null
+              ? null
+              : DateTime(
+                  _customEndDate!.year,
+                  _customEndDate!.month,
+                  _customEndDate!.day,
+                  23,
+                  59,
+                  59,
+                );
+          break;
+        case 'All Time':
+          return !date.isAfter(endOfToday);
       }
-      if (startDate == null || endDate == null) return true;
-      return !(date.isBefore(startDate) || date.isAfter(endDate));
+      if (startDate != null && date.isBefore(startDate)) return false;
+      if (endDate != null && date.isAfter(endDate)) return false;
+      return true;
     }).toList();
 
     // 2. 라운지 방문 기록만 필터링
@@ -159,16 +191,15 @@ class _LoungeStatsScreenState extends State<LoungeStatsScreen> {
   Widget build(BuildContext context) {
     Localizations.maybeLocaleOf(context);
     final totalLoungeVisits = _loungeVisitsInPeriod.length;
-    var averageRating = 0.0;
-    if (totalLoungeVisits > 0) {
-      final sum = _processedData.fold(
-        0.0,
-        (sum, item) =>
-            sum +
-            ((item['avgRating'] as double) * (item['visitCount'] as int)),
-      );
-      averageRating = sum / totalLoungeVisits;
-    }
+    // Visits without a rating are not zero-star visits.
+    final ratings = [
+      for (final visit in _loungeVisitsInPeriod)
+        if (((visit['entry'] as AirportVisitEntry).loungeRating ?? 0) > 0)
+          (visit['entry'] as AirportVisitEntry).loungeRating!,
+    ];
+    final averageRating = ratings.isEmpty
+        ? 0.0
+        : ratings.fold(0.0, (sum, r) => sum + r) / ratings.length;
 
     return SingleChildScrollView(
       key: const ValueKey('lounge-stats-list'),
@@ -211,7 +242,10 @@ class _LoungeStatsScreenState extends State<LoungeStatsScreen> {
     final picked = await showAppDateRangePicker(
       context: context,
       firstDate: DateTime(2000),
-      lastDate: DateTime.now(),
+      lastDate: DateTime(DateTime.now().year + 10, 12, 31),
+      initialDateRange: _customStartDate != null && _customEndDate != null
+          ? DateTimeRange(start: _customStartDate!, end: _customEndDate!)
+          : null,
     );
     if (picked != null && mounted) {
       setState(() {
@@ -232,6 +266,13 @@ class _LoungeStatsScreenState extends State<LoungeStatsScreen> {
     final ratio = _totalAirportVisitsInPeriod > 0
         ? visits / _totalAirportVisitsInPeriod * 100
         : 0.0;
+    final timedVisits = _loungeVisitsInPeriod
+        .where(
+          (v) =>
+              ((v['entry'] as AirportVisitEntry).loungeDurationInMinutes ?? 0) >
+              0,
+        )
+        .length;
     Widget item(String label, String value) => Expanded(
       child: Column(
         children: [
@@ -311,7 +352,9 @@ class _LoungeStatsScreenState extends State<LoungeStatsScreen> {
                 item(
                   'Average Duration',
                   _duration(
-                    visits > 0 ? _totalLoungeDurationInPeriod / visits : 0,
+                    timedVisits > 0
+                        ? _totalLoungeDurationInPeriod / timedVisits
+                        : 0,
                   ),
                 ),
               ],
@@ -545,12 +588,15 @@ class _LoungeStatsScreenState extends State<LoungeStatsScreen> {
 
   Widget _buildYearlyTrend() {
     final airports = Provider.of<AirportProvider>(context, listen: false);
-    final first = DateTime.now().year - 9;
+    final now = DateTime.now();
+    final endOfToday = DateTime(now.year, now.month, now.day, 23, 59, 59);
+    final first = now.year - 9;
     final counts = List.filled(10, 0);
     for (final airport in airports.allAirports) {
       for (final entry in airports.getVisitEntries(airport.iataCode)) {
-        final year = entry.date?.year;
-        if (!entry.isLoungeUsed || year == null) continue;
+        final d = entry.date;
+        if (!entry.isLoungeUsed || d == null || d.isAfter(endOfToday)) continue;
+        final year = d.year;
         if (year >= first && year <= first + 9) counts[year - first]++;
       }
     }

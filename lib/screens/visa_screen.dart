@@ -1,6 +1,7 @@
 // lib/screens/visa_screen.dart
 
 import 'package:flutter/material.dart';
+import 'package:jidoapp/models/country_model.dart';
 import 'package:jidoapp/utils/app_date_picker.dart';
 import 'package:jidoapp/l10n/app_localizations.dart';
 import 'package:jidoapp/models/user_visa_model.dart';
@@ -18,6 +19,7 @@ class VisaScreen extends StatefulWidget {
 class _VisaScreenState extends State<VisaScreen> {
   final _formKey = GlobalKey<FormState>();
   final _visaCountryController = TextEditingController();
+  final _visaCountryFocus = FocusNode();
   final _visaTypeController = TextEditingController();
   final _visaExpiryController = TextEditingController();
   final _visaNoteController = TextEditingController();
@@ -28,10 +30,19 @@ class _VisaScreenState extends State<VisaScreen> {
   @override
   void dispose() {
     _visaCountryController.dispose();
+    _visaCountryFocus.dispose();
     _visaTypeController.dispose();
     _visaExpiryController.dispose();
     _visaNoteController.dispose();
     super.dispose();
+  }
+
+  List<Country> _rawCountriesOf(CountryProvider provider) {
+    try {
+      return provider.rawCountries;
+    } on NoSuchMethodError {
+      return provider.allCountries;
+    }
   }
 
   @override
@@ -40,7 +51,37 @@ class _VisaScreenState extends State<VisaScreen> {
     return Scaffold(
       backgroundColor: Colors.grey[50],
       body: SafeArea(
-        child: _buildMyVisasContent(context),
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 8, 8, 4),
+              child: Row(
+                children: [
+                  const SizedBox(
+                    width: 48,
+                    child: BackButton(color: Colors.black87),
+                  ),
+                  Expanded(
+                    child: Text(
+                      tr('My Visas'),
+                      textAlign: TextAlign.center,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 0.5,
+                        color: Colors.black87,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 48),
+                ],
+              ),
+            ),
+            Expanded(child: _buildMyVisasContent(context)),
+          ],
+        ),
       ),
     );
   }
@@ -51,29 +92,14 @@ class _VisaScreenState extends State<VisaScreen> {
         if (countryProvider.isLoading) {
           return const Center(child: CircularProgressIndicator(color: _mintColor));
         }
-        final countryNames = countryProvider.allCountries.map((c) => c.name).toList();
+        final countryNames = _rawCountriesOf(countryProvider).map((c) => c.name).toList();
         final userVisas = visaProvider.visas;
 
         return SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(20, 10, 20, 40),
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 40),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // Inline Header Replacement for AppBar
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 16.0),
-                child: Center(
-                  child:  Text(
-                    tr('My Visas'),
-                    style: TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: 0.5,
-                        color: Colors.black87
-                    ),
-                  ),
-                ),
-              ),
               _buildUserVisaInputSection(context, countryNames),
               const SizedBox(height: 30),
 
@@ -149,26 +175,20 @@ class _VisaScreenState extends State<VisaScreen> {
                   if (textEditingValue.text.isEmpty) {
                     return const Iterable<String>.empty();
                   }
-                  return countryNames.where((String option) {
-                    return option.toLowerCase().contains(textEditingValue.text.toLowerCase());
-                  });
+                  return countryNames.where((String option) =>
+                      AppLocale.instance.matchesCountry(option, textEditingValue.text));
                 },
-                onSelected: (String selection) {
-                  _visaCountryController.text = selection;
-                },
+                textEditingController: _visaCountryController,
+                focusNode: _visaCountryFocus,
+                displayStringForOption: tr,
                 fieldViewBuilder: (context, fieldController, focusNode, onFieldSubmitted) {
-                  if (_visaCountryController != fieldController) {
-                    WidgetsBinding.instance.addPostFrameCallback((_) {
-                      fieldController.text = _visaCountryController.text;
-                    });
-                  }
                   return TextFormField(
                     controller: fieldController,
                     focusNode: focusNode,
                     decoration: _inputDecoration('Country', Icons.flag_rounded),
                     validator: (value) {
                       if (value == null || value.isEmpty) return tr('Please enter a country');
-                      if (!countryNames.contains(value)) return tr('Please select a valid country');
+                      if (_countryNamed(value, countryNames) == null) return tr('Please select a valid country');
                       return null;
                     },
                   );
@@ -189,7 +209,7 @@ class _VisaScreenState extends State<VisaScreen> {
                 decoration: _inputDecoration('Expiry Date', Icons.event_available_rounded),
                 readOnly: true,
                 onTap: _selectExpiryDate,
-                validator: (value) => (value == null || value.isEmpty) ? 'Please select an expiry date' : null,
+                validator: (value) => (value == null || value.isEmpty) ? tr('Please select an expiry date') : null,
               ),
               const SizedBox(height: 16),
 
@@ -203,7 +223,7 @@ class _VisaScreenState extends State<VisaScreen> {
 
               // Save Button
               ElevatedButton(
-                onPressed: _saveUserVisa,
+                onPressed: () => _saveUserVisa(countryNames),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: _mintColor,
                   foregroundColor: Colors.white,
@@ -256,8 +276,8 @@ class _VisaScreenState extends State<VisaScreen> {
     DateTime? picked = await showAppDatePicker(
       context: context,
       initialDate: DateTime.now(),
-      firstDate: DateTime.now().subtract(const Duration(days: 365 * 10)),
-      lastDate: DateTime.now().add(const Duration(days: 365 * 20)),
+      firstDate: DateTime(1950),
+      lastDate: DateTime(2100),
       builder: (context, child) {
         return Theme(
           data: Theme.of(context).copyWith(
@@ -270,17 +290,25 @@ class _VisaScreenState extends State<VisaScreen> {
         );
       },
     );
-    if (picked != null) {
+    if (picked != null && mounted) {
       setState(() {
         _visaExpiryController.text = "${picked.year}-${picked.month.toString().padLeft(2, '0')}-${picked.day.toString().padLeft(2, '0')}";
       });
     }
   }
 
-  void _saveUserVisa() {
+  /// 입력한 이름(영어 또는 화면 언어)에 맞는 나라의 저장용 영어 이름.
+  String? _countryNamed(String text, List<String> countryNames) {
+    for (final name in countryNames) {
+      if (name == text || tr(name) == text) return name;
+    }
+    return null;
+  }
+
+  void _saveUserVisa(List<String> countryNames) {
     if (_formKey.currentState!.validate()) {
       final newVisa = UserVisaInfo(
-        country: _visaCountryController.text,
+        country: _countryNamed(_visaCountryController.text, countryNames)!,
         visaType: _visaTypeController.text,
         expiryDate: _visaExpiryController.text,
         note: _visaNoteController.text,

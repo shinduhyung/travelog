@@ -4,6 +4,11 @@ import 'package:flutter/material.dart';
 import 'package:jidoapp/widgets/notices/design_coach.dart';
 import 'package:jidoapp/services/subscription_service.dart';
 import 'package:flutter/services.dart';
+import 'package:jidoapp/flight_plus/flight_detail.dart';
+import 'package:jidoapp/flight_plus/flight_plus.dart';
+import 'package:jidoapp/flight_plus/flight_tools.dart';
+import 'package:jidoapp/flight_plus/next_flight_card.dart';
+import 'package:jidoapp/flight_plus/passport_stats.dart';
 import 'package:jidoapp/l10n/app_localizations.dart';
 import 'dart:typed_data';
 import 'package:jidoapp/screens/airlines_list_screen.dart';
@@ -79,15 +84,18 @@ class _FlightsMenuScreenState extends State<FlightsMenuScreen>
   void initState() {
     super.initState();
     FlightDesignPrefs.load();
+    if (kFlightPlus) FlightExtras.instance.load();
 
     _lineAnimationController = AnimationController(
       vsync: this,
       duration: const Duration(seconds: 3),
-    )..repeat();
+    );
     _gradientOffset =
         Tween<double>(begin: 0.0, end: 1.0).animate(_lineAnimationController!)
           ..addListener(() {
-            if (mounted) {
+            if (mounted &&
+                _mappedRoutes.isNotEmpty &&
+                FlightDesignPrefs.shownMenu != FlightMenuStyle.globe) {
               setState(() {});
             }
           });
@@ -128,16 +136,32 @@ class _FlightsMenuScreenState extends State<FlightsMenuScreen>
 
       final airlineProvider = context.read<AirlineProvider>();
       final airportProvider = context.read<AirportProvider>();
+      final airportMap = {
+        for (final a in airportProvider.allAirports) a.iataCode: a,
+      };
+      final now = DateTime.now();
+      final flownLogs = airlineProvider.allFlightLogs
+          .where(
+            (log) =>
+                !log.isCanceled &&
+                !LoggedFlight(log, airportMap).timing.isUpcoming(now),
+          )
+          .toList();
 
       // 2. 분리된 파일(FlightsShare)의 기능을 호출하여 공유를 시작합니다.
       await FlightsShare.share(
         context: context,
         mapImage: mapImage,
-        allLogs: airlineProvider.allFlightLogs,
+        allLogs: flownLogs,
         allAirports: airportProvider.allAirports,
       );
     } catch (e) {
       debugPrint("Flights Menu Share Error: $e");
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(tr('Failed to generate share image: $e'))),
+        );
+      }
     } finally {
       if (mounted) {
         setState(() => _isSharing = false);
@@ -172,10 +196,21 @@ class _FlightsMenuScreenState extends State<FlightsMenuScreen>
     double lat2 = end.latitudeInRad;
     double lon2 = end.longitudeInRad;
     double d = math.acos(
-      math.sin(lat1) * math.sin(lat2) +
-          math.cos(lat1) * math.cos(lat2) * math.cos(lon2 - lon1),
+      (math.sin(lat1) * math.sin(lat2) +
+              math.cos(lat1) * math.cos(lat2) * math.cos(lon2 - lon1))
+          .clamp(-1.0, 1.0),
     );
     if (d < 0.01) return [start, end];
+    if ((math.pi - d).abs() < .001) {
+      final dLon = ((end.longitude - start.longitude + 540) % 360) - 180;
+      return [
+        for (int i = 0; i <= steps; i++)
+          LatLng(
+            start.latitude + (end.latitude - start.latitude) * (i / steps),
+            ((start.longitude + dLon * (i / steps) + 540) % 360) - 180,
+          ),
+      ];
+    }
     List<LatLng> points = [];
     for (int i = 0; i <= steps; i++) {
       double f = i / steps;
@@ -212,19 +247,42 @@ class _FlightsMenuScreenState extends State<FlightsMenuScreen>
     if (splitIndex == -1) return [allPoints];
     final List<LatLng> segment1 = allPoints.sublist(0, splitIndex + 1);
     final List<LatLng> segment2 = allPoints.sublist(splitIndex + 1);
-    final lastLon = segment1.last.longitude;
-    final boundaryLon1 = lastLon > 0 ? 180.0 : -180.0;
-    segment1.last = LatLng(segment1.last.latitude, boundaryLon1);
-    final firstLon = segment2.first.longitude;
-    final boundaryLon2 = firstLon > 0 ? 180.0 : -180.0;
-    segment2.insert(0, LatLng(segment2.first.latitude, boundaryLon2));
+    // Both halves run to the date line, at the latitude where it is crossed.
+    final last = segment1.last, first = segment2.first;
+    final boundaryLon = last.longitude > 0 ? 180.0 : -180.0;
+    final before = (boundaryLon - last.longitude).abs();
+    final after = (-boundaryLon - first.longitude).abs();
+    final t = before + after == 0 ? 0.0 : before / (before + after);
+    final lat = last.latitude + (first.latitude - last.latitude) * t;
+    segment1.add(LatLng(lat, boundaryLon));
+    segment2.insert(0, LatLng(lat, -boundaryLon));
     return [segment1, segment2];
   }
+
+  /// What the drawn routes were built from. Flights also change in other tabs
+  /// and when the server copy arrives, so a new value redraws them.
+  int? _mapSignature;
+
+  int _signatureOf(AirlineProvider airlines, AirportProvider airports) =>
+      Object.hashAll([
+        airports.allAirports.length,
+        for (final airline in airlines.airlines)
+          for (final log in airline.logs)
+            Object.hash(
+              log.id,
+              log.departureIata,
+              log.arrivalIata,
+              log.date,
+              log.times,
+              log.isCanceled,
+            ),
+      ]);
 
   void _prepareMapData() {
     if (!mounted) return;
     final airlineProvider = context.read<AirlineProvider>();
     final airportProvider = context.read<AirportProvider>();
+    _mapSignature = _signatureOf(airlineProvider, airportProvider);
 
     if (airlineProvider.allFlightLogs.isEmpty ||
         airportProvider.allAirports.isEmpty) {
@@ -243,9 +301,12 @@ class _FlightsMenuScreenState extends State<FlightsMenuScreen>
     };
 
     final allLogs = airlineProvider.allFlightLogs;
+    final now = DateTime.now();
 
     final Map<String, List<FlightLog>> groupedRoutes = {};
     for (final log in allLogs) {
+      if (log.isCanceled) continue;
+      if (LoggedFlight(log, _airportMap).timing.isUpcoming(now)) continue;
       final depIata = log.departureIata;
       final arrIata = log.arrivalIata;
       if (depIata != null &&
@@ -318,6 +379,32 @@ class _FlightsMenuScreenState extends State<FlightsMenuScreen>
     }
   }
 
+  LoggedFlight? _next;
+  Object? _nextSeen;
+
+  /// The next flight. This screen redraws on every frame of the map, so the
+  /// logs are only searched again when they change or ten seconds have passed.
+  LoggedFlight? _nextFlight(AirlineProvider airlines, AirportProvider airports) {
+    if (!kFlightPlus) return null;
+    final now = DateTime.now();
+    final logs = airlines.allFlightLogs;
+    final seen = Object.hash(
+      now.millisecondsSinceEpoch ~/ 10000,
+      airports.allAirports.length,
+      Object.hashAll([
+        for (final l in logs)
+          Object.hash(l.id, l.date, l.scheduledDepartureTime, l.scheduledArrivalTime, l.delay, l.isCanceled, l.departureIata, l.arrivalIata),
+      ]),
+    );
+    if (seen != _nextSeen) {
+      _nextSeen = seen;
+      _next = nextFlightOf(logs, {
+        for (final a in airports.allAirports) a.iataCode: a,
+      }, now);
+    }
+    return _next;
+  }
+
   /// Opens a screen and redraws the routes afterwards: flights may have changed.
   Future<void> _open(Widget screen) async {
     await Navigator.push(context, MaterialPageRoute(builder: (_) => screen));
@@ -338,6 +425,17 @@ class _FlightsMenuScreenState extends State<FlightsMenuScreen>
         return _HubSetupSheet(airportProvider: airportProvider);
       },
     );
+  }
+
+  void _syncMapAnimation(FlightMenuStyle style, bool hasRoutes) {
+    final controller = _lineAnimationController;
+    if (controller == null) return;
+    final shouldAnimate = hasRoutes && style != FlightMenuStyle.globe;
+    if (shouldAnimate && !controller.isAnimating) {
+      controller.repeat();
+    } else if (!shouldAnimate && controller.isAnimating) {
+      controller.stop();
+    }
   }
 
   @override
@@ -382,27 +480,44 @@ class _FlightsMenuScreenState extends State<FlightsMenuScreen>
                   return const Center(child: CircularProgressIndicator());
                 }
 
-                if (_isMapLoading) {
+                if (_isMapLoading ||
+                    _mapSignature !=
+                        _signatureOf(airlineProvider, airportProvider)) {
                   WidgetsBinding.instance.addPostFrameCallback((_) {
-                    if (mounted && _isMapLoading) _prepareMapData();
+                    if (mounted) _prepareMapData();
                   });
                 }
 
+                final now = DateTime.now();
+                final airportMap = _airportMap.isNotEmpty
+                    ? _airportMap
+                    : {
+                        for (final a in airportProvider.allAirports)
+                          a.iataCode: a,
+                      };
+
+                // 현재 보이는 로그들 (취소된 비행 및 미래 예정 비행 제외)
+                final visibleLogs = airlineProvider.allFlightLogs
+                    .where(
+                      (log) =>
+                          !log.isCanceled &&
+                          !LoggedFlight(log, airportMap).timing.isUpcoming(now),
+                    )
+                    .toList();
+                _syncMapAnimation(style, visibleLogs.isNotEmpty && _mappedRoutes.isNotEmpty);
+
                 // 총 비행 횟수 (숨김 처리 반영)
-                final int flightCount = airlineProvider.allFlightLogs.fold(
+                final int flightCount = visibleLogs.fold(
                   0,
                   (sum, log) => sum + log.times,
                 );
 
-                // 현재 보이는 로그들
-                final visibleLogs = airlineProvider.allFlightLogs.toList();
-
                 // ⭐️ [추가] 방문한 공항 수 계산 (숨김 로그 제외)
                 final visitedAirportCodes = <String>{};
                 for (var log in visibleLogs) {
-                  if (log.departureIata != null)
+                  if (isAirportCode(log.departureIata))
                     visitedAirportCodes.add(log.departureIata!);
-                  if (log.arrivalIata != null)
+                  if (isAirportCode(log.arrivalIata))
                     visitedAirportCodes.add(log.arrivalIata!);
                 }
                 final int visitedAirportsCount = visitedAirportCodes.length;
@@ -581,7 +696,7 @@ class _FlightsMenuScreenState extends State<FlightsMenuScreen>
                   if (from != null && to != null) routes.add((from, to));
                 }
 
-                final totals = FlightTotals.of(visibleLogs, _airportMap);
+                final totals = FlightTotals.of(visibleLogs, airportMap);
 
                 var topAirlineCode = '-';
                 for (final log in visibleLogs) {
@@ -619,11 +734,34 @@ class _FlightsMenuScreenState extends State<FlightsMenuScreen>
                   onDesign: _pickDesign,
                 );
 
+                final next = _nextFlight(airlineProvider, airportProvider);
+                final nextView = next == null
+                    ? null
+                    : FlightView(
+                        log: next.log,
+                        airline: airlineOfLog(
+                          next.log,
+                          airlineProvider.airlines,
+                        ),
+                        from: next.from,
+                        to: next.to,
+                      );
+                Widget? ticket(FlightMenuStyle style) => next == null
+                    ? null
+                    : NextFlightCard(
+                        style: style,
+                        flight: next,
+                        view: nextView!,
+                        now: DateTime.now(),
+                        onTap: () => _open(FlightDetailScreen(log: next.log)),
+                      );
+
                 _preview = (context, previewStyle) => _page(
                   previewStyle,
                   FlightsMenuView(
                     style: previewStyle,
                     data: menu,
+                    next: ticket(previewStyle),
                     // Still maps: ten live ones would be heavy.
                     map: (look, height) => CustomPaint(
                       size: Size.infinite,
@@ -650,6 +788,7 @@ class _FlightsMenuScreenState extends State<FlightsMenuScreen>
                   FlightsMenuView(
                     style: style,
                     data: menu,
+                    next: ticket(style),
                     designKey: DesignCoach.flights.key,
                     map: (look, height) => Screenshot(
                       controller: _mapScreenshotController,

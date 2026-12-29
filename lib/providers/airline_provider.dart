@@ -6,15 +6,19 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
+import 'package:jidoapp/flight_plus/flight_tools.dart';
 import 'package:jidoapp/models/airline_model.dart';
 import 'package:jidoapp/models/airport_model.dart';
 import 'package:jidoapp/providers/airport_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 // Firebase Imports
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:jidoapp/services/user_doc_loader.dart';
+import 'package:jidoapp/services/user_records.dart';
+import 'package:jidoapp/utils/record_loading.dart';
+import 'package:jidoapp/utils/record_merge.dart';
+import 'package:jidoapp/utils/airline_merge.dart';
 
 class FlightScatterPlotPoint {
   final FlightLog flight;
@@ -81,6 +85,7 @@ const Map<String, String> airlineAlliances = {
 
   // OneWorld
   "ASA": "OneWorld", // Alaska Airlines
+  "ALK": "OneWorld", // SriLankan Airlines
   "AAL": "OneWorld", // American Airlines
   "BAW": "OneWorld", // British Airways
   "CPA": "OneWorld", // Cathay Pacific
@@ -110,6 +115,71 @@ const _sharedCodeMembers = {
   'THY': 'TK',
 };
 
+/// Preferred IATA carrier when multiple airlines share an ICAO (code3) code.
+const _code3Owners = {
+  ..._sharedCodeMembers,
+  'ABL': 'BX', // Air Busan
+  'ARE': 'LA', // LATAM Colombia
+  'AWQ': 'QZ', // Indonesia AirAsia
+  'AZW': 'UM', // Air Zimbabwe
+  'BHA': 'U4', // Buddha Air
+  'COA': 'CO', // Continental Airlines
+  'KNE': 'XY', // Flynas
+  'LDA': 'LW', // Lauda Europe
+  'LNI': 'JT', // Lion Air
+  'MXD': 'OD', // Batik Air Malaysia
+  'PAL': 'PR', // Philippine Airlines
+  'PGT': 'PC', // Pegasus Airlines
+  'ROU': 'RV', // Air Canada Rouge
+  'SKW': 'OO', // SkyWest Airlines
+  'TAI': 'TA', // Avianca El Salvador
+  'TOK': 'BV', // Toki Air
+  'TUI': 'X3', // TUI fly Deutschland
+  'VRE': 'HF', // Air Côte d'Ivoire
+};
+
+int _code3Rank(Airline a, String? ownerCode) {
+  var score = 0;
+  if (ownerCode != null && a.code == ownerCode) score += 100;
+  if (a.code.length == 2 && a.code != 'N/A') score += 10;
+  if (RegExp(r'^[A-Z]{2}$').hasMatch(a.code)) score += 5;
+  if (a.airlineType == 'FSC' || a.airlineType == 'LCC') score += 3;
+  return score;
+}
+
+/// Resolves a 3-letter ICAO [code3] to the preferred active carrier.
+Airline? airlineWithCode3(Iterable<Airline> airlines, String code3) {
+  final upper = code3.toUpperCase();
+  final owner = _code3Owners[upper];
+  Airline? best;
+  var bestScore = -1;
+  for (final a in airlines) {
+    if (a.code3?.toUpperCase() != upper) continue;
+    final score = _code3Rank(a, owner);
+    if (best == null || score > bestScore) {
+      best = a;
+      bestScore = score;
+    }
+  }
+  return best;
+}
+
+/// Lookup map from 3-letter ICAO code to the preferred carrier.
+Map<String, Airline> airlinesByCode3(Iterable<Airline> airlines) {
+  final out = <String, Airline>{};
+  final scores = <String, int>{};
+  for (final a in airlines) {
+    final c3 = a.code3?.toUpperCase();
+    if (c3 == null || c3.isEmpty) continue;
+    final score = _code3Rank(a, _code3Owners[c3]);
+    if (!out.containsKey(c3) || score > scores[c3]!) {
+      out[c3] = a;
+      scores[c3] = score;
+    }
+  }
+  return out;
+}
+
 /// The alliance this airline belongs to, or null.
 String? allianceOf(Airline airline) {
   final member = _sharedCodeMembers[airline.code3];
@@ -119,8 +189,7 @@ String? allianceOf(Airline airline) {
 
 enum TimeType { departure, arrival, inFlight }
 
-class AirlineProvider with ChangeNotifier {
-  final FirebaseFirestore _firestore = FirebaseFirestore.instance;
+class AirlineProvider with ChangeNotifier, RecordLoading {
   final FirebaseAuth _auth = FirebaseAuth.instance;
 
   bool _isLoading = true;
@@ -134,17 +203,22 @@ class AirlineProvider with ChangeNotifier {
   List<Itinerary> get itineraries => _itineraries;
 
   List<FlightLog> get allFlightLogs {
+    final itineraryMap = {for (final i in _itineraries) i.id: i};
     List<FlightLog> logs = [];
     for (var airline in _airlines) {
       logs.addAll(airline.logs.map((log) {
+        var ticketPrice = log.ticketPrice;
+        var isMileageTicket = log.isMileageTicket;
+        var vat = log.vat;
+        var bookingDate = log.bookingDate;
         if (log.itineraryId != null) {
-          try {
-            final itinerary = _itineraries.firstWhere((i) => i.id == log.itineraryId);
-            log.ticketPrice = itinerary.ticketPrice;
-            log.isMileageTicket = itinerary.isMileageTicket;
-            log.vat = itinerary.vat;
-            log.bookingDate = itinerary.bookingDate;
-          } catch (e) { }
+          final itinerary = itineraryMap[log.itineraryId];
+          if (itinerary != null) {
+            ticketPrice = itinerary.ticketPrice;
+            isMileageTicket = itinerary.isMileageTicket;
+            vat = itinerary.vat;
+            bookingDate = itinerary.bookingDate;
+          }
         }
 
         return FlightLog(
@@ -160,11 +234,11 @@ class AirlineProvider with ChangeNotifier {
           scheduledArrivalTime: log.scheduledArrivalTime,
           aircraft: log.aircraft,
           seatClass: log.seatClass,
-          ticketPrice: log.ticketPrice,
-          vat: log.vat,
-          isMileageTicket: log.isMileageTicket,
+          ticketPrice: ticketPrice,
+          vat: vat,
+          isMileageTicket: isMileageTicket,
           mileageAirline: log.mileageAirline,
-          bookingDate: log.bookingDate,
+          bookingDate: bookingDate,
           duration: log.duration,
           delay: log.delay,
           isCanceled: log.isCanceled,
@@ -186,8 +260,8 @@ class AirlineProvider with ChangeNotifier {
       }));
     }
     logs.sort((a, b) {
-      final dateA = DateTime.tryParse(a.date);
-      final dateB = DateTime.tryParse(b.date);
+      final dateA = _parseFlexibleDate(a.date);
+      final dateB = _parseFlexibleDate(b.date);
       if (dateA == null && dateB == null) return 0;
       if (dateA == null) return 1;
       if (dateB == null) return -1;
@@ -260,155 +334,139 @@ class AirlineProvider with ChangeNotifier {
     return purchaseList;
   }
 
+  late final Future<void> _firstLoad;
+
   AirlineProvider() {
-    _initializeData();
+    _firstLoad = _initializeData();
   }
 
-  String _extractAirlineCode(String flightNumber) {
+  /// 편명 앞의 항공사 코드. 편명 형식이 아니면(예: 'Unknown') 'N/A'.
+  @visibleForTesting
+  static String extractAirlineCode(String flightNumber) {
     final cleanFlightNumber = flightNumber.toUpperCase().replaceAll(' ', '');
-    final regex = RegExp(r'^([A-Z0-9]{2,3})');
-    final match = regex.firstMatch(cleanFlightNumber);
-    return match?.group(1) ?? 'N/A';
+    final regex = RegExp(r'^([A-Z]{3}|[A-Z][A-Z0-9]|[0-9][A-Z])(?=\d{1,4}[A-Z]?$)');
+    return regex.firstMatch(cleanFlightNumber)?.group(1) ?? 'N/A';
   }
+
+  /// 편명에서 읽은 코드를 목록의 코드로 맞춘다. 3글자(ICAO)면 2글자 코드로 바꾼다.
+  String _codeFromFlightNumber(String flightNumber, String airlineName) {
+    final code = extractAirlineCode(flightNumber);
+    if (code.length != 3 || code == 'N/A') return code;
+    final (normalizedName, _) = currentAirline(airlineName, '');
+    for (final airline in _airlines) {
+      if (airline.code3 == code &&
+          (airline.name == airlineName || airline.name == normalizedName)) {
+        return airline.code;
+      }
+    }
+    return airlineWithCode3(_airlines, code)?.code ?? code;
+  }
+
+  /// 번들 항공사 목록. 기록을 읽을 때마다 여기서 새로 만든다.
+  List<dynamic> _bundled = const [];
 
   Future<void> _initializeData() async {
     _isLoading = true;
+    beginLoading();
     notifyListeners();
-    final prefs = await SharedPreferences.getInstance();
-    final user = _auth.currentUser;
-
     try {
-      final String airlineJsonStr = await rootBundle.loadString('assets/airlines.json');
-      final List<dynamic> airlineJson = json.decode(airlineJsonStr);
-      // 정적 데이터로 먼저 초기화
-      _airlines = airlineJson.map((json) => Airline.fromJson(json)).toList();
-
-      String? savedAirlinesJson = prefs.getString('saved_airlines_data');
-      String? savedItinerariesJson = prefs.getString('saved_itineraries_data');
-      String? savedConnectionsJson = prefs.getString('saved_flight_connections');
-
-      if (user != null) {
-        try {
-          final doc = await UserDocLoader.instance.load(user.uid);
-          if (doc.exists) {
-            final data = doc.data();
-            if (data != null) {
-              if (data.containsKey('saved_airlines_data')) {
-                savedAirlinesJson = data['saved_airlines_data'];
-                await prefs.setString('saved_airlines_data', savedAirlinesJson!);
-              }
-              if (data.containsKey('saved_itineraries_data')) {
-                savedItinerariesJson = data['saved_itineraries_data'];
-                await prefs.setString('saved_itineraries_data', savedItinerariesJson!);
-              }
-              if (data.containsKey('saved_flight_connections')) {
-                savedConnectionsJson = data['saved_flight_connections'];
-                await prefs.setString('saved_flight_connections', savedConnectionsJson!);
-              }
-              if (savedAirlinesJson == null && prefs.containsKey('saved_airlines_data')) {
-                _saveAllData();
-              }
-            }
-          }
-        } catch (e) {
-          if (kDebugMode) print("Failed to load airline data from server: $e");
-        }
-      }
-
-      if (savedAirlinesJson != null && savedAirlinesJson.isNotEmpty) {
-        final List<dynamic> decodedData = json.decode(savedAirlinesJson);
-        List<Airline> loadedAirlines = decodedData.map((json) => Airline.fromJson(json)).toList();
-
-        for (var loadedAirline in loadedAirlines) {
-          int existingIndex = _airlines.indexWhere((a) =>
-          (a.code != 'N/A' && a.code.isNotEmpty && a.code == loadedAirline.code) ||
-              (a.name == loadedAirline.name)
-          );
-
-          if (existingIndex != -1) {
-            final staticAirline = _airlines[existingIndex];
-
-            // 정적 데이터(JSON)에 있는 code3가 로드된 데이터에 없을 경우 채워넣음
-            final String? mergedCode3 = (loadedAirline.code3 == null || loadedAirline.code3!.isEmpty)
-                ? staticAirline.code3
-                : loadedAirline.code3;
-
-            _airlines[existingIndex] = Airline(
-              name: loadedAirline.name,
-              code: loadedAirline.code == 'N/A' ? staticAirline.code : loadedAirline.code,
-              code3: mergedCode3,
-              themeColorHex: (loadedAirline.themeColorHex == null || loadedAirline.themeColorHex!.isEmpty)
-                  ? staticAirline.themeColorHex
-                  : loadedAirline.themeColorHex,
-              airlineType: (loadedAirline.airlineType == null || loadedAirline.airlineType!.isEmpty)
-                  ? staticAirline.airlineType
-                  : loadedAirline.airlineType,
-              logs: loadedAirline.logs,
-              otherUsages: loadedAirline.otherUsages,
-              rating: loadedAirline.rating,
-              isFavorite: loadedAirline.isFavorite,
-              mileageBalance: loadedAirline.mileageBalance,
-            );
-          } else {
-            _airlines.add(loadedAirline);
-          }
-        }
-      }
-      _airlines.sort((a, b) => a.name.compareTo(b.name));
-
-      if (savedItinerariesJson != null && savedItinerariesJson.isNotEmpty) {
-        final List<dynamic> decodedData = json.decode(savedItinerariesJson);
-        _itineraries = decodedData.map((json) => Itinerary.fromJson(json)).toList();
-      }
-
-      if (savedConnectionsJson != null && savedConnectionsJson.isNotEmpty) {
-        final List<dynamic> decodedData = json.decode(savedConnectionsJson);
-        _flightConnections = decodedData.map((json) => FlightConnection.fromJson(json)).toList();
-      }
-
+      _bundled = json.decode(await rootBundle.loadString('assets/airlines.json')) as List;
+      await _loadRecords();
     } catch (e) {
       if (kDebugMode) print('Error during data initialization: $e');
     }
-
     _isLoading = false;
     notifyListeners();
   }
 
-  Future<void> _saveAllData() async {
+  // 기기 기록을 먼저 읽고, 서버를 읽는 데 성공하면 서버 값으로 바꾼다. 그동안 바꾼 것은
+  // applyLoaded가 읽은 기록 위에 얹는다.
+  Future<void> _loadRecords() async {
     final prefs = await SharedPreferences.getInstance();
-
-    final String airlinesJson = json.encode(_airlines.map((a) => a.toJson()).toList());
-    await prefs.setString('saved_airlines_data', airlinesJson);
-
-    final String connectionsJson = json.encode(_flightConnections.map((c) => c.toJson()).toList());
-    await prefs.setString('saved_flight_connections', connectionsJson);
-
-    final String itinerariesJson = json.encode(_itineraries.map((i) => i.toJson()).toList());
-    await prefs.setString('saved_itineraries_data', itinerariesJson);
-
     final user = _auth.currentUser;
-    if (user != null) {
-      try {
-        await _firestore.collection('users').doc(user.uid).set({
-          'saved_airlines_data': airlinesJson,
-          'saved_flight_connections': connectionsJson,
-          'saved_itineraries_data': itinerariesJson,
-          'lastUpdated': FieldValue.serverTimestamp(),
-        }, SetOptions(merge: true));
-      } catch (e) {
-        if (kDebugMode) print("Failed to save airline data to server: $e");
+    applyLoaded(prefs, () => _readRecords(prefs, null), done: user == null);
+    if (user == null) return;
+    notifyListeners();
+    Map<String, dynamic>? server;
+    try {
+      server = (await UserDocLoader.instance.load(user.uid)).data();
+    } catch (e) {
+      if (kDebugMode) print("Failed to load airline data from server: $e");
+    }
+    applyLoaded(prefs, () => _readRecords(prefs, server));
+  }
+
+  /// await 없이 한 번에 끝나야 한다 (RecordLoading.applyLoaded).
+  void _readRecords(SharedPreferences prefs, Map<String, dynamic>? server) {
+    final values = <String, Object?>{};
+    for (final field in encodeRecords().keys) {
+      values[field] = prefs.getString(field);
+      if (server?[field] case final String text) {
+        values[field] = text;
+        prefs.setString(field, text);
       }
     }
+    decodeRecords(values);
+  }
+
+  @override
+  String get recordsName => 'airline';
+
+  // 기록이 있는 항공사만 저장한다. 나머지는 불러올 때 번들 목록에서 채워진다.
+  @override
+  Map<String, Object?> encodeRecords() => {
+        'saved_airlines_data': json.encode(
+            _airlines.map((a) => a.toJson()).where(airlineJsonHasUserData).toList()),
+        'saved_flight_connections':
+            json.encode(_flightConnections.map((c) => c.toJson()).toList()),
+        'saved_itineraries_data': json.encode(_itineraries.map((i) => i.toJson()).toList()),
+      };
+
+  @override
+  void decodeRecords(Map<String, Object?> values) {
+    List<T> read<T>(String field, T Function(Map<String, dynamic>) parse) {
+      final text = values[field];
+      if (text is! String || text.isEmpty) return [];
+      try {
+        return [for (final item in json.decode(text) as List) parse(item)];
+      } catch (e) {
+        if (kDebugMode) print('Failed to read $field: $e');
+        return [];
+      }
+    }
+
+    _airlines = [for (final item in _bundled) Airline.fromJson(item)];
+    mergeLoadedAirlines(_airlines, read('saved_airlines_data', Airline.fromJson));
+    hideUnusedAirlines(_airlines, _bundled);
+    _airlines.sort((a, b) => a.name.compareTo(b.name));
+    _itineraries = read('saved_itineraries_data', Itinerary.fromJson);
+    _flightConnections = read('saved_flight_connections', FlightConnection.fromJson);
+  }
+
+  @override
+  void saveRecords(Set<String> changed) => _saveAllData();
+
+  Future<void> _saveAllData() async {
+    if (holdSave()) return;
+    final prefs = await SharedPreferences.getInstance();
+    final values = encodeRecords();
+    for (final entry in values.entries) {
+      await prefs.setString(entry.key, entry.value as String);
+    }
+
+    final user = _auth.currentUser;
+    if (user != null) UserRecords.instance.write(user.uid, values);
   }
 
   void addOrUpdateItinerary(Itinerary itinerary) {
-    for (var logId in itinerary.flightLogIds) {
+    for (var i = 0; i < itinerary.flightLogIds.length; i++) {
+      final logId = itinerary.flightLogIds[i];
       FlightLog? logToUpdate = getFlightLogById(logId);
       if (logToUpdate != null) {
         logToUpdate.itineraryId = itinerary.id;
-        logToUpdate.ticketPrice = itinerary.ticketPrice;
+        logToUpdate.ticketPrice = i == 0 ? itinerary.ticketPrice : null;
         logToUpdate.isMileageTicket = itinerary.isMileageTicket;
-        logToUpdate.vat = itinerary.vat;
+        logToUpdate.vat = i == 0 ? itinerary.vat : null;
         logToUpdate.bookingDate = itinerary.bookingDate;
       }
     }
@@ -427,12 +485,25 @@ class AirlineProvider with ChangeNotifier {
     Itinerary? itinerary;
     try {
       itinerary = _itineraries.firstWhere((i) => i.id == itineraryId);
-    } catch(e) { return; }
+    } catch (e) {
+      return;
+    }
 
+    var keptPrice = excludedLogIds.isNotEmpty;
     for (var logId in itinerary.flightLogIds) {
-      if (!excludedLogIds.contains(logId)) {
-        FlightLog? logToUpdate = getFlightLogById(logId);
-        logToUpdate?.itineraryId = null;
+      if (excludedLogIds.contains(logId)) continue;
+      final logToUpdate = getFlightLogById(logId);
+      if (logToUpdate == null) continue;
+      logToUpdate.itineraryId = null;
+      if (!keptPrice) {
+        logToUpdate.ticketPrice = itinerary.ticketPrice;
+        logToUpdate.vat = itinerary.vat;
+        logToUpdate.isMileageTicket = itinerary.isMileageTicket;
+        logToUpdate.bookingDate = itinerary.bookingDate;
+        keptPrice = true;
+      } else if (logToUpdate.ticketPrice == itinerary.ticketPrice) {
+        logToUpdate.ticketPrice = null;
+        logToUpdate.vat = null;
       }
     }
 
@@ -454,71 +525,33 @@ class AirlineProvider with ChangeNotifier {
   void addDetailedFlightLog(String airlineName, FlightLog newLog) {
     final String targetCode = (newLog.airlineCode != null && newLog.airlineCode != 'N/A')
         ? newLog.airlineCode!
-        : _extractAirlineCode(newLog.flightNumber);
+        : _codeFromFlightNumber(newLog.flightNumber, airlineName);
 
-    final airline = _airlines.firstWhere(
-            (a) => (targetCode != 'N/A' && a.code == targetCode) || a.name == airlineName,
-        orElse: () {
-          final newAirline = Airline(name: airlineName, code: targetCode);
-          _airlines.add(newAirline);
-          _airlines.sort((a, b) => a.name.compareTo(b.name));
-          return newAirline;
-        });
+    var airline = findAirlineFor(_airlines, airlineName, targetCode);
+    if (airline == null) {
+      airline = Airline(name: airlineName, code: targetCode);
+      _airlines.add(airline);
+      _airlines.sort((a, b) => a.name.compareTo(b.name));
+    }
 
-    if (newLog.id != null) {
-      final existingLogIndex = airline.logs.indexWhere((log) => log.id == newLog.id);
-      if (existingLogIndex != -1) {
-        airline.logs[existingLogIndex] = newLog;
-      } else {
-        airline.logs.add(newLog);
-      }
-    } else {
-      final existingLogIndex = airline.logs.indexWhere(
-              (log) => log.flightNumber == newLog.flightNumber && log.date == newLog.date);
-      if (existingLogIndex != -1) {
-        final existingLog = airline.logs[existingLogIndex];
-        existingLog.times++;
-        airline.logs[existingLogIndex] = FlightLog(
-          id: existingLog.id,
-          times: existingLog.times,
-          flightNumber: newLog.flightNumber,
-          date: newLog.date,
-          airlineName: airline.name,
-          airlineCode: airline.code,
-          departureIata: newLog.departureIata,
-          arrivalIata: newLog.arrivalIata,
-          scheduledDepartureTime: newLog.scheduledDepartureTime,
-          scheduledArrivalTime: newLog.scheduledArrivalTime,
-          aircraft: newLog.aircraft,
-          seatClass: newLog.seatClass,
-          ticketPrice: newLog.ticketPrice,
-          vat: newLog.vat,
-          isMileageTicket: newLog.isMileageTicket,
-          mileageAirline: newLog.mileageAirline,
-          bookingDate: newLog.bookingDate,
-          duration: newLog.duration,
-          delay: newLog.delay,
-          isCanceled: newLog.isCanceled,
-          departureTerminal: newLog.departureTerminal,
-          departureGate: newLog.departureGate,
-          arrivalTerminal: newLog.arrivalTerminal,
-          arrivalGate: newLog.arrivalGate,
-          ticketPhoto: newLog.ticketPhoto,
-          memo: newLog.memo,
-          photos: newLog.photos,
-          rating: newLog.rating,
-          itineraryId: newLog.itineraryId,
-          upgradePrice: newLog.upgradePrice,
-          isUpgradedWithMiles: newLog.isUpgradedWithMiles,
-          upgradeVat: newLog.upgradeVat,
-          upgradeDate: newLog.upgradeDate,
-          upgradeMileageAirline: newLog.upgradeMileageAirline,
-        );
-      } else {
+    if (airline.name != 'Unknown') {
+      if (newLog.airlineName == null ||
+          newLog.airlineName!.isEmpty ||
+          newLog.airlineName == 'Unknown') {
         newLog.airlineName = airline.name;
-        newLog.airlineCode = airline.code;
-        airline.logs.add(newLog);
       }
+      if (newLog.airlineCode == null ||
+          newLog.airlineCode!.isEmpty ||
+          newLog.airlineCode == 'N/A') {
+        newLog.airlineCode = airline.code;
+      }
+    }
+
+    final existingLogIndex = airline.logs.indexWhere((log) => log.id == newLog.id);
+    if (existingLogIndex != -1) {
+      airline.logs[existingLogIndex] = newLog;
+    } else {
+      airline.logs.add(newLog);
     }
     notifyListeners();
     _saveAllData();
@@ -536,12 +569,6 @@ class AirlineProvider with ChangeNotifier {
     }
     if (oldAirlineContainer != null) {
       oldAirlineContainer.logs.removeAt(oldLogIndex);
-      if (oldAirlineContainer.logs.isEmpty && oldAirlineContainer.rating == 0.0) {
-        final isFavorite = oldAirlineContainer.isFavorite;
-        if (!isFavorite) {
-          _airlines.removeWhere((a) => a.code == oldAirlineContainer!.code && a.name == oldAirlineContainer!.name);
-        }
-      }
     }
     addDetailedFlightLog(updatedLog.airlineName ?? 'Unknown', updatedLog);
   }
@@ -555,13 +582,6 @@ class AirlineProvider with ChangeNotifier {
     }
     airline.logs.removeWhere((log) => log.id == logToRemove.id);
 
-    if (airline.logs.isEmpty && airline.rating == 0.0) {
-      final isFavorite = airline.isFavorite;
-      if (!isFavorite) {
-        _airlines.removeWhere((a) => (a.code != 'N/A' && a.code == airline!.code) || a.name == airline!.name);
-      }
-    }
-
     if (logToRemove.itineraryId != null) {
       try {
         final itinerary = _itineraries.firstWhere((i) => i.id == logToRemove.itineraryId);
@@ -572,6 +592,7 @@ class AirlineProvider with ChangeNotifier {
       } catch (e) { }
     }
     _flightConnections.removeWhere((connection) => connection.flightLogIds.contains(logToRemove.id));
+    FlightExtras.instance.remove(logToRemove);
 
     notifyListeners();
     _saveAllData();
@@ -660,19 +681,63 @@ class AirlineProvider with ChangeNotifier {
     return degrees * pi / 180;
   }
 
+  static DateTime? _parseFlexibleDate(String? raw) {
+    if (raw == null) return null;
+    final s = raw.trim();
+    if (s.isEmpty || s.toLowerCase() == 'unknown' || s == 'N/A') return null;
+    final full = DateTime.tryParse(s);
+    if (full != null) return DateTime(full.year, full.month, full.day);
+    final ym = RegExp(r'^(\d{4})[-/.](\d{1,2})$').firstMatch(s);
+    if (ym != null) {
+      final y = int.parse(ym[1]!), m = int.parse(ym[2]!);
+      if (m >= 1 && m <= 12) return DateTime(y, m, 1);
+    }
+    final yOnly = RegExp(r'^(\d{4})$').firstMatch(s);
+    if (yOnly != null) return DateTime(int.parse(yOnly[1]!), 1, 1);
+    return null;
+  }
+
+  static (int, int)? _parseYearMonth(String? raw) {
+    if (raw == null) return null;
+    final s = raw.trim();
+    if (s.isEmpty || s.toLowerCase() == 'unknown' || s == 'N/A') return null;
+    final full = DateTime.tryParse(s);
+    if (full != null) return (full.year, full.month);
+    final ym = RegExp(r'^(\d{4})[-/.](\d{1,2})$').firstMatch(s);
+    if (ym != null) {
+      final y = int.parse(ym[1]!), m = int.parse(ym[2]!);
+      if (m >= 1 && m <= 12) return (y, m);
+    }
+    return null;
+  }
+
+  static DateTime _endOfToday() {
+    final now = DateTime.now();
+    return DateTime(now.year, now.month, now.day, 23, 59, 59);
+  }
+
+  static bool _isFutureLog(FlightLog log, DateTime endOfToday) {
+    final d = _parseFlexibleDate(log.date);
+    return d != null && d.isAfter(endOfToday);
+  }
+
   List<FlightLog> _filterLogsByDate({DateTime? startDate, DateTime? endDate}) {
     final logs = allFlightLogs;
+    final effectiveEnd = endDate ?? _endOfToday();
     return logs.where((log) {
-      if (log.date == 'Unknown' || log.date.isEmpty || log.isCanceled) {
-        return false;
-      }
-      final logDate = DateTime.tryParse(log.date);
+      if (log.isCanceled) return false;
+      final logDate = _parseFlexibleDate(log.date);
       if (logDate == null) {
+        return startDate == null && endDate == null;
+      }
+      // 날짜만 비교한다. 시작일과 종료일은 둘 다 포함한다.
+      if (startDate != null &&
+          logDate.isBefore(DateTime(startDate.year, startDate.month, startDate.day))) {
         return false;
       }
-      final isAfterStart = startDate == null || logDate.isAfter(startDate.subtract(const Duration(days: 1)));
-      final isBeforeEnd = endDate == null || logDate.isBefore(endDate.add(const Duration(days: 1)));
-      return isAfterStart && isBeforeEnd;
+      return logDate.isBefore(
+        DateTime(effectiveEnd.year, effectiveEnd.month, effectiveEnd.day + 1),
+      );
     }).toList();
   }
 
@@ -742,7 +807,10 @@ class AirlineProvider with ChangeNotifier {
       endDate: endDate,
       airportProvider: airportProvider,
     );
-    final logsWithDistance = results['logs'] as List<Map<String, dynamic>>;
+    // 공항을 몰라 거리가 0인 비행은 최장·최단에서 뺀다.
+    final logsWithDistance = (results['logs'] as List<Map<String, dynamic>>)
+        .where((entry) => (entry['distance'] as double) > 0)
+        .toList();
 
     if (logsWithDistance.isEmpty) {
       return {'longest': null, 'shortest': null};
@@ -795,7 +863,9 @@ class AirlineProvider with ChangeNotifier {
     DateTime? startDate,
     DateTime? endDate,
   }) async {
-    final filteredLogs = _filterLogsByDate(startDate: startDate, endDate: endDate);
+    final filteredLogs = _filterLogsByDate(startDate: startDate, endDate: endDate)
+        .where((log) => parseDuration(log.duration) > 0)
+        .toList();
     if (filteredLogs.isEmpty) {
       return {'longest': null, 'shortest': null};
     }
@@ -853,14 +923,17 @@ class AirlineProvider with ChangeNotifier {
       return {'count': 0, 'period': 'N/A'};
     }
 
+    final endOfToday = _endOfToday();
     final Map<String, int> periodCounts = {};
-    for (var log in logs.where((log) => log.date != 'Unknown' && log.date.isNotEmpty && !log.isCanceled)) {
-      final date = DateTime.tryParse(log.date);
-      if (date != null) {
+    for (var log in logs.where((log) => !log.isCanceled)) {
+      final date = format.pattern == 'yyyy'
+          ? _parseFlexibleDate(log.date)
+          : DateTime.tryParse(log.date);
+      if (date != null && !date.isAfter(endOfToday)) {
         String period;
 
         if (format.pattern == 'yyyy-ww') {
-          final weekNumber = _getWeekNumber(date);
+          final weekNumber = weekNumberOf(date);
           period = '${date.year}-${weekNumber.toString().padLeft(2, '0')}';
         } else {
           period = format.format(date);
@@ -893,11 +966,13 @@ class AirlineProvider with ChangeNotifier {
     return {'count': mostFrequentCount, 'period': mostFrequentPeriod};
   }
 
-  int _getWeekNumber(DateTime date) {
+  @visibleForTesting
+  static int weekNumberOf(DateTime date) {
     final firstDayOfYear = DateTime.utc(date.year, 1, 1);
     final daysOffset = (firstDayOfYear.weekday == DateTime.sunday) ? 6 : firstDayOfYear.weekday - 1;
     final startOfFirstWeek = firstDayOfYear.subtract(Duration(days: daysOffset));
-    final daysSinceFirstWeek = date.difference(startOfFirstWeek).inDays;
+    final daysSinceFirstWeek =
+        DateTime.utc(date.year, date.month, date.day).difference(startOfFirstWeek).inDays;
     return (daysSinceFirstWeek / 7).floor() + 1;
   }
 
@@ -924,16 +999,28 @@ class AirlineProvider with ChangeNotifier {
   }
 
   Future<Map<String, dynamic>> calculateLongestStreakByMonthWithPeriod() async {
-    final validLogs = allFlightLogs.where((log) => log.date != 'Unknown' && !log.isCanceled).toList();
+    final endOfToday = _endOfToday();
+    final validLogs = allFlightLogs.where((log) => !log.isCanceled).toList();
     if (validLogs.isEmpty) return {'count': 0, 'period': ''};
 
-    final uniqueMonths = validLogs
-        .map((log) => DateFormat('yyyy-MM').format(DateTime.parse(log.date)))
-        .toSet()
-        .toList()
-      ..sort();
+    final monthSet = <(int, int)>{};
+    for (final log in validLogs) {
+      final full = DateTime.tryParse(log.date.trim());
+      if (full != null) {
+        if (!full.isAfter(endOfToday)) monthSet.add((full.year, full.month));
+        continue;
+      }
+      final ym = _parseYearMonth(log.date);
+      if (ym != null && !DateTime(ym.$1, ym.$2, 1).isAfter(endOfToday)) {
+        monthSet.add(ym);
+      }
+    }
+    final sortedMonths = monthSet.toList()
+      ..sort((a, b) => a.$1 != b.$1 ? a.$1.compareTo(b.$1) : a.$2.compareTo(b.$2));
 
-    if (uniqueMonths.isEmpty) return {'count': 0, 'period': ''};
+    if (sortedMonths.isEmpty) return {'count': 0, 'period': ''};
+    String fmt((int, int) ym) =>
+        '${ym.$1.toString().padLeft(4, '0')}-${ym.$2.toString().padLeft(2, '0')}';
 
     int maxStreak = 0;
     int currentStreak = 0;
@@ -941,18 +1028,19 @@ class AirlineProvider with ChangeNotifier {
     String longestStreakEndMonth = '';
     String currentStreakStartMonth = '';
 
-    DateTime? previousMonthDate;
+    (int, int)? previousMonth;
 
-    for (int i = 0; i < uniqueMonths.length; i++) {
-      final monthStr = uniqueMonths[i];
-      final currentMonthDate = DateTime.parse('$monthStr-01');
+    for (int i = 0; i < sortedMonths.length; i++) {
+      final current = sortedMonths[i];
+      final monthStr = fmt(current);
 
-      if (previousMonthDate == null) {
+      if (previousMonth == null) {
         currentStreak = 1;
         currentStreakStartMonth = monthStr;
       } else {
-        bool isConsecutive = (currentMonthDate.year == previousMonthDate.year && currentMonthDate.month == previousMonthDate.month + 1) ||
-            (currentMonthDate.year == previousMonthDate.year + 1 && currentMonthDate.month == 1 && previousMonthDate.month == 12);
+        final isConsecutive =
+            (current.$1 == previousMonth.$1 && current.$2 == previousMonth.$2 + 1) ||
+            (current.$1 == previousMonth.$1 + 1 && current.$2 == 1 && previousMonth.$2 == 12);
 
         if (isConsecutive) {
           currentStreak++;
@@ -960,27 +1048,27 @@ class AirlineProvider with ChangeNotifier {
           if (currentStreak > maxStreak) {
             maxStreak = currentStreak;
             longestStreakStartMonth = currentStreakStartMonth;
-            longestStreakEndMonth = DateFormat('yyyy-MM').format(previousMonthDate);
+            longestStreakEndMonth = fmt(previousMonth);
           }
           currentStreak = 1;
           currentStreakStartMonth = monthStr;
         }
       }
 
-      if (i == uniqueMonths.length - 1) {
+      if (i == sortedMonths.length - 1) {
         if (currentStreak > maxStreak) {
           maxStreak = currentStreak;
           longestStreakStartMonth = currentStreakStartMonth;
           longestStreakEndMonth = monthStr;
         }
       }
-      previousMonthDate = currentMonthDate;
+      previousMonth = current;
     }
 
-    if (maxStreak == 0 && uniqueMonths.isNotEmpty) {
+    if (maxStreak == 0 && sortedMonths.isNotEmpty) {
       maxStreak = 1;
-      longestStreakStartMonth = uniqueMonths.first;
-      longestStreakEndMonth = uniqueMonths.first;
+      longestStreakStartMonth = fmt(sortedMonths.first);
+      longestStreakEndMonth = longestStreakStartMonth;
     }
 
     final period = maxStreak > 1 ? '$longestStreakStartMonth ~ $longestStreakEndMonth' : (maxStreak == 1 ? longestStreakStartMonth : '');
@@ -988,14 +1076,18 @@ class AirlineProvider with ChangeNotifier {
   }
 
   Future<Map<String, dynamic>> calculateLongestStreakByYearWithPeriod() async {
-    final validLogs = allFlightLogs.where((log) => log.date != 'Unknown' && !log.isCanceled).toList();
+    final endOfToday = _endOfToday();
+    final validLogs = allFlightLogs.where((log) => !log.isCanceled).toList();
     if (validLogs.isEmpty) return {'count': 0, 'period': ''};
 
-    final uniqueYears = validLogs
-        .map((log) => DateTime.parse(log.date).year)
-        .toSet()
-        .toList()
-      ..sort();
+    final yearSet = <int>{};
+    for (final log in validLogs) {
+      final parsed = _parseFlexibleDate(log.date);
+      if (parsed != null && !parsed.isAfter(endOfToday)) {
+        yearSet.add(parsed.year);
+      }
+    }
+    final uniqueYears = yearSet.toList()..sort();
 
     if (uniqueYears.isEmpty) return {'count': 0, 'period': ''};
 
@@ -1052,12 +1144,22 @@ class AirlineProvider with ChangeNotifier {
       return {'distribution': {}, 'most_frequent': 'N/A', 'count': 0};
     }
 
+    final endOfToday = _endOfToday();
     final Map<String, int> periodCounts = {};
     final format = DateFormat(pattern);
 
-    for (var log in logs.where((log) => log.date != 'Unknown' && log.date.isNotEmpty && !log.isCanceled)) {
-      final date = DateTime.tryParse(log.date);
-      if (date != null) {
+    for (var log in logs.where((log) => !log.isCanceled)) {
+      DateTime? date;
+      if (pattern == 'yyyy') {
+        date = _parseFlexibleDate(log.date);
+      } else if (pattern == 'MMMM') {
+        final ym = _parseYearMonth(log.date);
+        date = DateTime.tryParse(log.date.trim()) ??
+            (ym != null ? DateTime(ym.$1, ym.$2, 1) : null);
+      } else {
+        date = DateTime.tryParse(log.date.trim());
+      }
+      if (date != null && !date.isAfter(endOfToday)) {
         String period = format.format(date);
         periodCounts[period] = (periodCounts[period] ?? 0) + log.times;
       }
@@ -1082,9 +1184,10 @@ class AirlineProvider with ChangeNotifier {
       return {'distribution': {}, 'most_frequent': 'N/A', 'count': 0};
     }
 
+    final endOfToday = _endOfToday();
     final Map<int, int> hourlyCounts = {for (var i = 0; i < 24; i++) i: 0};
 
-    for (var log in logs.where((log) => !log.isCanceled)) {
+    for (var log in logs.where((log) => !log.isCanceled && !_isFutureLog(log, endOfToday))) {
       if (timeType == TimeType.inFlight) {
         final depTimeStr = log.scheduledDepartureTime;
         final arrTimeStr = log.scheduledArrivalTime;
@@ -1094,7 +1197,16 @@ class AirlineProvider with ChangeNotifier {
           if (depParts.length == 2 && arrParts.length == 2) {
             final startHour = int.tryParse(depParts[0]);
             final endHour = int.tryParse(arrParts[0]);
-            if (startHour != null && endHour != null) {
+            final startMinute = int.tryParse(depParts[1]);
+            final flightMinutes = parseDuration(log.duration);
+            if (startHour != null && startMinute != null && flightMinutes > 0) {
+              // 출발·도착 시각은 각자 현지 시각이라 빼면 시차만큼 틀린다. 비행시간을
+              // 알면 출발지 시각에 더해 센다.
+              final end = startHour * 60 + startMinute + flightMinutes;
+              for (int h = startHour; h * 60 < end && h < startHour + 24; h++) {
+                hourlyCounts[h % 24] = (hourlyCounts[h % 24] ?? 0) + log.times;
+              }
+            } else if (startHour != null && endHour != null) {
               if (startHour <= endHour) {
                 for (int h = startHour; h < endHour; h++) {
                   hourlyCounts[h] = (hourlyCounts[h] ?? 0) + log.times;
@@ -1160,7 +1272,14 @@ class AirlineProvider with ChangeNotifier {
   }
 
   Future<Map<String, int>> getDurationDistributionStats() async {
-    final logs = allFlightLogs.where((log) => !log.isCanceled && log.duration != null && log.duration != 'Unknown');
+    final endOfToday = _endOfToday();
+    final logs = allFlightLogs.where(
+      (log) =>
+          !log.isCanceled &&
+          !_isFutureLog(log, endOfToday) &&
+          log.duration != null &&
+          log.duration != 'Unknown',
+    );
 
     final Map<String, int> distribution = {
       '~1h': 0,
@@ -1193,7 +1312,10 @@ class AirlineProvider with ChangeNotifier {
   }
 
   Future<Map<String, int>> getDistanceDistributionStats({required AirportProvider airportProvider}) async {
-    final logs = allFlightLogs.where((log) => !log.isCanceled);
+    final endOfToday = _endOfToday();
+    final logs = allFlightLogs.where(
+      (log) => !log.isCanceled && !_isFutureLog(log, endOfToday),
+    );
 
     final Map<String, int> distribution = {
       '~500km': 0,
@@ -1257,8 +1379,14 @@ class AirlineProvider with ChangeNotifier {
       }
     }
 
+    final endOfToday = _endOfToday();
     for (var log in logs) {
-      if (log.duration == null || log.duration == 'Unknown' || log.isCanceled) continue;
+      if (log.duration == null ||
+          log.duration == 'Unknown' ||
+          log.isCanceled ||
+          _isFutureLog(log, endOfToday)) {
+        continue;
+      }
 
       final durationMinutes = parseDuration(log.duration).toDouble();
       if (durationMinutes <= 0) continue;
@@ -1278,10 +1406,8 @@ class AirlineProvider with ChangeNotifier {
 
       Color pointColor = Colors.grey;
       if (log.airlineName != null && log.airlineName != 'Unknown') {
-        try {
-          final airline = _airlines.firstWhere((a) => (log.airlineCode != null && a.code == log.airlineCode) || a.name == log.airlineName);
-          pointColor = colorFromHex(airline.themeColorHex, fallback: Colors.grey);
-        } catch (e) { }
+        final airline = findAirlineFor(_airlines, log.airlineName!, log.airlineCode ?? 'N/A');
+        if (airline != null) pointColor = colorFromHex(airline.themeColorHex, fallback: Colors.grey);
       }
 
       plotData.add(FlightScatterPlotPoint(
@@ -1321,106 +1447,14 @@ class AirlineProvider with ChangeNotifier {
   // ─── 케이스 2: Firestore 데이터로 로컬 덮어씌우기 ──────────────────────
   // prefs 로컬 데이터를 먼저 비운 후 Firestore에서 새로 로드
   Future<void> reloadFromServer() async {
-    final prefs = await SharedPreferences.getInstance();
-
-    // 1. 메모리 초기화 (정적 항공사 목록은 유지, 유저 데이터만 초기화)
-    for (var airline in _airlines) {
-      airline.logs.clear();
-      airline.otherUsages.clear();
-      airline.rating = 0.0;
-      airline.isFavorite = false;
-      airline.mileageBalance = 0.0;
-    }
-    _itineraries.clear();
-    _flightConnections.clear();
-
-    // 2. 로컬(prefs) 키 초기화
-    await prefs.remove('saved_airlines_data');
-    await prefs.remove('saved_itineraries_data');
-    await prefs.remove('saved_flight_connections');
-
-    // 3. Firestore에서 새로 로드
+    await restartLoading(_firstLoad);
     _isLoading = true;
     notifyListeners();
-
-    final user = _auth.currentUser;
-    if (user != null) {
-      try {
-        final doc = await UserDocLoader.instance.load(user.uid);
-        if (doc.exists && doc.data() != null) {
-          final data = doc.data()!;
-
-          String? savedAirlinesJson;
-          String? savedItinerariesJson;
-          String? savedConnectionsJson;
-
-          if (data.containsKey('saved_airlines_data')) {
-            savedAirlinesJson = data['saved_airlines_data'];
-            await prefs.setString('saved_airlines_data', savedAirlinesJson!);
-          }
-          if (data.containsKey('saved_itineraries_data')) {
-            savedItinerariesJson = data['saved_itineraries_data'];
-            await prefs.setString('saved_itineraries_data', savedItinerariesJson!);
-          }
-          if (data.containsKey('saved_flight_connections')) {
-            savedConnectionsJson = data['saved_flight_connections'];
-            await prefs.setString('saved_flight_connections', savedConnectionsJson!);
-          }
-
-          if (savedAirlinesJson != null && savedAirlinesJson.isNotEmpty) {
-            final List<dynamic> decodedData = json.decode(savedAirlinesJson);
-            List<Airline> loadedAirlines = decodedData.map((json) => Airline.fromJson(json)).toList();
-            for (var loadedAirline in loadedAirlines) {
-              int existingIndex = _airlines.indexWhere((a) =>
-              (a.code != 'N/A' && a.code.isNotEmpty && a.code == loadedAirline.code) ||
-                  (a.name == loadedAirline.name));
-              if (existingIndex != -1) {
-                final staticAirline = _airlines[existingIndex];
-                final String? mergedCode3 = (loadedAirline.code3 == null || loadedAirline.code3!.isEmpty)
-                    ? staticAirline.code3 : loadedAirline.code3;
-                _airlines[existingIndex] = Airline(
-                  name: loadedAirline.name,
-                  code: loadedAirline.code == 'N/A' ? staticAirline.code : loadedAirline.code,
-                  code3: mergedCode3,
-                  themeColorHex: (loadedAirline.themeColorHex == null || loadedAirline.themeColorHex!.isEmpty)
-                      ? staticAirline.themeColorHex : loadedAirline.themeColorHex,
-                  airlineType: (loadedAirline.airlineType == null || loadedAirline.airlineType!.isEmpty)
-                      ? staticAirline.airlineType : loadedAirline.airlineType,
-                  logs: loadedAirline.logs,
-                  otherUsages: loadedAirline.otherUsages,
-                  rating: loadedAirline.rating,
-                  isFavorite: loadedAirline.isFavorite,
-                  mileageBalance: loadedAirline.mileageBalance,
-                );
-              } else {
-                _airlines.add(loadedAirline);
-              }
-            }
-            _airlines.sort((a, b) => a.name.compareTo(b.name));
-          }
-
-          if (savedItinerariesJson != null && savedItinerariesJson.isNotEmpty) {
-            final List<dynamic> decodedData = json.decode(savedItinerariesJson);
-            _itineraries = decodedData.map((json) => Itinerary.fromJson(json)).toList();
-          }
-
-          if (savedConnectionsJson != null && savedConnectionsJson.isNotEmpty) {
-            final List<dynamic> decodedData = json.decode(savedConnectionsJson);
-            _flightConnections = decodedData.map((json) => FlightConnection.fromJson(json)).toList();
-          }
-        }
-      } catch (e) {
-        if (kDebugMode) print("Failed to reload airline data from server: $e");
-      }
-    }
-
+    await _loadRecords();
+    await FlightExtras.instance.reload();
     _isLoading = false;
     notifyListeners();
   }
 
-  // ─── 케이스 1: 로컬 데이터를 Firestore로 업로드 ─────────────────────────
-  Future<void> uploadLocalToFirestore() async {
-    await _saveAllData();
-  }
 
 }

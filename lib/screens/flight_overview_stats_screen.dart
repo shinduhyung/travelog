@@ -40,7 +40,6 @@ class _FlightOverviewStatsScreenState extends State<FlightOverviewStatsScreen> {
 
   bool _showAverageDistance = false;
   bool _showAverageDuration = false;
-  bool _showAverageCount = false;
 
   StatType _selectedStatType = StatType.distance;
   LongestShortestPeriod _selectedLongestShortestPeriod =
@@ -58,6 +57,8 @@ class _FlightOverviewStatsScreenState extends State<FlightOverviewStatsScreen> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    // Flights also change on the screens opened from here.
+    Provider.of<AirlineProvider>(context);
     _fetchStats();
     _fetchLongestShortestStatsForPeriod(_selectedLongestShortestPeriod);
     _fetchMostFrequentStats();
@@ -176,23 +177,136 @@ class _FlightOverviewStatsScreenState extends State<FlightOverviewStatsScreen> {
     return -1;
   }
 
+  static DateTime? _parseLogDate(String? raw) {
+    if (raw == null) return null;
+    final s = raw.trim();
+    if (s.isEmpty || s.toLowerCase() == 'unknown' || s == 'N/A') return null;
+    final full = DateTime.tryParse(s);
+    if (full != null) return DateTime(full.year, full.month, full.day);
+    final ym = RegExp(r'^(\d{4})[-/.](\d{1,2})$').firstMatch(s);
+    if (ym != null) {
+      final y = int.parse(ym[1]!), m = int.parse(ym[2]!);
+      if (m >= 1 && m <= 12) return DateTime(y, m, 1);
+    }
+    final yOnly = RegExp(r'^(\d{4})$').firstMatch(s);
+    if (yOnly != null) return DateTime(int.parse(yOnly[1]!), 1, 1);
+    return null;
+  }
+
+  /// Whether [log] was flown in the period. By default future flights after
+  /// today are excluded unless [allowFuture] is true (Custom calendar range).
+  static bool _isFlownBetween(
+    FlightLog log,
+    DateTime? start,
+    DateTime? end, {
+    bool allowFuture = false,
+  }) {
+    if (log.isCanceled) return false;
+    final now = DateTime.now();
+    final endOfToday = DateTime(now.year, now.month, now.day, 23, 59, 59);
+    final date = _parseLogDate(log.date);
+    if (start == null && end == null) {
+      return date == null || allowFuture || !date.isAfter(endOfToday);
+    }
+    if (date == null) return false;
+    final effectiveStart = start == null
+        ? null
+        : DateTime(start.year, start.month, start.day);
+    var effectiveEnd = end == null
+        ? (allowFuture ? null : endOfToday)
+        : DateTime(end.year, end.month, end.day, 23, 59, 59);
+    if (!allowFuture &&
+        (effectiveEnd == null || effectiveEnd.isAfter(endOfToday))) {
+      effectiveEnd = endOfToday;
+    }
+    return (effectiveStart == null || !date.isBefore(effectiveStart)) &&
+        (effectiveEnd == null || !date.isAfter(effectiveEnd));
+  }
+
+  Future<Map<String, double>> _calculateCountStatsLocally({
+    DateTime? startDate,
+    DateTime? endDate,
+    required AirlineProvider airlineProvider,
+    bool allowFuture = false,
+  }) async {
+    var total = 0;
+    for (final log in airlineProvider.allFlightLogs) {
+      if (_isFlownBetween(
+        log,
+        startDate,
+        endDate,
+        allowFuture: allowFuture,
+      )) {
+        total += log.times;
+      }
+    }
+    return {'total': total.toDouble()};
+  }
+
+  /// The busiest and the quietest period with flights, as MapEntry(key, count).
+  Future<Map<String, dynamic>> _findMostFrequentLocally(
+    MostFrequentPeriod period,
+    AirlineProvider airlineProvider,
+  ) async {
+    final now = DateTime.now();
+    final endOfToday = DateTime(now.year, now.month, now.day, 23, 59, 59);
+    final counts = <String, int>{};
+    for (final log in airlineProvider.allFlightLogs) {
+      final date = period == MostFrequentPeriod.year
+          ? _parseLogDate(log.date)
+          : DateTime.tryParse(log.date);
+      if (log.isCanceled || date == null || date.isAfter(endOfToday)) continue;
+      final key = _periodKey(period, date);
+      counts[key] = (counts[key] ?? 0) + log.times;
+    }
+    if (counts.isEmpty) return {};
+    // The latest period wins a tie.
+    final entries = counts.entries.toList()
+      ..sort((a, b) => b.key.compareTo(a.key));
+    final most = entries.reduce((a, b) => b.value > a.value ? b : a);
+    final least = entries.reduce((a, b) => b.value < a.value ? b : a);
+    return {'most': most, 'least': least.key == most.key ? null : least};
+  }
+
+  static String _periodKey(MostFrequentPeriod period, DateTime date) {
+    String two(int n) => n.toString().padLeft(2, '0');
+    switch (period) {
+      case MostFrequentPeriod.day:
+        return '${date.year}-${two(date.month)}-${two(date.day)}';
+      case MostFrequentPeriod.week:
+        // ISO week: it belongs to the year its Thursday is in.
+        final thursday = DateTime.utc(
+          date.year,
+          date.month,
+          date.day + 4 - date.weekday,
+        );
+        final days = thursday.difference(DateTime.utc(thursday.year)).inDays;
+        return '${thursday.year}-W${two(days ~/ 7 + 1)}';
+      case MostFrequentPeriod.month:
+        return '${date.year}-${two(date.month)}';
+      case MostFrequentPeriod.year:
+        return '${date.year}';
+    }
+  }
+
   // 로컬 거리 통계 계산 (N/A 제외)
   Future<Map<String, double>> _calculateDistanceStatsLocally({
     DateTime? startDate,
     DateTime? endDate,
     required AirportProvider airportProvider,
     required AirlineProvider airlineProvider,
+    bool allowFuture = false,
   }) async {
     double totalDistance = 0;
     int validCount = 0;
 
     for (var log in airlineProvider.allFlightLogs) {
-      if (log.isCanceled || log.date == 'Unknown') continue;
-      try {
-        final logDate = DateTime.parse(log.date);
-        if (startDate != null && logDate.isBefore(startDate)) continue;
-        if (endDate != null && logDate.isAfter(endDate)) continue;
-      } catch (e) {
+      if (!_isFlownBetween(
+        log,
+        startDate,
+        endDate,
+        allowFuture: allowFuture,
+      )) {
         continue;
       }
 
@@ -212,17 +326,18 @@ class _FlightOverviewStatsScreenState extends State<FlightOverviewStatsScreen> {
     DateTime? startDate,
     DateTime? endDate,
     required AirlineProvider airlineProvider,
+    bool allowFuture = false,
   }) async {
     double totalMinutes = 0;
     int validCount = 0;
 
     for (var log in airlineProvider.allFlightLogs) {
-      if (log.isCanceled || log.date == 'Unknown') continue;
-      try {
-        final logDate = DateTime.parse(log.date);
-        if (startDate != null && logDate.isBefore(startDate)) continue;
-        if (endDate != null && logDate.isAfter(endDate)) continue;
-      } catch (e) {
+      if (!_isFlownBetween(
+        log,
+        startDate,
+        endDate,
+        allowFuture: allowFuture,
+      )) {
         continue;
       }
 
@@ -250,14 +365,7 @@ class _FlightOverviewStatsScreenState extends State<FlightOverviewStatsScreen> {
     double minDist = double.infinity;
 
     for (var log in airlineProvider.allFlightLogs) {
-      if (log.isCanceled || log.date == 'Unknown') continue;
-      try {
-        final logDate = DateTime.parse(log.date);
-        if (startDate != null && logDate.isBefore(startDate)) continue;
-        if (endDate != null && logDate.isAfter(endDate)) continue;
-      } catch (e) {
-        continue;
-      }
+      if (!_isFlownBetween(log, startDate, endDate)) continue;
 
       final dist = _getDistanceValue(log, airportProvider);
       if (dist <= 0) continue;
@@ -289,14 +397,7 @@ class _FlightOverviewStatsScreenState extends State<FlightOverviewStatsScreen> {
     int minMin = 999999;
 
     for (var log in airlineProvider.allFlightLogs) {
-      if (log.isCanceled || log.date == 'Unknown') continue;
-      try {
-        final logDate = DateTime.parse(log.date);
-        if (startDate != null && logDate.isBefore(startDate)) continue;
-        if (endDate != null && logDate.isAfter(endDate)) continue;
-      } catch (e) {
-        continue;
-      }
+      if (!_isFlownBetween(log, startDate, endDate)) continue;
 
       final mins = _getDurationValue(log);
       if (mins <= 0) continue;
@@ -325,27 +426,19 @@ class _FlightOverviewStatsScreenState extends State<FlightOverviewStatsScreen> {
     );
     setState(() {
       _mostFrequentFutures = {
-        MostFrequentPeriod.day: airlineProvider.calculateMostFrequentPeriod(
-          format: DateFormat('yyyy-MM-dd'),
-        ),
-        MostFrequentPeriod.week: airlineProvider.calculateMostFrequentPeriod(
-          format: DateFormat('yyyy-ww'),
-        ),
-        MostFrequentPeriod.month: airlineProvider.calculateMostFrequentPeriod(
-          format: DateFormat('yyyy-MM'),
-        ),
-        MostFrequentPeriod.year: airlineProvider.calculateMostFrequentPeriod(
-          format: DateFormat('yyyy'),
-        ),
+        for (final period in MostFrequentPeriod.values)
+          period: _findMostFrequentLocally(period, airlineProvider),
       };
     });
   }
 
   void _fetchStats() {
     final now = DateTime.now();
-    final startOfLast7Days = now.subtract(const Duration(days: 7));
-    final startOfLast30Days = now.subtract(const Duration(days: 30));
-    final startOfLast365Days = now.subtract(const Duration(days: 365));
+    final today = DateTime(now.year, now.month, now.day);
+    final endOfToday = DateTime(now.year, now.month, now.day, 23, 59, 59);
+    final startOfLast7Days = today.subtract(const Duration(days: 7));
+    final startOfLast30Days = today.subtract(const Duration(days: 30));
+    final startOfLast365Days = today.subtract(const Duration(days: 365));
     final startOfYear = DateTime(_interactiveYear, 1, 1);
     final endOfYear = DateTime(_interactiveYear, 12, 31, 23, 59, 59);
 
@@ -362,19 +455,19 @@ class _FlightOverviewStatsScreenState extends State<FlightOverviewStatsScreen> {
       _distanceStatsFutures = {
         'Last 7 Days': _calculateDistanceStatsLocally(
           startDate: startOfLast7Days,
-          endDate: now,
+          endDate: endOfToday,
           airportProvider: airportProvider,
           airlineProvider: airlineProvider,
         ),
         'Last 30 Days': _calculateDistanceStatsLocally(
           startDate: startOfLast30Days,
-          endDate: now,
+          endDate: endOfToday,
           airportProvider: airportProvider,
           airlineProvider: airlineProvider,
         ),
         'Last 365 Days': _calculateDistanceStatsLocally(
           startDate: startOfLast365Days,
-          endDate: now,
+          endDate: endOfToday,
           airportProvider: airportProvider,
           airlineProvider: airlineProvider,
         ),
@@ -393,17 +486,17 @@ class _FlightOverviewStatsScreenState extends State<FlightOverviewStatsScreen> {
       _durationStatsFutures = {
         'Last 7 Days': _calculateDurationStatsLocally(
           startDate: startOfLast7Days,
-          endDate: now,
+          endDate: endOfToday,
           airlineProvider: airlineProvider,
         ),
         'Last 30 Days': _calculateDurationStatsLocally(
           startDate: startOfLast30Days,
-          endDate: now,
+          endDate: endOfToday,
           airlineProvider: airlineProvider,
         ),
         'Last 365 Days': _calculateDurationStatsLocally(
           startDate: startOfLast365Days,
-          endDate: now,
+          endDate: endOfToday,
           airlineProvider: airlineProvider,
         ),
         '$_interactiveYear': _calculateDurationStatsLocally(
@@ -417,23 +510,29 @@ class _FlightOverviewStatsScreenState extends State<FlightOverviewStatsScreen> {
       };
 
       _countStatsFutures = {
-        'Last 7 Days': airlineProvider.calculateFlightCountStats(
+        'Last 7 Days': _calculateCountStatsLocally(
+          airlineProvider: airlineProvider,
           startDate: startOfLast7Days,
-          endDate: now,
+          endDate: endOfToday,
         ),
-        'Last 30 Days': airlineProvider.calculateFlightCountStats(
+        'Last 30 Days': _calculateCountStatsLocally(
+          airlineProvider: airlineProvider,
           startDate: startOfLast30Days,
-          endDate: now,
+          endDate: endOfToday,
         ),
-        'Last 365 Days': airlineProvider.calculateFlightCountStats(
+        'Last 365 Days': _calculateCountStatsLocally(
+          airlineProvider: airlineProvider,
           startDate: startOfLast365Days,
-          endDate: now,
+          endDate: endOfToday,
         ),
-        '$_interactiveYear': airlineProvider.calculateFlightCountStats(
+        '$_interactiveYear': _calculateCountStatsLocally(
+          airlineProvider: airlineProvider,
           startDate: startOfYear,
           endDate: endOfYear,
         ),
-        'All Time': airlineProvider.calculateFlightCountStats(),
+        'All Time': _calculateCountStatsLocally(
+          airlineProvider: airlineProvider,
+        ),
       };
     });
   }
@@ -448,7 +547,11 @@ class _FlightOverviewStatsScreenState extends State<FlightOverviewStatsScreen> {
         startDate = DateTime(now.year, now.month, now.day);
         break;
       case LongestShortestPeriod.week:
-        startDate = now.subtract(Duration(days: now.weekday - 1));
+        startDate = DateTime(
+          now.year,
+          now.month,
+          now.day - (now.weekday - 1),
+        );
         break;
       case LongestShortestPeriod.month:
         startDate = DateTime(now.year, now.month, 1);
@@ -520,6 +623,9 @@ class _FlightOverviewStatsScreenState extends State<FlightOverviewStatsScreen> {
     final Map<int, double> yearlyDistance = {};
     final Map<int, double> yearlyDuration = {}; // Minutes
     final Map<int, int> yearlyCount = {};
+    // Flights with a known distance or duration, for the averages.
+    final Map<int, int> withDistance = {};
+    final Map<int, int> withDuration = {};
 
     for (int year = startYear; year <= currentYear; year++) {
       yearlyDistance[year] = 0.0;
@@ -527,33 +633,34 @@ class _FlightOverviewStatsScreenState extends State<FlightOverviewStatsScreen> {
       yearlyCount[year] = 0;
     }
 
+    final now = DateTime.now();
+    final endOfToday = DateTime(now.year, now.month, now.day, 23, 59, 59);
     for (var log in allLogs) {
       if (log.isCanceled || log.date == 'Unknown') continue;
 
-      try {
-        final logDate = DateTime.parse(log.date);
-        final year = logDate.year;
+      final logDate = _parseLogDate(log.date);
+      if (logDate == null || logDate.isAfter(endOfToday)) continue;
+      final year = logDate.year;
 
-        if (year >= startYear && year <= currentYear) {
-          // 1. Distance Calculation (N/A excluded)
-          final distance = _getDistanceValue(log, airportProvider);
-          if (distance > 0) {
-            yearlyDistance[year] =
-                (yearlyDistance[year] ?? 0.0) + distance * log.times;
-          }
-
-          // 2. Duration Calculation (N/A excluded)
-          final minutes = _getDurationValue(log);
-          if (minutes > 0) {
-            yearlyDuration[year] =
-                (yearlyDuration[year] ?? 0.0) + minutes * log.times;
-          }
-
-          // 3. Count Calculation
-          yearlyCount[year] = (yearlyCount[year] ?? 0) + log.times;
+      if (year >= startYear && year <= currentYear) {
+        // 1. Distance Calculation (N/A excluded)
+        final distance = _getDistanceValue(log, airportProvider);
+        if (distance > 0) {
+          yearlyDistance[year] =
+              (yearlyDistance[year] ?? 0.0) + distance * log.times;
+          withDistance[year] = (withDistance[year] ?? 0) + log.times;
         }
-      } catch (e) {
-        continue;
+
+        // 2. Duration Calculation (N/A excluded)
+        final minutes = _getDurationValue(log);
+        if (minutes > 0) {
+          yearlyDuration[year] =
+              (yearlyDuration[year] ?? 0.0) + minutes * log.times;
+          withDuration[year] = (withDuration[year] ?? 0) + log.times;
+        }
+
+        // 3. Count Calculation
+        yearlyCount[year] = (yearlyCount[year] ?? 0) + log.times;
       }
     }
 
@@ -564,6 +671,10 @@ class _FlightOverviewStatsScreenState extends State<FlightOverviewStatsScreen> {
         'count': yearlyCount[year] ?? 0,
         'distance': yearlyDistance[year] ?? 0.0,
         'duration': (yearlyDuration[year] ?? 0.0) / 60.0, // Minutes to Hours
+        'distanceAverage':
+            (yearlyDistance[year] ?? 0.0) / (withDistance[year] ?? 1),
+        'durationAverage':
+            (yearlyDuration[year] ?? 0.0) / 60.0 / (withDuration[year] ?? 1),
       });
     }
 
@@ -588,7 +699,8 @@ class _FlightOverviewStatsScreenState extends State<FlightOverviewStatsScreen> {
       case StatType.duration:
         return _showAverageDuration;
       case StatType.count:
-        return _showAverageCount;
+        // A flight count has no average per flight.
+        return false;
     }
   }
 
@@ -598,8 +710,6 @@ class _FlightOverviewStatsScreenState extends State<FlightOverviewStatsScreen> {
         _showAverageDistance = value;
       } else if (_selectedStatType == StatType.duration) {
         _showAverageDuration = value;
-      } else {
-        _showAverageCount = value;
       }
     });
   }
@@ -648,7 +758,9 @@ class _FlightOverviewStatsScreenState extends State<FlightOverviewStatsScreen> {
         final yearData =
             trend.data?['yearData'] as List<Map<String, dynamic>>? ?? const [];
         final values = [
-          for (final y in yearData) (y[valueKey] as num).toDouble(),
+          for (final y in yearData)
+            (y[_showAverage ? '${valueKey}Average' : valueKey] as num)
+                .toDouble(),
         ];
 
         String emptyText = tr('No data available.');
@@ -684,7 +796,7 @@ class _FlightOverviewStatsScreenState extends State<FlightOverviewStatsScreen> {
             tooltipOf: (index) {
               final value = values[index];
               final formatted = _selectedStatType == StatType.duration
-                  ? value.toStringAsFixed(0)
+                  ? value.toStringAsFixed(_showAverage ? 1 : 0)
                   : _formatLargeNumber(value, precision: 1);
               return '${yearData[index]['year']}\n'
                   '${tr('$formatted $yAxisUnit')}';
@@ -697,15 +809,17 @@ class _FlightOverviewStatsScreenState extends State<FlightOverviewStatsScreen> {
 
   /// The earliest year the year selector can go back to.
   int _firstFlightYear() {
-    var first = DateTime.now().year;
+    final now = DateTime.now();
+    final endOfToday = DateTime(now.year, now.month, now.day, 23, 59, 59);
+    var first = now.year;
     final logs = Provider.of<AirlineProvider>(
       context,
       listen: false,
     ).allFlightLogs;
     for (final log in logs) {
       if (log.isCanceled) continue;
-      final year = DateTime.tryParse(log.date)?.year;
-      if (year != null && year < first) first = year;
+      final d = _parseLogDate(log.date);
+      if (d != null && !d.isAfter(endOfToday) && d.year < first) first = d.year;
     }
     return first;
   }
@@ -791,7 +905,7 @@ class _FlightOverviewStatsScreenState extends State<FlightOverviewStatsScreen> {
       StatType.duration => _customDurationStatsFuture,
       StatType.count => _customCountStatsFuture,
     };
-    final format = DateFormat('MMM d, y');
+    final format = DateFormat.yMMMd();
 
     return StatsCard(
       title: tr(
@@ -916,8 +1030,8 @@ class _FlightOverviewStatsScreenState extends State<FlightOverviewStatsScreen> {
       from: flagIata(flight.departureIata, 'N/A'),
       to: flagIata(flight.arrivalIata, 'N/A'),
       date: tr(
-        flight.date != 'Unknown'
-            ? DateFormat('MMM d, y').format(DateTime.parse(flight.date))
+        DateTime.tryParse(flight.date) != null
+            ? DateFormat.yMMMd().format(DateTime.parse(flight.date))
             : 'Unknown',
       ),
       footer: tr(value),
@@ -1057,19 +1171,15 @@ class _FlightOverviewStatsScreenState extends State<FlightOverviewStatsScreen> {
     try {
       if (period.contains('-') && period.length == 10) {
         final date = DateTime.parse(period);
-        return DateFormat('MMM d, y').format(date);
+        return DateFormat.yMMMd().format(date);
+      } else if (period.contains('-W')) {
+        final parts = period.split('-W');
+        return 'Week ${int.parse(parts[1])}, ${parts[0]}';
       } else if (period.contains('-') && period.length == 7) {
         final parts = period.split('-');
         final year = int.parse(parts[0]);
         final month = int.parse(parts[1]);
-        return DateFormat('MMM y').format(DateTime(year, month));
-      } else if (period.length == 4) {
-        return period;
-      } else if (period.contains('-') && period.split('-')[1].length == 2) {
-        final parts = period.split('-');
-        final year = int.parse(parts[0]);
-        final week = int.parse(parts[1]);
-        return 'Week ${week}, ${year}';
+        return DateFormat.yMMM().format(DateTime(year, month));
       }
     } catch (e) {
       return period;
@@ -1087,9 +1197,8 @@ class _FlightOverviewStatsScreenState extends State<FlightOverviewStatsScreen> {
   }
 
   String _formatDuration(double duration) {
-    final hours = duration.floor();
-    final minutes = ((duration - hours) * 60).round();
-    return '${hours}h ${minutes}m';
+    final minutes = (duration * 60).round();
+    return '${minutes ~/ 60}h ${minutes % 60}m';
   }
 
   String _formatCount(double count, {required bool isAverage}) {
@@ -1189,7 +1298,7 @@ class _FlightOverviewStatsScreenState extends State<FlightOverviewStatsScreen> {
     final DateTimeRange? picked = await showAppDateRangePicker(
       context: context,
       firstDate: DateTime(2000),
-      lastDate: DateTime.now(),
+      lastDate: DateTime(DateTime.now().year + 10, 12, 31),
       initialDateRange: _customStartDate != null && _customEndDate != null
           ? DateTimeRange(start: _customStartDate!, end: _customEndDate!)
           : null,
@@ -1207,8 +1316,19 @@ class _FlightOverviewStatsScreenState extends State<FlightOverviewStatsScreen> {
 
     if (picked != null) {
       setState(() {
-        _customStartDate = picked.start;
-        _customEndDate = picked.end;
+        _customStartDate = DateTime(
+          picked.start.year,
+          picked.start.month,
+          picked.start.day,
+        );
+        _customEndDate = DateTime(
+          picked.end.year,
+          picked.end.month,
+          picked.end.day,
+          23,
+          59,
+          59,
+        );
 
         final airportProvider = Provider.of<AirportProvider>(
           context,
@@ -1224,17 +1344,21 @@ class _FlightOverviewStatsScreenState extends State<FlightOverviewStatsScreen> {
           endDate: _customEndDate,
           airportProvider: airportProvider,
           airlineProvider: airlineProvider,
+          allowFuture: true,
         );
 
         _customDurationStatsFuture = _calculateDurationStatsLocally(
           startDate: _customStartDate,
           endDate: _customEndDate,
           airlineProvider: airlineProvider,
+          allowFuture: true,
         );
 
-        _customCountStatsFuture = airlineProvider.calculateFlightCountStats(
+        _customCountStatsFuture = _calculateCountStatsLocally(
+          airlineProvider: airlineProvider,
           startDate: _customStartDate,
           endDate: _customEndDate,
+          allowFuture: true,
         );
       });
     }
@@ -1263,15 +1387,16 @@ class _FlightOverviewStatsScreenState extends State<FlightOverviewStatsScreen> {
         ),
         _buildYearlyTrendCard(),
         const SizedBox(height: 10),
-        Align(
-          alignment: Alignment.centerRight,
-          child: StatsTabs(
-            compact: true,
-            labels: [tr('Total'), tr('Average')],
-            selected: _showAverage ? 1 : 0,
-            onChanged: (i) => _setShowAverage(i == 1),
+        if (_selectedStatType != StatType.count)
+          Align(
+            alignment: Alignment.centerRight,
+            child: StatsTabs(
+              compact: true,
+              labels: [tr('Total'), tr('Average')],
+              selected: _showAverage ? 1 : 0,
+              onChanged: (i) => _setShowAverage(i == 1),
+            ),
           ),
-        ),
         _buildPeriodChips(),
         StatsDashedButton(
           label: tr('Custom Date Range'),

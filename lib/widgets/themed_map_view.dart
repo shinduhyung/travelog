@@ -14,6 +14,7 @@ import 'package:flutter/services.dart' show rootBundle;
 import 'package:jidoapp/l10n/app_localizations.dart';
 import 'package:jidoapp/services/subscription_service.dart';
 import 'package:jidoapp/utils/premium_lock.dart';
+import 'package:jidoapp/widgets/drawn_map.dart';
 import 'package:jidoapp/widgets/share_card.dart';
 
 export 'package:jidoapp/widgets/share_card.dart' show ShareCard, ShareStyle;
@@ -39,6 +40,9 @@ class MapTheme {
   /// 가장자리를 흐리게 섞는다(안개).
   final double softEdge;
 
+  /// 그림 파일 없이 화면에서 바로 그리는 지도(DrawnWorldMap, VisitedGlobe).
+  final DrawnLook? look;
+
   const MapTheme(
     this.id,
     this.name,
@@ -51,6 +55,7 @@ class MapTheme {
     this.border,
     this.borderWidth = 1,
     this.softEdge = 0,
+    this.look,
   });
 
   const MapTheme.antique(
@@ -64,31 +69,77 @@ class MapTheme {
        glowSigma = 0,
        border = null,
        borderWidth = 1,
-       softEdge = 0;
+       softEdge = 0,
+       look = null;
 
   bool get isOld => year != null;
 
   /// 3D 지구본. 그림 파일 없이 화면에서 바로 그린다(VisitedGlobe).
-  bool get isGlobe => id == 'globe';
+  bool get isGlobe => id == 'globe' || (look?.globe ?? false);
 
-  static const _freeIds = {'globe', 'glass', 'pixel', 'ukiyoe'};
+  /// 앱의 나라 모양으로 바로 그려 모든 나라가 있다.
+  bool get isLive => id == 'globe' || look != null;
+
+  static const _freeIds = {'globe', 'glass', 'pixel', 'ukiyoe', 'd_sky', 'g_continents'};
 
   /// Every historic map and the other modern ones are for subscribers. The
   /// classic map (no theme) is always free.
   bool get isLocked => !PremiumLock.subscribed && !_freeIds.contains(id);
 
-  /// [byId] for what is drawn: null (classic) once a saved theme is locked.
+  /// 지도 화면 안에서 고르는 디자인. 맨 앞의 null이 기본 지도이고 평면 12 + 지구본 12, 모두 24개.
+  /// 메뉴의 목록([menuFlat], [menuGlobes], [historic])과는 따로다: 한쪽을 바꿔도 다른 쪽은 그대로.
+  static final List<MapTheme?> insideFlat = List.unmodifiable([null, ...modern.where((t) => t.look != null)]);
+  static final List<MapTheme> insideGlobes = List.unmodifiable(globes.where((t) => t.look != null));
+
+  /// 메뉴에서 구경하고 공유하는 디자인.
+  static final List<MapTheme> menuFlat = List.unmodifiable(modern);
+  static final List<MapTheme> menuGlobes = List.unmodifiable(globes.where((t) => t.id != 'g_stickers'));
+
+  /// 도시 메뉴에서 구경하고 공유하는 디자인. 도시 화면 안의 CityLook과는 따로다.
+  static final List<MapTheme> cityFlat = List.unmodifiable(modern.where((t) => t.look != null));
+  static final List<MapTheme> cityGlobes = List.unmodifiable(globes.where((t) => t.look != null));
+  String get cityThumbnail => 'assets/map_themes/thumb_cities_$id.webp';
+
+  /// 지도 화면에 적용할 저장된 디자인. 안쪽 목록에 없거나 잠겼으면 null(기본 지도).
   static MapTheme? usable(String? id) {
     final theme = byId(id);
-    return theme == null || theme.isLocked ? null : theme;
+    if (theme == null || theme.isLocked) return null;
+    return insideFlat.contains(theme) || insideGlobes.contains(theme) ? theme : null;
   }
 
   /// 고지도 하단 카드의 짧은 설명(나라·시대·한 줄). 영어 원문, 화면에서 tr().
   String? get about => _oldMapAbout[id];
   String get thumbnail => 'assets/map_themes/thumb_$id.webp';
 
-  static const modern = [
+  /// 지구본. 기본 지구본 다음은 Trip Logs에서 만든 것들이다.
+  static const globes = [
     MapTheme('globe', '3D Globe', 'Spin the Earth and see where you have been', background: Color(0xFF04070F)),
+    MapTheme('g_continents', 'Continent Colors', 'A paper-white globe, one color per continent', look: DrawnLook.continents),
+    MapTheme('g_glass', 'Glass Globe', 'See the far side through the glass', look: DrawnLook.glass),
+    MapTheme('g_marble', 'Blue Marble', 'Green land on a bright blue sea', look: DrawnLook.marble),
+    MapTheme('g_lights', 'City Lights Globe', 'Your countries and cities glow at night', look: DrawnLook.lights),
+    MapTheme('g_sunrise', 'Sunrise', 'The edge of the Earth at first light', look: DrawnLook.sunrise),
+    MapTheme('g_earth', 'Satellite Globe', 'The Earth seen from space', look: DrawnLook.earth),
+    MapTheme('g_night', 'Night Globe', 'Violet countries on a dark globe', look: DrawnLook.night),
+    MapTheme('g_antique', 'Antique Globe', 'Hand-tinted paper in a brass stand', look: DrawnLook.antique),
+    MapTheme('g_raised', 'Raised Globe', 'Your countries rise above the sea', look: DrawnLook.raised),
+    MapTheme('g_stickers', 'Sticker Globe', 'A sticker for every city you visited', look: DrawnLook.stickers),
+    MapTheme('g_ring', 'Flag Ring', 'Your flags circle the globe', look: DrawnLook.ring),
+    MapTheme('g_foil', 'Gold Foil Globe', 'Scratch the gold off each country', look: DrawnLook.foil),
+  ];
+
+  static const modern = [
+    MapTheme('d_sky', 'Clear Sky', 'White land on a light blue sea', look: DrawnLook.sky),
+    MapTheme('d_atlas', 'School Atlas', 'Every country in its own color, with names', look: DrawnLook.atlas),
+    MapTheme('d_flags', 'Flag Map', 'Each visited country fills with its flag', look: DrawnLook.flags),
+    MapTheme('d_slate', 'Dark Slate', 'Yellow countries on a dark map', look: DrawnLook.slate),
+    MapTheme('d_mono', 'Yellow Poster', 'White countries on solid yellow', look: DrawnLook.mono),
+    MapTheme('d_dots', 'Dot Map', 'The world in small dots', look: DrawnLook.dots),
+    MapTheme('d_paper', 'Paper Map', 'Soft paper with red ink', look: DrawnLook.paper),
+    MapTheme('d_sand', 'Sand', 'Warm land with brown borders', look: DrawnLook.sand),
+    MapTheme('d_meadow', 'Green Land', 'Green land on a pale sea', look: DrawnLook.meadow),
+    MapTheme('d_blueprint', 'Blueprint', 'White lines on a blue grid', look: DrawnLook.blueprint),
+    MapTheme('d_neon', 'Neon Lines', 'Visited countries glow in neon colors', look: DrawnLook.neon),
     MapTheme('night', 'City Lights', 'The lights come on where you have been',
         background: Color(0xFF02040A), glow: Color(0x99FF9A3C), glowSigma: 7, border: Color(0x99FFC46B)),
     MapTheme('cyber', 'Cyberpunk', 'Neon borders for every visited country',
@@ -136,7 +187,7 @@ class MapTheme {
     MapTheme.antique('bathy', 'Bathy-Orographical', 'Mountains and ocean depths from The Times Atlas', year: '1922'),
   ];
   static MapTheme? byId(String? id) {
-    for (final theme in [...modern, ...historic]) {
+    for (final theme in [...globes, ...modern, ...historic]) {
       if (theme.id == id) return theme;
     }
     return null;
@@ -698,11 +749,23 @@ class _HighlightPainter extends CustomPainter {
   bool shouldRepaint(_HighlightPainter old) => old.path != path || old.zoom != zoom;
 }
 
-/// 테마 고르기. null이면 기본 지도.
+/// 디자인을 어디서 고르는가. 셋은 서로 따로다.
+enum MapThemeShelf {
+  /// 나라 지도 화면 안: 실제로 적용할 24개. null은 기본 지도.
+  inside,
+
+  /// 나라 메뉴: 구경하고 공유할 디자인.
+  menu,
+
+  /// 도시 메뉴: 간 도시를 얹어 구경하고 공유할 디자인.
+  cities,
+}
+
 Future<void> showMapThemePicker(
   BuildContext context, {
   required MapTheme? selected,
   required ValueChanged<MapTheme?> onSelected,
+  required MapThemeShelf shelf,
 }) {
   return showModalBottomSheet<void>(
     context: context,
@@ -710,6 +773,7 @@ Future<void> showMapThemePicker(
     showDragHandle: true,
     backgroundColor: Colors.white,
     builder: (sheetContext) {
+      final old = shelf == MapThemeShelf.menu;
       Widget grid(List<MapTheme?> themes) => SliverPadding(
         padding: const EdgeInsets.symmetric(horizontal: 16),
         sliver: SliverGrid(
@@ -730,6 +794,7 @@ Future<void> showMapThemePicker(
                     children: [
                       _ThemeTile(
                         theme: theme,
+                        picture: shelf == MapThemeShelf.cities ? theme?.cityThumbnail : null,
                         selected: theme?.id == selected?.id,
                         onTap: () {
                           if (locked) {
@@ -757,10 +822,10 @@ Future<void> showMapThemePicker(
           SliverToBoxAdapter(child: SizedBox(height: 24 + MediaQuery.of(sheetContext).padding.bottom)),
         ],
       );
-      // 현대 지도와 역사 지도를 탭으로 나눈다. 고른 테마가 역사 지도면 그 탭부터.
+      // 고른 디자인이 있는 탭부터 연다. 역사 지도는 메뉴에만 있다.
       return DefaultTabController(
-        length: 2,
-        initialIndex: selected?.isOld == true ? 1 : 0,
+        length: old ? 3 : 2,
+        initialIndex: old && selected?.isOld == true ? 2 : selected?.isGlobe == true ? 1 : 0,
         child: DraggableScrollableSheet(
           expand: false,
           initialChildSize: 0.75,
@@ -770,13 +835,22 @@ Future<void> showMapThemePicker(
               TabBar(
                 labelColor: Colors.teal,
                 indicatorColor: Colors.teal,
-                tabs: [Tab(text: tr('Modern maps')), Tab(text: tr('Historic maps'))],
+                tabs: [Tab(text: tr('Modern maps')), Tab(text: tr('Globes')), if (old) Tab(text: tr('Historic maps'))],
               ),
               Expanded(
                 child: TabBarView(
                   children: [
-                    page(MapTheme.modern, controller),
-                    page(MapTheme.historic, ScrollController()),
+                    page(switch (shelf) {
+                      MapThemeShelf.inside => MapTheme.insideFlat,
+                      MapThemeShelf.menu => MapTheme.menuFlat,
+                      MapThemeShelf.cities => MapTheme.cityFlat,
+                    }, controller),
+                    page(switch (shelf) {
+                      MapThemeShelf.inside => MapTheme.insideGlobes,
+                      MapThemeShelf.menu => MapTheme.menuGlobes,
+                      MapThemeShelf.cities => MapTheme.cityGlobes,
+                    }, ScrollController()),
+                    if (old) page(MapTheme.historic, ScrollController()),
                   ],
                 ),
               ),
@@ -788,7 +862,7 @@ Future<void> showMapThemePicker(
   );
 }
 
-/// 세계 지도 화면과 국가 메뉴가 함께 쓰는 저장 위치.
+/// 지도 화면 안에서 고른 디자인의 저장 위치. 메뉴는 읽지도 쓰지도 않는다.
 const mapThemePrefKey = 'countriesMapTheme';
 
 /// 현대 테마 바다 배경(<이름>_bg.webp)이 덮는 범위. 지도 그림 픽셀(가로 2800) 단위로,
@@ -806,9 +880,10 @@ Rect _bgRect(Offset origin, double k) => Rect.fromLTWH(
 
 class _ThemeTile extends StatelessWidget {
   final MapTheme? theme;
+  final String? picture;
   final bool selected;
   final VoidCallback onTap;
-  const _ThemeTile({required this.theme, required this.selected, required this.onTap});
+  const _ThemeTile({required this.theme, this.picture, required this.selected, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
@@ -841,7 +916,7 @@ class _ThemeTile extends StatelessWidget {
                 fit: StackFit.expand,
                 children: [
                   Image.asset(
-                    theme?.thumbnail ?? 'assets/map_themes/thumb_classic.webp',
+                    picture ?? theme?.thumbnail ?? 'assets/map_themes/thumb_classic.webp',
                     fit: BoxFit.cover,
                   ),
                   if (theme?.year case final year?)

@@ -18,6 +18,7 @@
 // file never collides with any other game file even if several are
 // imported into the same place. To add this game somewhere, just:
 //
+import 'question_history.dart';
 //   import 'package:jidoapp/games/which_is_farther.dart';
 import 'package:jidoapp/services/screen_tracking.dart';
 //   ...
@@ -31,7 +32,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
-import 'package:flutter/foundation.dart' show debugPrint;
+import 'package:flutter/foundation.dart' show compute, debugPrint;
 import 'package:flutter/material.dart';
 import 'package:jidoapp/ads/banner_ads.dart' show BannerAds;
 import 'package:jidoapp/l10n/app_localizations.dart';
@@ -40,6 +41,7 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:jidoapp/services/game_ad_service.dart';
+import 'package:jidoapp/services/game_scores_sync_service.dart';
 import 'package:jidoapp/services/game_insane_trial_service.dart';
 import 'package:jidoapp/services/subscription_service.dart';
 import 'package:jidoapp/widgets/subscription_sheet.dart';
@@ -127,13 +129,18 @@ class _WhichIsFartherQuestion {
 }
 
 /// Loads and caches the full pre-generated question bank for the lifetime
-/// of the app — parsing ~9,600 small JSON objects is quick, but there's no
+/// of the app — decode in a worker isolate on mobile. There is no
 /// reason to redo it on every game start.
 class _WhichIsFartherQuestionBank {
   static Future<List<_WhichIsFartherQuestion>>? _cache;
 
   static Future<List<_WhichIsFartherQuestion>> load() {
-    return _cache ??= _loadFromAsset();
+    // A failed load must not be remembered, or the game stays broken until the
+    // app restarts.
+    return _cache ??= _loadFromAsset().catchError((Object e) {
+      _cache = null;
+      throw e;
+    });
   }
 
   /// Drops the cached future so the next [load] call re-reads the asset —
@@ -157,6 +164,11 @@ class _WhichIsFartherQuestionBank {
     }
     debugPrint('[WhichIsFarther] asset loaded: ${raw.length} chars in ${stopwatch.elapsedMilliseconds}ms');
 
+    return compute(_parse, raw);
+  }
+
+  static List<_WhichIsFartherQuestion> _parse(String raw) {
+    final stopwatch = Stopwatch()..start();
     late final List decoded;
     try {
       decoded = json.decode(raw) as List;
@@ -561,7 +573,9 @@ class WhichIsFartherDifficultyScreen extends StatelessWidget {
                       onTap: () => _openLobby(context, _WhichIsFartherDifficulty.expert),
                     );
                   }
-                  return FutureBuilder<bool>(
+                  return ValueListenableBuilder<int>(
+                    valueListenable: GameInsaneTrialService.instance.revision,
+                    builder: (context, _, _) => FutureBuilder<bool>(
                     future: GameInsaneTrialService.instance.hasUsedTrial('which_is_farther'),
                     builder: (context, snapshot) {
                       final trialUsed = snapshot.data ?? false;
@@ -569,17 +583,16 @@ class WhichIsFartherDifficultyScreen extends StatelessWidget {
                         difficulty: _WhichIsFartherDifficulty.expert,
                         icon: Icons.local_fire_department_rounded,
                         locked: trialUsed,
-                        onTap: () async {
+                        onTap: () {
                           if (trialUsed) {
                             SubscriptionSheet.show(context, triggerContext: 'which_is_farther_insane');
                           } else {
-                            await GameInsaneTrialService.instance.markTrialUsed('which_is_farther');
-                            if (context.mounted) _openLobby(context, _WhichIsFartherDifficulty.expert);
+                            _openLobby(context, _WhichIsFartherDifficulty.expert);
                           }
                         },
                       );
                     },
-                  );
+                  ));
                 },
               ),
             ],
@@ -770,13 +783,28 @@ class _WhichIsFartherLobbyScreenState extends State<_WhichIsFartherLobbyScreen> 
     });
   }
 
+  bool _starting = false;
+
   Future<void> _startGame() async {
-    await GameAdService.instance.requestStartGame();
+    if (_starting) return;
+    _starting = true;
+    try {
+      await GameAdService.instance.requestStartGame();
+      if (!mounted) return;
+      if (widget.difficulty == _WhichIsFartherDifficulty.expert &&
+          !await GameInsaneTrialService.instance.claimRun('which_is_farther')) {
+        if (mounted) SubscriptionSheet.show(context, triggerContext: 'which_is_farther_insane');
+        return;
+      }
+    } finally {
+      _starting = false;
+    }
+    if (!mounted) return;
     await Navigator.push(
       context,
       MaterialPageRoute(builder: (_) => AnalyticsScreen(name: 'which_is_farther_game', child: _WhichIsFartherGameScreen(difficulty: widget.difficulty))),
     );
-    _reload();
+    if (mounted) _reload();
   }
 
   @override
@@ -1037,6 +1065,8 @@ class _WhichIsFartherGameScreenState extends State<_WhichIsFartherGameScreen> {
       _phase = _RoundPhase.loading;
       _loadError = null;
     });
+    await QuestionHistory.prepare();
+    if (!mounted) return;
     try {
       final pool = await _WhichIsFartherQuestionBank.forDifficulty(widget.difficulty);
       debugPrint('[WhichIsFarther] _loadRounds got ${pool.length} candidates for ${widget.difficulty.name}');
@@ -1056,7 +1086,10 @@ class _WhichIsFartherGameScreenState extends State<_WhichIsFartherGameScreen> {
       }
       setState(() {
         _maxRounds = min(_maxRoundsCap, pool.length);
-        _rounds = pool.take(_maxRounds).toList();
+        final origins = <String>{};
+        _rounds = _history.draw(pool, pool.length, (q) => q.id)
+            .where((q) => origins.add(q.origin.name)).take(_maxRounds).toList();
+        _maxRounds = _rounds.length;
       });
       debugPrint('[WhichIsFarther] _loadRounds: starting game with $_maxRounds rounds');
       _beginPrep();
@@ -1112,7 +1145,10 @@ class _WhichIsFartherGameScreenState extends State<_WhichIsFartherGameScreen> {
     });
   }
 
+  late final _history = QuestionHistory('farther_${widget.difficulty.name}');
+
   void _startRound() {
+    _history.record(_question.id, limit: 360);
     debugPrint('[WhichIsFarther] _startRound round=${_roundIndex + 1}: '
         '${_question.origin.name} -> ${_question.a.name} vs ${_question.b.name} '
         '(answer=${_question.answer}, ${_question.difficulty.name})');
@@ -1149,6 +1185,11 @@ class _WhichIsFartherGameScreenState extends State<_WhichIsFartherGameScreen> {
     _playTimer?.cancel();
     _stopwatch.stop();
     final elapsed = _stopwatch.elapsedMilliseconds / 1000.0;
+    if (elapsed >= _timeLimit) {
+      setState(() => _remaining = 0);
+      _enterReveal(correct: false);
+      return;
+    }
     final correct = side == _question.answer;
 
     double? score;
@@ -1173,6 +1214,12 @@ class _WhichIsFartherGameScreenState extends State<_WhichIsFartherGameScreen> {
 
   void _enterReveal({required bool correct}) {
     setState(() => _phase = _RoundPhase.revealed);
+    // Saved at once: leaving during the reveal must not lose the run.
+    if (!correct) {
+      _saveRecord(_selected == null ? 'timeout' : 'wrong');
+    } else if (_roundIndex + 1 >= _maxRounds) {
+      _saveRecord('complete');
+    }
     _revealTimer?.cancel();
     _revealTimer = Timer(correct ? _correctRevealDuration : _wrongRevealDuration, () {
       if (!mounted) return;
@@ -1221,9 +1268,27 @@ class _WhichIsFartherGameScreenState extends State<_WhichIsFartherGameScreen> {
     } catch (_) {
       // Local-storage hiccups shouldn't block showing the result screen.
     }
+    unawaited(GameScoresSyncService.instance.uploadLocalToFirestore());
   }
 
+  bool _starting = false;
+
+  /// Shows an ad that is still due first, so it can't open mid-round.
   Future<void> _retry() async {
+    if (_starting) return;
+    _starting = true;
+    try {
+      await GameAdService.instance.requestStartGame();
+      if (!mounted) return;
+      if (widget.difficulty == _WhichIsFartherDifficulty.expert &&
+          !await GameInsaneTrialService.instance.claimRun('which_is_farther')) {
+        if (mounted) SubscriptionSheet.show(context, triggerContext: 'which_is_farther_insane');
+        return;
+      }
+    } finally {
+      _starting = false;
+    }
+    if (!mounted) return;
     setState(() {
       _phase = _RoundPhase.loading;
       _roundIndex = 0;
@@ -1298,10 +1363,7 @@ class _WhichIsFartherGameScreenState extends State<_WhichIsFartherGameScreen> {
                   textAlign: TextAlign.center,
                   style: const TextStyle(fontSize: 12.5, color: _kMuted)),
             const SizedBox(height: 8),
-            Text(tr('Check the debug console for [WhichIsFarther] logs — details are printed there.'),
-                textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 11.5, color: _kFaint)),
-            const SizedBox(height: 24),
+            const SizedBox(height: 16),
             _GradientButton(label: 'Retry', color: _accent, onPressed: _loadRounds),
           ],
         ),

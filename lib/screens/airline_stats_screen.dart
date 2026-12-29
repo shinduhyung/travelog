@@ -10,7 +10,10 @@ import 'package:jidoapp/models/airline_model.dart';
 import 'package:jidoapp/providers/airline_provider.dart';
 import 'package:jidoapp/screens/airline_detail_screen.dart';
 import 'package:jidoapp/services/statistics_repository.dart';
+import 'package:jidoapp/utils/airline_merge.dart';
+import 'package:jidoapp/widgets/flight_design/airline_banner.dart';
 import 'package:jidoapp/widgets/flight_design/airport_stats_parts.dart';
+import 'package:jidoapp/widgets/flight_design/flight_parts.dart' show FlownFlights;
 import 'package:jidoapp/widgets/flight_design/alliance_icon.dart';
 import 'package:provider/provider.dart';
 
@@ -18,6 +21,38 @@ const _green = Color(0xFF2E7D32);
 const _darkGreen = Color(0xFF1B5E20);
 const _lowCost = Color(0xFFA5D6A7);
 const _flownTint = Color(0xFFF3FAF3);
+
+/// Matches the world ranking to the airlines in the app.
+class RankedAirlines {
+  RankedAirlines(this._airlines)
+    : _byName = {for (final a in _airlines) a.name: a},
+      _byCode = airlinesByCode(_airlines);
+
+  final List<Airline> _airlines;
+  final Map<String, Airline> _byName, _byCode;
+
+  /// Ranked under another name while sharing the code with other airlines.
+  static const _names = {
+    'Qantas Airways': 'Qantas',
+    'Peach': 'Peach Aviation',
+    'Air Canada rouge': 'Air Canada Rouge',
+    'LEVEL': 'Level',
+    'American Eagle': 'American Eagle Airlines',
+  };
+
+  Airline? find(String name, String code) {
+    if (name == 'LATAM') {
+      // One ranking entry for the whole group: any member flown counts.
+      final group = _airlines.where((a) => a.name.startsWith('LATAM '));
+      for (final a in group) {
+        if (a.flownTimes > 0) return a;
+      }
+      return _byName['LATAM Chile'];
+    }
+    final known = _names[name];
+    return _byName[known ?? name] ?? (known == null ? _byCode[code] : null);
+  }
+}
 
 class AirlineStatsScreen extends StatelessWidget {
   const AirlineStatsScreen({super.key});
@@ -95,7 +130,7 @@ class _Logo extends StatelessWidget {
       child: airline?.code3 == null
           ? name
           : Image.asset(
-              'assets/avcodes_banners/${airline!.code3}.png',
+              airlineBannerPath(airline),
               fit: BoxFit.contain,
               errorBuilder: (context, error, stack) => name,
             ),
@@ -122,7 +157,7 @@ class _Ranked {
   final String country;
   final Airline? airline;
 
-  bool get flown => (airline?.totalTimes ?? 0) > 0;
+  bool get flown => (airline?.flownTimes ?? 0) > 0;
 }
 
 class _TopAirlines extends StatefulWidget {
@@ -155,13 +190,12 @@ class _TopAirlinesState extends State<_TopAirlines> {
           child: Center(child: CircularProgressIndicator(color: _green)),
         );
       }
-      final byName = {for (final a in widget.airlines) a.name: a};
-      final byCode = {for (final a in widget.airlines) a.code: a};
+      final airlines = RankedAirlines(widget.airlines);
       final all = [
         for (final item in json.decode(snapshot.data!) as List<dynamic>)
           _Ranked(
             item as Map<String, dynamic>,
-            byName[item['name']] ?? byCode[item['code']],
+            airlines.find(item['name'] as String, item['code'] as String),
           ),
       ];
       final flown = all.where((a) => a.flown).length;
@@ -278,7 +312,7 @@ class _TopAirlinesState extends State<_TopAirlines> {
           height: 44,
           width: double.infinity,
           child: Image.asset(
-            'assets/avcodes_banners/${item.airline?.code3}.png',
+            airlineBannerPath(item.airline),
             fit: BoxFit.contain,
             errorBuilder: (context, error, stack) => Center(
               child: Text(
@@ -388,12 +422,14 @@ class _MostFlownState extends State<_MostFlown> {
     final picked = await showAppDateRangePicker(
       context: context,
       firstDate: DateTime(2000),
-      lastDate: now,
+      lastDate: DateTime(now.year + 10, 12, 31),
       initialDateRange:
           _range ??
           DateTimeRange(
-            start: now.subtract(const Duration(days: 365)),
-            end: now,
+            start: DateTime(now.year, now.month, now.day).subtract(
+              const Duration(days: 365),
+            ),
+            end: DateTime(now.year, now.month, now.day),
           ),
     );
     if (picked != null) {
@@ -404,28 +440,54 @@ class _MostFlownState extends State<_MostFlown> {
     }
   }
 
-  bool _inPeriod(String date) {
-    if (date == 'Unknown' || date.isEmpty) return false;
-    if (_period == 'All Time') return true;
-    final parts = date.split('-');
+  static DateTime? _parseLogDate(String date) {
+    final s = date.trim();
+    if (s.isEmpty || s.toLowerCase() == 'unknown' || s == 'N/A') return null;
+    final full = DateTime.tryParse(s);
+    if (full != null) return DateTime(full.year, full.month, full.day);
+    final parts = s.split('-');
     final year = int.tryParse(parts[0]);
-    if (year == null) return false;
-    final day = DateTime(
-      year,
-      parts.length > 1 ? int.tryParse(parts[1]) ?? 1 : 1,
-      parts.length > 2 ? int.tryParse(parts[2]) ?? 1 : 1,
-    );
+    if (year == null) return null;
+    final month = parts.length > 1 ? (int.tryParse(parts[1]) ?? 1) : 1;
+    final dayNum = parts.length > 2 ? (int.tryParse(parts[2]) ?? 1) : 1;
+    return DateTime(year, month.clamp(1, 12), dayNum.clamp(1, 31));
+  }
+
+  bool _inPeriod(String date) {
     final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final endOfToday = DateTime(now.year, now.month, now.day, 23, 59, 59);
+    final day = _parseLogDate(date);
+    if (_period == 'All Time') {
+      return day == null || !day.isAfter(endOfToday);
+    }
+    if (day == null) return false;
     return switch (_period) {
-      'Year' => year == _year,
+      'Year' => day.year == _year && !day.isAfter(endOfToday),
       '30 Days' || '365 Days' =>
         !day.isBefore(
-              now.subtract(Duration(days: _period == '30 Days' ? 30 : 365)),
+              today.subtract(Duration(days: _period == '30 Days' ? 30 : 365)),
             ) &&
-            !day.isAfter(now),
+            !day.isAfter(endOfToday),
       _ =>
         _range == null ||
-            (!day.isBefore(_range!.start) && !day.isAfter(_range!.end)),
+            (!day.isBefore(
+                  DateTime(
+                    _range!.start.year,
+                    _range!.start.month,
+                    _range!.start.day,
+                  ),
+                ) &&
+                !day.isAfter(
+                  DateTime(
+                    _range!.end.year,
+                    _range!.end.month,
+                    _range!.end.day,
+                    23,
+                    59,
+                    59,
+                  ),
+                )),
     };
   }
 
@@ -434,6 +496,7 @@ class _MostFlownState extends State<_MostFlown> {
     final counts = <String, int>{};
     for (final log in widget.allFlightLogs) {
       final name = log.airlineName;
+      if (log.isCanceled) continue;
       if (name == null || name == 'Unknown' || !_inPeriod(log.date)) continue;
       counts[name] = (counts[name] ?? 0) + log.times;
     }
@@ -635,7 +698,7 @@ class _Alliances extends StatelessWidget {
     AllianceMark mark,
     Map<String, Airline> byCode3,
   ) {
-    bool isFlown(Airline? airline) => (airline?.totalTimes ?? 0) > 0;
+    bool isFlown(Airline? airline) => (airline?.flownTimes ?? 0) > 0;
     final all = [
       for (final entry in airlineAlliances.entries)
         if (entry.value == key) (entry.key, byCode3[entry.key]),
@@ -738,7 +801,7 @@ class _Alliances extends StatelessWidget {
   ) {
     final sorted = [...members]
       ..sort(
-        (a, b) => (b.$2?.totalTimes ?? 0).compareTo(a.$2?.totalTimes ?? 0),
+        (a, b) => (b.$2?.flownTimes ?? 0).compareTo(a.$2?.flownTimes ?? 0),
       );
     showModalBottomSheet<void>(
       context: context,
@@ -757,7 +820,7 @@ class _Alliances extends StatelessWidget {
               dense: true,
               leading: _Logo(airline, code),
               title: Text(airline?.name ?? code),
-              trailing: _check((airline?.totalTimes ?? 0) > 0),
+              trailing: _check((airline?.flownTimes ?? 0) > 0),
             ),
         ],
       ),
@@ -789,6 +852,8 @@ class _AirlineTypeStatsCardState extends State<_AirlineTypeStatsCard> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    // Edits made on the screens opened from here must show on return.
+    Provider.of<AirlineProvider>(context);
     _prepareData();
   }
 
@@ -800,12 +865,40 @@ class _AirlineTypeStatsCardState extends State<_AirlineTypeStatsCard> {
     DateTime? startDate;
     DateTime? endDate;
     final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final endOfToday = DateTime(now.year, now.month, now.day, 23, 59, 59);
 
     switch (_selectedPeriod) {
-      case 'Last 365 Days': startDate = now.subtract(const Duration(days: 365)); endDate = now; break;
-      case 'Year': startDate = DateTime(_selectedYear, 1, 1); endDate = DateTime(_selectedYear, 12, 31, 23, 59, 59); break;
-      case 'Custom': startDate = _customStartDate; endDate = _customEndDate; break;
-      case 'All Time': break;
+      case 'Last 365 Days':
+        startDate = today.subtract(const Duration(days: 365));
+        endDate = endOfToday;
+        break;
+      case 'Year':
+        startDate = DateTime(_selectedYear, 1, 1);
+        final yEnd = DateTime(_selectedYear, 12, 31, 23, 59, 59);
+        endDate = yEnd.isAfter(endOfToday) ? endOfToday : yEnd;
+        break;
+      case 'Custom':
+        startDate = _customStartDate == null
+            ? null
+            : DateTime(
+                _customStartDate!.year,
+                _customStartDate!.month,
+                _customStartDate!.day,
+              );
+        endDate = _customEndDate == null
+            ? null
+            : DateTime(
+                _customEndDate!.year,
+                _customEndDate!.month,
+                _customEndDate!.day,
+                23,
+                59,
+                59,
+              );
+        break;
+      case 'All Time':
+        break;
     }
 
     _pieChartCounts = {'FSC': 0, 'LCC': 0};
@@ -814,9 +907,13 @@ class _AirlineTypeStatsCardState extends State<_AirlineTypeStatsCard> {
     for (var log in allLogs) {
       if (log.isCanceled) continue;
 
-      DateTime? logDate = DateTime.tryParse(log.date);
+      final logDate = _MostFlownState._parseLogDate(log.date);
       bool isWithinRange = true;
-      if (_selectedPeriod != 'All Time') {
+      if (_selectedPeriod == 'All Time') {
+        if (logDate != null && logDate.isAfter(endOfToday)) {
+          isWithinRange = false;
+        }
+      } else {
         if (logDate == null) isWithinRange = false;
         if (startDate != null && logDate != null && logDate.isBefore(startDate)) isWithinRange = false;
         if (endDate != null && logDate != null && logDate.isAfter(endDate)) isWithinRange = false;
@@ -846,16 +943,20 @@ class _AirlineTypeStatsCardState extends State<_AirlineTypeStatsCard> {
   }
 
   void _prepareLineChartData(List<FlightLog> allLogs, List<Airline> allAirlines) {
-    final first = DateTime.now().year - 9;
+    final now = DateTime.now();
+    final endOfToday = DateTime(now.year, now.month, now.day, 23, 59, 59);
+    final first = now.year - 9;
     final trend = {
       for (final type in ['Total', 'FSC', 'LCC']) type: List<int>.filled(10, 0),
     };
     final types = {for (final a in allAirlines) a.name: a.airlineType};
     for (final log in allLogs) {
       if (log.isCanceled) continue;
-      final year = DateTime.tryParse(log.date)?.year;
+      final d = _MostFlownState._parseLogDate(log.date);
+      if (d == null || d.isAfter(endOfToday)) continue;
+      final year = d.year;
       final type = types[log.airlineName];
-      if (year == null || year < first || year > first + 9) continue;
+      if (year < first || year > first + 9) continue;
       if (type != 'FSC' && type != 'LCC') continue;
       trend[type]![year - first] += log.times;
       trend['Total']![year - first] += log.times;
@@ -867,7 +968,10 @@ class _AirlineTypeStatsCardState extends State<_AirlineTypeStatsCard> {
     final picked = await showAppDateRangePicker(
       context: context,
       firstDate: DateTime(2000),
-      lastDate: DateTime.now(),
+      lastDate: DateTime(DateTime.now().year + 10, 12, 31),
+      initialDateRange: _customStartDate != null && _customEndDate != null
+          ? DateTimeRange(start: _customStartDate!, end: _customEndDate!)
+          : null,
     );
     if (picked == null) return;
     _selectedPeriod = 'Custom';

@@ -68,7 +68,7 @@ class _TopBuildingsScreenState extends State<TopBuildingsScreen> {
     if (landmark == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(tr('${building.name} details not found in database')),
+          content: Text(tr('${building.name} details not found in database', entities: [building.name])),
         ),
       );
       return;

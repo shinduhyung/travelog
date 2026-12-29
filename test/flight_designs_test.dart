@@ -506,18 +506,24 @@ void main() {
       await turn(tester);
       expect(tester.takeException(), isNull);
       expect(find.byKey(const ValueKey('fhub-totals')), findsOneWidget);
-      for (final id in ['add', 'logs', 'map', 'connections', 'overview']) {
+      for (final id in ['add', 'logs', 'map', 'connections']) {
         expect(find.byKey(ValueKey('fhub-$id')), findsOneWidget, reason: id);
       }
       if (size.width == 390) await _shot(tester, 'hub');
       for (final id in [
+        'overview',
         'aircraft',
         'transfer',
         'frequency',
         'purchase',
         'cabins',
       ]) {
-        await tester.scrollUntilVisible(find.byKey(ValueKey('fhub-$id')), 120);
+        await tester.scrollUntilVisible(
+          find.byKey(ValueKey('fhub-$id')),
+          120,
+          // The distance cards further down also scroll, sideways.
+          scrollable: find.byType(Scrollable).first,
+        );
         expect(tester.takeException(), isNull, reason: id);
       }
     });

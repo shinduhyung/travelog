@@ -2,10 +2,9 @@ import 'package:jidoapp/widgets/city_tour_navigation.dart';
 // lib/widgets/city_detail_modal.dart
 
 import 'dart:convert';
-import 'package:jidoapp/utils/storage_name.dart';
-import 'dart:io';
+import 'package:jidoapp/utils/city_content_name.dart';
+import 'package:jidoapp/utils/city_guide_locations.dart';
 import 'package:flutter/material.dart';
-import 'package:jidoapp/utils/app_date_picker.dart';
 import 'package:jidoapp/l10n/app_localizations.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -18,8 +17,8 @@ import 'package:intl/intl.dart';
 
 import 'package:jidoapp/models/city_model.dart';
 import 'package:jidoapp/models/landmarks_model.dart';
+import 'package:jidoapp/widgets/landmark_detail_sheet.dart' show landmarkImageUrlCandidates;
 import 'package:jidoapp/widgets/landmark_photo.dart';
-import 'package:jidoapp/models/visit_date_model.dart';
 import 'package:jidoapp/models/visit_details_model.dart';
 import 'package:jidoapp/providers/city_provider.dart';
 import 'package:jidoapp/providers/country_provider.dart';
@@ -27,6 +26,11 @@ import 'package:jidoapp/providers/landmarks_provider.dart';
 import 'package:jidoapp/providers/country_info_provider.dart';
 import 'package:jidoapp/providers/city_info_provider.dart';
 import 'package:jidoapp/widgets/my_match_badge.dart';
+import 'package:jidoapp/utils/visit_photos.dart';
+import 'package:jidoapp/utils/visit_years.dart';
+import 'package:jidoapp/utils/city_list_v2.dart';
+import 'package:jidoapp/widgets/city_landmark_sheet.dart';
+import 'package:jidoapp/widgets/state_dex/city_districts.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Attribute category sets
@@ -52,12 +56,154 @@ String _categoryOf(Landmark l) {
 // ─────────────────────────────────────────────────────────────────────────────
 // Entry points
 // ─────────────────────────────────────────────────────────────────────────────
-void showCityDetailModal(BuildContext context, City city, {String? description}) {
+// City keys are the unmodified app names. Guard against same-name cities abroad.
+const _guideCountries = <String, String>{
+  'aachen': 'DE',
+  'agra': 'IN',
+  'amiens': 'FR',
+  'amritsar': 'IN',
+  'anaheim': 'US',
+  'andong': 'KR',
+  'ankara': 'TR',
+  'annecy': 'FR',
+  'antalya': 'TR',
+  'aomori': 'JP',
+  'arles': 'FR',
+  'asheville': 'US',
+  'avignon': 'FR',
+  'basel': 'CH',
+  'bellinzona': 'CH',
+  'bern': 'CH',
+  'bordeaux': 'FR',
+  'brasília': 'BR',
+  'bursa': 'TR',
+  'busan': 'KR',
+  'buyeo': 'KR',
+  'canberra': 'AU',
+  'cannes': 'FR',
+  'carcassonne': 'FR',
+  'charlottesville': 'US',
+  'chartres': 'FR',
+  'chiang mai': 'TH',
+  'chiang rai': 'TH',
+  'colmar': 'FR',
+  'curitiba': 'BR',
+  'daegu': 'KR',
+  'dresden': 'DE',
+  'edirne': 'TR',
+  'eisenach': 'DE',
+  'essen': 'DE',
+  'gangneung': 'KR',
+  'gongju': 'KR',
+  'graz': 'AT',
+  'gwalior': 'IN',
+  'gyeongju': 'KR',
+  'hakodate': 'JP',
+  'himeji': 'JP',
+  'hirosaki': 'JP',
+  'hiroshima': 'JP',
+  'honolulu': 'US',
+  'hua hin': 'TH',
+  'indianapolis': 'US',
+  'innsbruck': 'AT',
+  'ipoh': 'MY',
+  'ise': 'JP',
+  'jaipur': 'IN',
+  'jaisalmer': 'IN',
+  'jeonju': 'KR',
+  'kamakura': 'JP',
+  'kanazawa': 'JP',
+  'kobe': 'JP',
+  'konya': 'TR',
+  'kotor': 'ME',
+  'kuching': 'MY',
+  'kumamoto': 'JP',
+  'lausanne': 'CH',
+  'leipzig': 'DE',
+  'lucknow': 'IN',
+  'lübeck': 'DE',
+  'madurai': 'IN',
+  'malacca': 'MY',
+  'manaus': 'BR',
+  'matsumoto': 'JP',
+  'memphis': 'US',
+  'miami beach': 'US',
+  'mostar': 'BA',
+  'nagano': 'JP',
+  'nagasaki': 'JP',
+  'nagoya': 'JP',
+  'naha': 'JP',
+  'nancy': 'FR',
+  'nantes': 'FR',
+  'narita': 'JP',
+  'nassau': 'BS',
+  'new orleans': 'US',
+  'nice': 'FR',
+  'ohrid': 'MK',
+  'okayama': 'JP',
+  'otaru': 'JP',
+  'pattaya': 'TH',
+  'plovdiv': 'BG',
+  'potsdam': 'DE',
+  'putrajaya': 'MY',
+  'reims': 'FR',
+  'rouen': 'FR',
+  'salvador': 'BR',
+  'salzburg': 'AT',
+  'sarajevo': 'BA',
+  'savannah': 'US',
+  'seogwipo': 'KR',
+  'shiraz': 'IR',
+  'sibiu': 'RO',
+  'skopje': 'MK',
+  'strasbourg': 'FR',
+  'suwon': 'KR',
+  'takamatsu': 'JP',
+  'takayama': 'JP',
+  'trier': 'DE',
+  'ulm': 'DE',
+  'valletta': 'MT',
+  'varanasi': 'IN',
+  'versailles': 'FR',
+  'winnipeg': 'CA',
+  'yangsan': 'KR',
+  'yokohama': 'JP',
+};
+
+// JSON keys use Unicode full lowercase (U+0130 becomes i + combining dot).
+String _cityGuideKey(String name) =>
+    name.replaceAll('İ', 'i\u0307').trim().toLowerCase();
+
+bool hasCityGuide(City city) {
+  final key = _cityGuideKey(city.name);
+  final iso = city.countryIsoA2.toUpperCase();
+  final loc = cityGuideLocations[key];
+  if (loc == null) return _guideCountries[key] == iso;
+  if (loc.$1 != iso) return false;
+  return cityDistanceKm(city.latitude, city.longitude, loc.$2, loc.$3) < 25;
+}
+
+String? cityGuideContentKey(City city) {
+  final key = _cityGuideKey(city.name);
+  if (hasCityGuide(city)) {
+    // The original George Town guide belongs to Penang.
+    return key == 'george town' ? 'george town|ky' : key;
+  }
+  final name = cityContentName(city);
+  final content = name == null ? null : _cityGuideKey(name);
+  if (_guideCountries.containsKey(content) ||
+      (cityGuideLocations.containsKey(content) && content != 'george town')) {
+    return null;
+  }
+  return name;
+}
+
+Future<void> showCityDetailModal(BuildContext context, City city, {String? description}) {
   final countryProvider = context.read<CountryProvider>();
   final country = countryProvider.allCountries
       .firstWhereOrNull((c) => c.isoA2.toUpperCase() == city.countryIsoA2.toUpperCase());
   final themeColor = country?.themeColor ?? const Color(0xFF1ABFBC);
-  showModalBottomSheet(
+  return showModalBottomSheet(
     context: context, isScrollControlled: true, backgroundColor: Colors.transparent,
     builder: (_) => DraggableScrollableSheet(
       initialChildSize: 0.88, minChildSize: 0.5, maxChildSize: 0.95, expand: false,
@@ -69,6 +215,154 @@ void showCityDetailModal(BuildContext context, City city, {String? description})
 }
 void showExternalCityDetailsModal(BuildContext context, City city, {String? description}) =>
     showCityDetailModal(context, city, description: description);
+
+/// The note and photos of a city as a whole, apart from its visits.
+void _showCityNote(BuildContext context, String cityName, String initialMemo, List<String> initialPhotos, Function(String, List<String>) onSave) {
+  final TextEditingController memoController = TextEditingController(text: initialMemo);
+  List<String> currentPhotos = List.from(initialPhotos);
+
+  void pickImage(ImageSource source, StateSetter setStateDialog) async {
+    final picker = ImagePicker();
+    final pickedFile = await keepPhoto(await picker.pickImage(source: source));
+    if (pickedFile != null) {
+      setStateDialog(() {
+        currentPhotos.add(pickedFile.path);
+      });
+    }
+  }
+
+  Widget buildPhotoPreview(String photoPath, int index, StateSetter setStateDialog) {
+    final file = photoFile(photoPath);
+    bool fileExists = file.existsSync();
+    return Stack(
+      children: [
+        Container(
+          width: 80,
+          height: 80,
+          decoration: BoxDecoration(
+            color: Colors.grey.shade200,
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: Colors.grey.shade400),
+          ),
+          child: fileExists
+              ? ClipRRect(
+            borderRadius: BorderRadius.circular(8),
+            child: Image.file(file, fit: BoxFit.cover),
+          )
+              : const Center(
+            child: Icon(Icons.error_outline, color: Colors.red),
+          ),
+        ),
+        Positioned(
+          top: -8,
+          right: -8,
+          child: IconButton(
+            icon: const Icon(Icons.remove_circle, color: Colors.red, size: 20),
+            onPressed: () {
+              setStateDialog(() {
+                currentPhotos.removeAt(index);
+              });
+            },
+          ),
+        ),
+      ],
+    );
+  }
+
+  showDialog(
+    context: context,
+    builder: (dialogContext) {
+      return StatefulBuilder(
+        builder: (context, setStateDialog) {
+          return AlertDialog(
+            title: Text(tr('Memo & Photos for ${cityLabel(cityName)}', entities: [cityLabel(cityName)])),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  TextFormField(
+                    controller: memoController,
+                    maxLines: 3,
+                    decoration:  InputDecoration(
+                      labelText: tr('Memo'),
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                   Text(tr('Photos:'), style: TextStyle(fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 10,
+                    children: [
+                      GestureDetector(
+                        onTap: () {
+                          showModalBottomSheet(
+                            context: context,
+                            builder: (modalContext) => SafeArea(
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  ListTile(
+                                    leading: const Icon(Icons.photo_library),
+                                    title:  Text(tr('Photo Library')),
+                                    onTap: () {
+                                      Navigator.pop(modalContext);
+                                      pickImage(ImageSource.gallery, setStateDialog);
+                                    },
+                                  ),
+                                  ListTile(
+                                    leading: const Icon(Icons.photo_camera),
+                                    title:  Text(tr('Camera')),
+                                    onTap: () {
+                                      Navigator.pop(modalContext);
+                                      pickImage(ImageSource.camera, setStateDialog);
+                                    },
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                        },
+                        child: Container(
+                          width: 80,
+                          height: 80,
+                          decoration: BoxDecoration(
+                            color: Colors.grey.shade100,
+                            border: Border.all(color: Colors.grey.shade400),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: const Center(child: Icon(Icons.add_a_photo, color: Colors.blue)),
+                        ),
+                      ),
+                      ...currentPhotos.asMap().entries.map((entry) {
+                        return buildPhotoPreview(entry.value, entry.key, setStateDialog);
+                      }).toList(),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child:  Text(tr('Cancel')),
+              ),
+              ElevatedButton(
+                onPressed: () {
+                  onSave(memoController.text, currentPhotos);
+                  Navigator.pop(dialogContext);
+                },
+                child:  Text(tr('Save')),
+              ),
+            ],
+          );
+        },
+      );
+    },
+  );
+}
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Sheet
@@ -98,7 +392,7 @@ class _CityDetailSheetState extends State<_CityDetailSheet> {
   @override
   void initState() {
     super.initState();
-    _loadCityRank();
+    if (!hasCityGuide(city)) _loadCityRank();
   }
 
   Future<void> _loadCityRank() async {
@@ -113,19 +407,23 @@ class _CityDetailSheetState extends State<_CityDetailSheet> {
     }
     if (mounted) {
       setState(() {
-        _cityRankedNames = _cityRankCache![city.name];
+        _cityRankedNames = _cityRankCache![cityContentName(city)];
       });
     }
   }
 
-  String get _heroUrl {
-    // 예외: San José (코스타리카) vs San Jose (미국)
-    String filename;
-    if (city.name == 'San José') {
-      filename = 'san_jose_cr';
-    } else {
-      filename = foldedSnake(city.name);
+  CityPlaceMatcher? _places;
+  int _placesCount = -1;
+  CityPlaceMatcher _placesFor(List<City> allCities) {
+    if (_places == null || _placesCount != allCities.length) {
+      _places = CityPlaceMatcher(city, allCities);
+      _placesCount = allCities.length;
     }
+    return _places!;
+  }
+
+  String get _heroUrl {
+    final filename = cityPhotoFile(city);
     return 'https://firebasestorage.googleapis.com/v0/b/proboscis-2025.firebasestorage.app/o/ranked_cities%2F$filename.jpg.jpg?alt=media';
   }
 
@@ -162,11 +460,11 @@ class _CityDetailSheetState extends State<_CityDetailSheet> {
   Widget _pill({required IconData? icon, required String label, required Color bg, required Color fg}) =>
       Container(
         constraints: const BoxConstraints(minHeight: placeDetailBadgeMinHeight),
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
         decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(20)),
         child: Row(mainAxisSize: MainAxisSize.min, children: [
-          if (icon != null) ...[Icon(icon, size: 13, color: fg), const SizedBox(width: 4)],
-          Text(tr(label), style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: fg)),
+          if (icon != null) ...[Icon(icon, size: 13, color: fg), const SizedBox(width: 3)],
+          Text(tr(label), maxLines: 1, softWrap: false, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: fg)),
         ]),
       );
 
@@ -181,7 +479,7 @@ class _CityDetailSheetState extends State<_CityDetailSheet> {
     ]),
   );
 
-  Widget _bullets(List<String> items) {
+  Widget _bullets(List<String> items, String Function(String) tr) {
     if (items.isEmpty) return const SizedBox.shrink();
     return Column(children: items.map((t) => Padding(
       padding: const EdgeInsets.symmetric(vertical: 5, horizontal: 4),
@@ -194,17 +492,58 @@ class _CityDetailSheetState extends State<_CityDetailSheet> {
     )).toList());
   }
 
-  Widget _statBox(String label, String value, {bool highlight = false}) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-    decoration: BoxDecoration(color: Colors.grey.shade50, borderRadius: BorderRadius.circular(10)),
-    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text(tr(label), style: TextStyle(fontSize: 11, color: Colors.grey.shade600)),
-      const SizedBox(height: 3),
-      Text(tr(value), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600,
-          color: highlight ? themeColor : Colors.black87),
-          maxLines: 1, overflow: TextOverflow.ellipsis),
-    ]),
+  Widget _statBox(String label, String value) => Expanded(
+    child: Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+      decoration: BoxDecoration(color: Colors.grey.shade50, borderRadius: BorderRadius.circular(10)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft,
+            child: Text(tr(label), maxLines: 1, softWrap: false,
+                style: TextStyle(fontSize: 11, color: Colors.grey.shade600))),
+        const SizedBox(height: 3),
+        FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft,
+            child: Text(value, maxLines: 1, softWrap: false,
+                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Colors.black87))),
+      ]),
+    ),
   );
+
+  Widget _cityNote(BuildContext context, CityProvider cp) {
+    final detail = cp.getCityVisitDetail(city.name);
+    final memo = detail?.memo?.trim() ?? '';
+    final photos = detail?.photos ?? const <String>[];
+    return InkWell(
+      borderRadius: BorderRadius.circular(12),
+      onTap: () => _showCityNote(context, city.name, detail?.memo ?? '', photos,
+          (memo, photos) => cp.updateCityMemoAndPhotos(city.name, memo, photos)),
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+        decoration: BoxDecoration(color: Colors.grey.shade50, borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: Colors.grey.shade200)),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Icon(Icons.sticky_note_2_outlined, size: 18, color: themeColor),
+            const SizedBox(width: 8),
+            Expanded(child: Text(memo.isEmpty ? tr('Add Memo and Photos') : memo,
+                maxLines: memo.isEmpty ? 1 : 4, overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 13, height: 1.4,
+                    color: memo.isEmpty ? Colors.grey.shade600 : Colors.black87))),
+          ]),
+          if (photos.isNotEmpty) Padding(
+            padding: const EdgeInsets.only(top: 10),
+            child: SizedBox(height: 64, child: ListView.separated(
+              scrollDirection: Axis.horizontal, itemCount: photos.length,
+              separatorBuilder: (_, __) => const SizedBox(width: 8),
+              itemBuilder: (_, i) => ClipRRect(borderRadius: BorderRadius.circular(8),
+                child: Image.file(photoFile(photos[i]), width: 64, height: 64, fit: BoxFit.cover,
+                    errorBuilder: (_, __, ___) => Container(width: 64, color: Colors.grey.shade200))),
+            )),
+          ),
+        ]),
+      ),
+    );
+  }
 
   Widget _actionBtn({required IconData icon, required IconData iconActive,
     required String label, required bool isActive, required Color activeColor, required VoidCallback onTap}) =>
@@ -227,7 +566,7 @@ class _CityDetailSheetState extends State<_CityDetailSheet> {
   Widget _hlCard(BuildContext context, Landmark lm, LandmarksProvider lp) {
     final isVisited = lp.visitedLandmarks.contains(lm.name);
     return GestureDetector(
-      onTap: () => _showLmModal(context, lm, lp),
+      onTap: () => showCityLandmarkSheet(context, lm, themeColor),
       child: Container(
         width: 130, margin: const EdgeInsets.only(right: 10),
         decoration: BoxDecoration(borderRadius: BorderRadius.circular(14),
@@ -235,7 +574,7 @@ class _CityDetailSheetState extends State<_CityDetailSheet> {
         child: Column(children: [
           Expanded(child: Stack(children: [
             ClipRRect(borderRadius: const BorderRadius.vertical(top: Radius.circular(14)),
-                child: LandmarkPhoto(urls: landmarkCardImageUrls(lm),
+                child: LandmarkPhoto(urls: landmarkImageUrlCandidates(lm),
                     width: double.infinity, height: double.infinity,
                     placeholder: Container(color: themeColor.withOpacity(0.12)),
                     fallback: Container(color: themeColor.withOpacity(0.12),
@@ -264,17 +603,31 @@ class _CityDetailSheetState extends State<_CityDetailSheet> {
   // ── grouped landmark row — highlights: bold + themed ──────────────────────
   Widget _groupedRow(BuildContext context, Landmark lm, LandmarksProvider lp, {required bool isHighlight}) {
     final isVisited = lp.visitedLandmarks.contains(lm.name);
+    final noPhoto = Container(color: themeColor.withOpacity(0.08),
+        child: Icon(Icons.landscape_outlined, size: 20, color: themeColor.withOpacity(0.4)));
     return Container(
-      padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 4),
+      padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
       decoration: BoxDecoration(border: Border(bottom: BorderSide(color: Colors.grey.shade100))),
       child: Row(children: [
-        Expanded(child: Text(lm.name,
-            style: TextStyle(fontSize: 13,
-                fontWeight: isHighlight ? FontWeight.w700 : FontWeight.w500,
-                color: isHighlight ? themeColor : Colors.black87),
-            maxLines: 1, overflow: TextOverflow.ellipsis)),
         GestureDetector(
-            onTap: () => _showLmModal(context, lm, lp),
+          onTap: () => showCityLandmarkSheet(context, lm, themeColor),
+          child: ClipRRect(borderRadius: BorderRadius.circular(10),
+              child: SizedBox(width: 44, height: 44,
+                  child: LandmarkPhoto(urls: landmarkImageUrlCandidates(lm),
+                      width: 44, height: 44, placeholder: noPhoto, fallback: noPhoto))),
+        ),
+        const SizedBox(width: 12),
+        // 이름이 한 줄이든 두 줄이든 줄 높이는 같다.
+        Expanded(child: SizedBox(height: 40,
+            child: Align(alignment: AlignmentDirectional.centerStart,
+                child: Text(lm.name,
+                    style: TextStyle(fontSize: 14, height: 1.25,
+                        fontWeight: isHighlight ? FontWeight.w700 : FontWeight.w500,
+                        color: isHighlight ? themeColor : Colors.black87),
+                    maxLines: 2, overflow: TextOverflow.ellipsis)))),
+        const SizedBox(width: 8),
+        GestureDetector(
+            onTap: () => showCityLandmarkSheet(context, lm, themeColor),
             child: Container(width: 32, height: 32, margin: const EdgeInsets.only(right: 8),
                 decoration: BoxDecoration(color: Colors.grey.shade100, borderRadius: BorderRadius.circular(8)),
                 child: Icon(Icons.menu_book_outlined, size: 17, color: Colors.grey.shade600))),
@@ -290,141 +643,6 @@ class _CityDetailSheetState extends State<_CityDetailSheet> {
     );
   }
 
-  // ── landmark detail modal ─────────────────────────────────────────────────
-  void _showLmModal(BuildContext context, Landmark lm, LandmarksProvider provider) {
-    final fresh = provider.allLandmarks.firstWhereOrNull((l) => l.name == lm.name) ?? lm;
-    showModalBottomSheet(
-      context: context, isScrollControlled: true, backgroundColor: Colors.transparent,
-      builder: (_) => DraggableScrollableSheet(
-        initialChildSize: 0.72, minChildSize: 0.4, maxChildSize: 0.92, expand: false,
-        builder: (_, sc) => StatefulBuilder(builder: (ctx, _) {
-          final lp = ctx.watch<LandmarksProvider>();
-          final freshL = lp.allLandmarks.firstWhereOrNull((l) => l.name == lm.name) ?? fresh;
-          final isVisited = lp.visitedLandmarks.contains(freshL.name);
-          return Container(
-            decoration: const BoxDecoration(color: Colors.white,
-                borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
-            child: Column(children: [
-              Center(child: Container(width: 36, height: 4,
-                  margin: const EdgeInsets.symmetric(vertical: 10),
-                  decoration: BoxDecoration(color: Colors.grey.shade300, borderRadius: BorderRadius.circular(2)))),
-              Expanded(child: SingleChildScrollView(
-                controller: sc,
-                padding: EdgeInsets.fromLTRB(20, 4, 20, 32 + MediaQuery.paddingOf(ctx).bottom),
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Expanded(child: Text(freshL.name,
-                        style: GoogleFonts.poppins(fontSize: 20, fontWeight: FontWeight.bold))),
-                    const SizedBox(width: 12),
-                    // visited 표시만 — 탭 기능 없음
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                      decoration: BoxDecoration(
-                          color: isVisited ? themeColor.withOpacity(0.12) : Colors.grey.shade100,
-                          borderRadius: BorderRadius.circular(10)),
-                      child: Row(mainAxisSize: MainAxisSize.min, children: [
-                        Icon(isVisited ? Icons.check_rounded : Icons.location_on_outlined,
-                            size: 16, color: isVisited ? themeColor : Colors.grey.shade500),
-                        const SizedBox(width: 4),
-                        Text(tr(isVisited ? 'Visited' : 'Not visited'),
-                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600,
-                                color: isVisited ? themeColor : Colors.grey.shade500)),
-                      ]),
-                    ),
-                  ]),
-
-                  if (freshL.attributes.isNotEmpty) ...[
-                    const SizedBox(height: 4),
-                    Text(freshL.attributes.take(2).map(landmarkTypeLabel).join(' · '),
-                        maxLines: 1, overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontSize: 12, color: Colors.grey.shade500)),
-                  ],
-                  if (freshL.overview != null && freshL.overview!.isNotEmpty) ...[
-                    const SizedBox(height: 16),
-                    _lmSec('Overview', Icons.info_outline, freshL.overview!),
-                  ],
-                  if (freshL.history_significance != null && freshL.history_significance!.isNotEmpty) ...[
-                    const SizedBox(height: 12),
-                    _lmSec('Historical Significance', Icons.account_balance_outlined, freshL.history_significance!),
-                  ],
-                  if (freshL.highlights != null && freshL.highlights!.isNotEmpty) ...[
-                    const SizedBox(height: 12),
-                    _hlSec(freshL.highlights!),
-                  ],
-
-                  // visit history — add/delete here only
-                  const SizedBox(height: 20),
-                  Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                    Flexible(child: Row(children: [
-                      Icon(Icons.history, size: 18, color: themeColor),
-                      const SizedBox(width: 8),
-                      Flexible(child: Text(tr('Visit history'), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15,
-                          fontWeight: FontWeight.w700, color: Colors.grey.shade800))),
-                      const SizedBox(width: 6),
-                      Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                          decoration: BoxDecoration(color: Colors.grey.shade200, borderRadius: BorderRadius.circular(10)),
-                          child: Text(tr('${freshL.visitDates.length}'),
-                              style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Colors.grey.shade700))),
-                    ])),
-                    OutlinedButton.icon(
-                      icon: const Icon(Icons.add, size: 16),
-                      label:  Text(tr('Add')),
-                      onPressed: () => _pickLmDate(ctx, freshL.name, lp),
-                      style: OutlinedButton.styleFrom(foregroundColor: themeColor,
-                          side: BorderSide(color: themeColor),
-                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6)),
-                    ),
-                  ]),
-                  const SizedBox(height: 8),
-                  if (freshL.visitDates.isEmpty)
-                    Padding(padding: const EdgeInsets.symmetric(vertical: 12),
-                        child: Text(tr('No visits recorded.'), style: TextStyle(color: Colors.grey.shade500)))
-                  else
-                    ...freshL.visitDates.asMap().entries.map((e) =>
-                        _LandmarkVisitTile(visitDate: e.value, index: e.key,
-                            landmarkName: freshL.name, themeColor: themeColor)),
-                ]),
-              )),
-            ]),
-          );
-        }),
-      ),
-    );
-  }
-
-  Future<void> _pickLmDate(BuildContext context, String name, LandmarksProvider lp) async {
-    final picked = await showAppDatePicker(context: context,
-        initialDate: DateTime.now(), firstDate: DateTime(1900), lastDate: DateTime(2100),
-        builder: (ctx, child) => Theme(data: Theme.of(ctx).copyWith(
-            colorScheme: ColorScheme.light(primary: themeColor)), child: child!));
-    if (picked != null && context.mounted) lp.addVisitDate(name, date: picked);
-  }
-
-  Widget _lmSec(String title, IconData icon, String body) => Column(
-      crossAxisAlignment: CrossAxisAlignment.start, children: [
-    Row(children: [Icon(icon, size: 16, color: themeColor), const SizedBox(width: 6),
-      Flexible(child: Text(tr(title), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: themeColor)))]),
-    const SizedBox(height: 6),
-    Text(tr(body), style: const TextStyle(fontSize: 13, color: Colors.black54, height: 1.6)),
-  ]);
-
-  Widget _hlSec(String raw) {
-    final lines = raw.split('\n').map((l) => l.trim()).where((l) => l.isNotEmpty).toList();
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Row(children: [Icon(Icons.star_outline, size: 16, color: themeColor), const SizedBox(width: 6),
-        Flexible(child: Text(tr('Highlights'), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: themeColor)))]),
-      const SizedBox(height: 6),
-      ...lines.map((line) => Padding(padding: const EdgeInsets.only(bottom: 6),
-          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Container(margin: const EdgeInsets.only(top: 6), width: 5, height: 5,
-                decoration: BoxDecoration(color: themeColor, shape: BoxShape.circle)),
-            const SizedBox(width: 8),
-            Expanded(child: Text(tr(line), style: const TextStyle(fontSize: 13, color: Colors.black54, height: 1.5))),
-          ]))),
-    ]);
-  }
-
   // ── build ──────────────────────────────────────────────────────────────────
   @override
   Widget build(BuildContext context) {
@@ -435,7 +653,12 @@ class _CityDetailSheetState extends State<_CityDetailSheet> {
     final cip = context.watch<CountryInfoProvider>();
     final cityInfoProvider = context.watch<CityInfoProvider>();
 
-    final cityInfo = cityInfoProvider.getByName(city.name);
+    // 안내 자료(city_info)는 "Saint Petersburg"처럼 앱 이름을 쓰는 곳도 있어 두 이름으로 찾는다.
+    final contentName = cityGuideContentKey(city);
+    final cityInfo = contentName == null
+        ? null
+        : cityInfoProvider.getByName(contentName) ?? cityInfoProvider.getByName(city.name);
+    final facts = trTogether([...?cityInfo?.geography, ...?cityInfo?.history, ...?cityInfo?.transportation, ...?cityInfo?.tips]);
     final hlNames = (cityInfo?.highlights ?? []).toSet();
 
     final detail = cp.getCityVisitDetail(city.name);
@@ -444,7 +667,9 @@ class _CityDetailSheetState extends State<_CityDetailSheet> {
     final isHomeCity = cp.homeCityName == city.name;
     final hasLived = detail?.hasLived ?? false;
     final isWishlisted = detail?.isWishlisted ?? false;
-    final rating = detail?.rating ?? 0.0;
+    // 예전 티어 화면은 별점을 10점 만점으로 저장했다.
+    final savedRating = detail?.rating ?? 0.0;
+    final rating = savedRating > 5 ? savedRating / 2 : savedRating;
 
     final safetyLevel = countryIsoA3 != null
         ? (cip.countryInfoMap[countryIsoA3]?.safetyLevel ?? 0) : 0;
@@ -452,7 +677,9 @@ class _CityDetailSheetState extends State<_CityDetailSheet> {
     final country = countryProvider.allCountries.firstWhereOrNull(
             (c) => c.isoA2.toUpperCase() == city.countryIsoA2.toUpperCase());
 
-    final allLm = lp.allLandmarks.where((l) => l.city == city.name).toList()
+    final places = _placesFor(cp.allCities);
+    final allLm = lp.allLandmarks
+        .where((l) => places.matches(l.city, l.latitude, l.longitude)).toList()
       ..sort((a, b) {
         final ra = a.local_rank > 0 ? a.local_rank : 9999;
         final rb = b.local_rank > 0 ? b.local_rank : 9999;
@@ -460,10 +687,18 @@ class _CityDetailSheetState extends State<_CityDetailSheet> {
       });
 
     List<Landmark> hlCards;
-    if (_cityRankedNames != null && _cityRankedNames!.isNotEmpty) {
+    if (hasCityGuide(city)) {
+      // Only StateDex selections that still match this city, in the curated order.
+      hlCards = hlNames
+          .map((name) => allLm.firstWhereOrNull((item) => item.name == name))
+          .whereType<Landmark>()
+          .toList();
+    } else if (_cityRankedNames != null && _cityRankedNames!.isNotEmpty) {
       // city_rank.json 순서 유지하며 매칭
+      // 뉴델리의 Red Fort처럼 이웃 도시 소속으로 적힌 대표 랜드마크도 찾는다.
       hlCards = _cityRankedNames!
-          .map((n) => allLm.firstWhereOrNull((l) => l.name == n))
+          .map((n) => allLm.firstWhereOrNull((l) => l.name == n) ??
+              lp.allLandmarks.firstWhereOrNull((l) => l.name == n && places.isNear(l.latitude, l.longitude)))
           .whereType<Landmark>().toList();
       if (hlCards.isEmpty) hlCards = allLm.take(5).toList();
     } else if (hlNames.isNotEmpty) {
@@ -517,7 +752,7 @@ class _CityDetailSheetState extends State<_CityDetailSheet> {
               Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(tr(_flag(city.countryIsoA2)), style: const TextStyle(fontSize: 22)),
                 const SizedBox(width: 8),
-                Expanded(child: Text(city.name,
+                Expanded(child: Text(cityLabel(city.name),
                     style: GoogleFonts.poppins(fontSize: 22, fontWeight: FontWeight.bold, color: Colors.black87))),
                 if (city.gawcTier.isNotEmpty && city.gawcTier != 'N/A')
                   Container(margin: const EdgeInsets.only(top: 4),
@@ -526,52 +761,60 @@ class _CityDetailSheetState extends State<_CityDetailSheet> {
                       child: Text(tr(city.gawcTier), style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Color(0xFF854F0B)))),
               ]),
               const SizedBox(height: 3),
-              Text(tr([city.country, if (country?.continent != null) country!.continent!].join(' · ')),
+              Text([tr(city.country), if (country?.continent != null) tr(country!.continent!)].join(' · '),
                   maxLines: 1, overflow: TextOverflow.ellipsis,
                   style: TextStyle(fontSize: 13, color: Colors.grey.shade600)),
 
               if (widget.description != null && widget.description!.trim().isNotEmpty) ...[
                 const SizedBox(height: 10),
-                Text(tr(widget.description!),
+                Text(trTogether([widget.description])(widget.description!),
                     style: TextStyle(fontSize: 14, height: 1.5, color: Colors.grey.shade800)),
               ],
 
               const SizedBox(height: 10),
-              Wrap(spacing: 6, runSpacing: 6, children: [
-                if (safetyLevel > 0) _safetyBadge(safetyLevel),
-                if (cityInfo != null && cityInfo.costLevel > 0) _costBadge(cityInfo.costLevel),
-                MyMatchBadge.city(city: city),
-              ]),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: AlignmentDirectional.centerStart,
+                child: Row(mainAxisSize: MainAxisSize.min, spacing: 4, children: [
+                  if (safetyLevel > 0) _safetyBadge(safetyLevel),
+                  if (cityInfo != null && cityInfo.costLevel > 0) _costBadge(cityInfo.costLevel),
+                  if (cityInfo?.isCapital ?? (city.capitalStatus == CapitalStatus.capital))
+                    _pill(icon: Icons.star_rounded, label: 'Capital',
+                        bg: const Color(0xFFF3E8FF), fg: const Color(0xFF7E22CE)),
+                  if (cityInfo?.isLargestCity ?? cp.largestCities.any((c) =>
+                      c.name == city.name && c.countryIsoA2 == city.countryIsoA2))
+                    _pill(icon: Icons.emoji_events_rounded, label: 'Largest city',
+                        bg: const Color(0xFFFEE2E2), fg: const Color(0xFFB91C1C)),
+                  MyMatchBadge.city(city: city),
+                ]),
+              ),
 
               const SizedBox(height: 14),
-              GridView.count(shrinkWrap: true, physics: const NeverScrollableScrollPhysics(),
-                crossAxisCount: 2, mainAxisSpacing: 8, crossAxisSpacing: 8, childAspectRatio: 2.6,
-                children: [
-                  _statBox('Population', cityInfo?.population ?? 'N/A'),
-                  _statBox('Area', cityInfo?.areaKm2 != null
-                      ? '${cityInfo!.areaKm2.toString().replaceAllMapped(RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'), (m) => '${m[1]},')} km²' : 'N/A'),
-                  _statBox('GDP (metro)', cityInfo?.gdp ?? 'N/A'),
-                  _statBox('Timezone', cityInfo?.timezone ?? 'N/A'),
-                  _statBox('Capital', (cityInfo?.isCapital ?? false) ? 'Yes' : 'No', highlight: cityInfo?.isCapital ?? false),
-                  _statBox('Largest city', (cityInfo?.isLargestCity ?? false) ? 'Yes' : 'No', highlight: cityInfo?.isLargestCity ?? false),
-                ],
-              ),
+              Row(children: [
+                _statBox('Population', cityInfo?.population ??
+                    (city.population > 0 ? NumberFormat.decimalPattern('en_US').format(city.population) : 'N/A')),
+                const SizedBox(width: 8),
+                _statBox('Area', cityInfo?.areaKm2 == null ? 'N/A'
+                    : '${NumberFormat('#,##0.##', 'en_US').format(cityInfo!.areaKm2)} km²'),
+                const SizedBox(width: 8),
+                _statBox('Timezone', cityInfo?.timezone ?? 'N/A'),
+              ]),
 
               const SizedBox(height: 16),
               Divider(color: Colors.grey.shade100),
               const SizedBox(height: 4),
 
-              // visit count
-              Text(tr(visitCount > 0
-                  ? '$visitCount ${visitCount == 1 ? 'visit' : 'visits'} · $totalDays ${totalDays == 1 ? 'day' : 'days'}'
-                  : 'Not visited yet'),
-                  maxLines: 1, overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 13, color: Colors.grey.shade600)),
-              const SizedBox(height: 10),
+              // How often is said above the visits themselves.
+              if (visitCount == 0) ...[
+                Text(tr('Not visited yet'),
+                    maxLines: 1, overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 13, color: Colors.grey.shade600)),
+                const SizedBox(height: 10),
+              ],
 
               // action + rating
               Row(children: [
-                Expanded(child: Row(children: [
+                Expanded(child: FittedBox(fit: BoxFit.scaleDown, alignment: AlignmentDirectional.centerStart, child: Row(children: [
                   _actionBtn(icon: Icons.home_outlined, iconActive: Icons.home_rounded,
                       label: 'Home', isActive: isHomeCity, activeColor: themeColor,
                       onTap: () => cp.setCityHomeStatus(city.name, !isHomeCity)),
@@ -581,7 +824,7 @@ class _CityDetailSheetState extends State<_CityDetailSheet> {
                   _actionBtn(icon: Icons.favorite_border, iconActive: Icons.favorite,
                       label: 'Favorite', isActive: isWishlisted, activeColor: Colors.red,
                       onTap: () => cp.toggleCityWishlistStatus(city.name)),
-                ])),
+                ]))),
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                   decoration: BoxDecoration(color: Colors.amber.shade50, borderRadius: BorderRadius.circular(10),
@@ -597,6 +840,16 @@ class _CityDetailSheetState extends State<_CityDetailSheet> {
                   ]),
                 ),
               ]),
+
+              CityDistricts(
+                key: ValueKey('districts_${city.name}'),
+                city: city,
+                selected: [for (final r in detail?.visitDateRanges ?? const <DateRange>[]) ...r.districts],
+                onToggle: (d, v) => cp.setDistrictVisited(city.name, d, v),
+              ),
+
+              const SizedBox(height: 10),
+              _cityNote(context, cp),
 
               // ── Add Visit → addCityDateRange (즉시 생성, unknown) ─────────
               const SizedBox(height: 14),
@@ -623,7 +876,8 @@ class _CityDetailSheetState extends State<_CityDetailSheet> {
                   final index = entry.key;
                   final dateRange = entry.value;
                   return _CityVisitDetailEditorSheet(
-                    key: ValueKey('${city.name}_visit_$index'),
+                    key: ValueKey('${city.name}_visit_${index}_$cityDateRangeRemovals'),
+                    city: city,
                     range: dateRange,
                     onSave: (updatedRange) => cp.updateCityDateRange(city.name, index, updatedRange),
                     onDelete: () => cp.removeCityDateRange(city.name, index),
@@ -639,19 +893,19 @@ class _CityDetailSheetState extends State<_CityDetailSheet> {
               // info sections
               if (cityInfo != null && cityInfo.geography.isNotEmpty) ...[
                 _secHead('Geography', Icons.terrain_outlined), const SizedBox(height: 8),
-                _bullets(cityInfo.geography), const SizedBox(height: 16),
+                _bullets(cityInfo.geography, facts), const SizedBox(height: 16),
               ],
               if (cityInfo != null && cityInfo.history.isNotEmpty) ...[
                 _secHead('City History', Icons.account_balance_outlined), const SizedBox(height: 8),
-                _bullets(cityInfo.history), const SizedBox(height: 16),
+                _bullets(cityInfo.history, facts), const SizedBox(height: 16),
               ],
               if (cityInfo != null && cityInfo.transportation.isNotEmpty) ...[
                 _secHead('Transportation', Icons.directions_transit_outlined), const SizedBox(height: 8),
-                _bullets(cityInfo.transportation), const SizedBox(height: 16),
+                _bullets(cityInfo.transportation, facts), const SizedBox(height: 16),
               ],
               if (cityInfo != null && cityInfo.tips.isNotEmpty) ...[
                 _secHead('Travel Tips', Icons.lightbulb_outline), const SizedBox(height: 8),
-                _bullets(cityInfo.tips), const SizedBox(height: 16),
+                _bullets(cityInfo.tips, facts), const SizedBox(height: 16),
               ],
               if (cityInfo != null && cityInfo.tags.isNotEmpty) ...[
                 _secHead('Tags', Icons.label_outline), const SizedBox(height: 10),
@@ -665,14 +919,16 @@ class _CityDetailSheetState extends State<_CityDetailSheet> {
               ],
 
               // landmarks
-              if (allLm.isNotEmpty) ...[
-                _secHead('Highlights in ${city.name}', Icons.emoji_events_outlined),
+              if (hlCards.isNotEmpty) ...[
+                _secHead('Highlights in ${cityLabel(city.name)}', Icons.emoji_events_outlined),
                 const SizedBox(height: 12),
                 SizedBox(height: 180,
                     child: ListView.builder(scrollDirection: Axis.horizontal, padding: EdgeInsets.zero,
                         itemCount: hlCards.length,
                         itemBuilder: (_, i) => _hlCard(context, hlCards[i], lp))),
                 const SizedBox(height: 16),
+              ],
+              if (allLm.isNotEmpty) ...[
                 ...catOrder.where((cat) => byCategory.containsKey(cat)).expand((cat) {
                   final groups = attrGroups(byCategory[cat]!);
                   return [
@@ -710,10 +966,11 @@ class _CityDetailSheetState extends State<_CityDetailSheet> {
 // _CityVisitDetailEditorSheet — cities_screen.dart의 것과 동일
 // ─────────────────────────────────────────────────────────────────────────────
 class _CityVisitDetailEditorSheet extends StatefulWidget {
+  final City city;
   final DateRange range;
   final ValueChanged<DateRange> onSave;
   final VoidCallback onDelete;
-  const _CityVisitDetailEditorSheet({super.key, required this.range, required this.onSave, required this.onDelete});
+  const _CityVisitDetailEditorSheet({super.key, required this.city, required this.range, required this.onSave, required this.onDelete});
   @override
   State<_CityVisitDetailEditorSheet> createState() => _CityVisitDetailEditorSheetState();
 }
@@ -727,6 +984,8 @@ class _CityVisitDetailEditorSheetState extends State<_CityVisitDetailEditorSheet
   int? _arrivalYear, _arrivalMonth, _arrivalDay;
   int? _departureYear, _departureMonth, _departureDay;
   List<String> _currentPhotos = [];
+  int? _userDuration;
+  DateTime? _savedArrival, _savedDeparture;
   final ExpansionTileController _expansionTileController = ExpansionTileController();
 
   @override
@@ -737,6 +996,9 @@ class _CityVisitDetailEditorSheetState extends State<_CityVisitDetailEditorSheet
     _isLayover = widget.range.isLayover;
     _isTransfer = widget.range.isTransfer;
     _currentPhotos = List.from(widget.range.photos);
+    _userDuration = widget.range.userDefinedDuration;
+    _savedArrival = widget.range.arrival;
+    _savedDeparture = widget.range.departure;
     _arrivalYear = widget.range.arrival?.year;
     _arrivalMonth = widget.range.arrival?.month;
     _arrivalDay = widget.range.arrival?.day;
@@ -763,7 +1025,35 @@ class _CityVisitDetailEditorSheetState extends State<_CityVisitDetailEditorSheet
     final arr = DateTime(_arrivalYear!, _arrivalMonth!, _arrivalDay!);
     final dep = DateTime(_departureYear!, _departureMonth!, _departureDay!);
     if (dep.isBefore(arr)) return null;
-    return dep.difference(arr).inDays + 1;
+    return calendarDaysBetween(arr, dep) + 1;
+  }
+
+  DateTime? _dateOf(int? y, int? m, int? d) {
+    if (y == null || m == null || d == null) return null;
+    return d > DateUtils.getDaysInMonth(y, m) ? null : DateTime(y, m, d);
+  }
+
+  /// 화면에 입력된 값 전체를 바로 저장한다. copyWith는 null을 "그대로"로 보므로 비운 날짜·기간은 직접 넣는다.
+  /// 출발이 도착보다 빠르면 고치는 중으로 보고 날짜만 마지막으로 저장된 값을 유지한다.
+  void _autoSave() {
+    var arrival = _dateOf(_arrivalYear, _arrivalMonth, _arrivalDay);
+    var departure = _dateOf(_departureYear, _departureMonth, _departureDay);
+    if (arrival != null && departure != null && departure.isBefore(arrival)) {
+      arrival = _savedArrival;
+      departure = _savedDeparture;
+    }
+    _savedArrival = arrival;
+    _savedDeparture = departure;
+    widget.onSave(widget.range.copyWith(
+      title: _titleController.text,
+      memo: _memoController.text,
+      isLayover: _isLayover,
+      isTransfer: _isTransfer,
+      photos: List.of(_currentPhotos),
+    )
+      ..arrival = arrival
+      ..departure = departure
+      ..userDefinedDuration = _userDuration);
   }
 
   void _handleSave() {
@@ -782,29 +1072,32 @@ class _CityVisitDetailEditorSheetState extends State<_CityVisitDetailEditorSheet
         _departureYear != null && _departureMonth != null && _departureDay != null;
     final calc = isAllKnown ? _calculateDuration() : null;
     final finalDuration = userDuration ?? calc;
+    _userDuration = finalDuration;
+    _savedArrival = _dateOf(_arrivalYear, _arrivalMonth, _arrivalDay);
+    _savedDeparture = _dateOf(_departureYear, _departureMonth, _departureDay);
     final updated = widget.range.copyWith(
       title: _titleController.text, memo: _memoController.text,
       isLayover: _isLayover, isTransfer: _isTransfer,
-      userDefinedDuration: finalDuration,
       isDurationUnknown: finalDuration == null || finalDuration <= 0,
-      arrival: _arrivalYear != null && _arrivalMonth != null && _arrivalDay != null
-          ? DateTime(_arrivalYear!, _arrivalMonth!, _arrivalDay!) : null,
-      departure: _departureYear != null && _departureMonth != null && _departureDay != null
-          ? DateTime(_departureYear!, _departureMonth!, _departureDay!) : null,
-      photos: _currentPhotos,
-    );
+      photos: List.of(_currentPhotos),
+    )
+      ..userDefinedDuration = finalDuration
+      ..arrival = _savedArrival
+      ..departure = _savedDeparture;
     widget.onSave(updated);
     _expansionTileController.collapse();
   }
 
   void _pickImage(ImageSource source) async {
     final picker = ImagePicker();
-    final f = await picker.pickImage(source: source);
-    if (f != null) setState(() => _currentPhotos.add(f.path));
+    final f = await keepPhoto(await picker.pickImage(source: source));
+    if (f == null || !mounted) return;
+    setState(() => _currentPhotos.add(f.path));
+    _autoSave();
   }
 
   Widget _buildPhotoPreview(String photoPath, int index) {
-    final file = File(photoPath);
+    final file = photoFile(photoPath);
     return Stack(children: [
       Container(width: 80, height: 80,
           decoration: BoxDecoration(color: Colors.grey.shade200, borderRadius: BorderRadius.circular(8),
@@ -814,7 +1107,10 @@ class _CityVisitDetailEditorSheetState extends State<_CityVisitDetailEditorSheet
               : const Center(child: Icon(Icons.error_outline, color: Colors.red))),
       Positioned(top: -8, right: -8,
           child: IconButton(icon: const Icon(Icons.remove_circle, color: Colors.red, size: 20),
-              onPressed: () => setState(() => _currentPhotos.removeAt(index)))),
+              onPressed: () {
+                setState(() => _currentPhotos.removeAt(index));
+                _autoSave();
+              })),
     ]);
   }
 
@@ -822,10 +1118,10 @@ class _CityVisitDetailEditorSheetState extends State<_CityVisitDetailEditorSheet
   Widget build(BuildContext context) {
     Localizations.maybeLocaleOf(context);
     final int? calc = _calculateDuration();
-    final int? finalDuration = widget.range.userDefinedDuration ?? calc;
+    final int? finalDuration = _userDuration ?? calc;
     final String durationText = finalDuration?.toString() ?? (widget.range.isDurationUnknown ? 'Unknown' : '');
 
-    if (widget.range.userDefinedDuration == null) {
+    if (_userDuration == null) {
       if (finalDuration != null && _durationController.text != finalDuration.toString()) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted) _durationController.text = finalDuration.toString();
@@ -844,6 +1140,7 @@ class _CityVisitDetailEditorSheetState extends State<_CityVisitDetailEditorSheet
         controller: _expansionTileController,
         title: Text(tr(widget.range.title.isNotEmpty ? widget.range.title : 'Visit Record')),
         subtitle: Text(
+          widget.range.arrival == null && widget.range.departure == null && durationText.isEmpty ? tr('Unknown') :
           tr('${widget.range.arrival != null ? DateFormat('yyyy-MM-dd').format(widget.range.arrival!) : 'Unknown'}'
               ' - ${widget.range.departure != null ? DateFormat('yyyy-MM-dd').format(widget.range.departure!) : 'Unknown'}'
               ' (Duration: $durationText days)'),
@@ -859,12 +1156,21 @@ class _CityVisitDetailEditorSheetState extends State<_CityVisitDetailEditorSheet
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               TextField(controller: _titleController,
                   decoration:  InputDecoration(labelText: tr('Title'), border: OutlineInputBorder()),
-                  onChanged: (val) => widget.onSave(widget.range.copyWith(title: val))),
+                  onChanged: (_) => _autoSave()),
               const SizedBox(height: 12),
               TextField(controller: _memoController,
                   decoration:  InputDecoration(labelText: tr('Memo'), border: OutlineInputBorder()),
                   maxLines: 3,
-                  onChanged: (val) => widget.onSave(widget.range.copyWith(memo: val))),
+                  onChanged: (_) => _autoSave()),
+              CityDistricts(
+                city: widget.city,
+                selected: widget.range.districts,
+                onToggle: (d, v) => widget.onSave(widget.range.copyWith(districts: [
+                  for (final n in widget.range.districts)
+                    if (n != d) n,
+                  if (v) d,
+                ])),
+              ),
               const SizedBox(height: 16),
                Text(tr('Photos:'), style: TextStyle(fontWeight: FontWeight.bold)),
               const SizedBox(height: 8),
@@ -887,40 +1193,41 @@ class _CityVisitDetailEditorSheetState extends State<_CityVisitDetailEditorSheet
               _buildDateSection('Arrival', _arrivalYear, _arrivalMonth, _arrivalDay, (y, m, d) {
                 setState(() {
                   _arrivalYear = y; _arrivalMonth = m; _arrivalDay = d;
-                  widget.range.userDefinedDuration = null;
-                  widget.onSave(widget.range.copyWith(
-                      arrival: y != null && m != null && d != null ? DateTime(y, m, d) : null));
+                  _userDuration = null;
                 });
+                _autoSave();
               }),
               const SizedBox(height: 12),
               _buildDateSection('Departure', _departureYear, _departureMonth, _departureDay, (y, m, d) {
                 setState(() {
                   _departureYear = y; _departureMonth = m; _departureDay = d;
-                  widget.range.userDefinedDuration = null;
-                  widget.onSave(widget.range.copyWith(
-                      departure: y != null && m != null && d != null ? DateTime(y, m, d) : null));
+                  _userDuration = null;
                 });
+                _autoSave();
               }),
               const SizedBox(height: 12),
               TextField(controller: _durationController,
                   decoration:  InputDecoration(labelText: tr('Duration (days)'), border: OutlineInputBorder()),
                   keyboardType: TextInputType.number,
                   inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                  onChanged: (val) => widget.onSave(widget.range.copyWith(userDefinedDuration: int.tryParse(val)))),
+                  onChanged: (val) {
+                    _userDuration = int.tryParse(val);
+                    _autoSave();
+                  }),
               const SizedBox(height: 12),
               Row(children: [
                 Expanded(child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
                    Flexible(child: Text(tr('Transfer'), maxLines: 1, overflow: TextOverflow.ellipsis)),
                   Checkbox(value: _isTransfer, onChanged: (val) {
                     setState(() => _isTransfer = val ?? false);
-                    widget.onSave(widget.range.copyWith(isTransfer: val ?? false));
+                    _autoSave();
                   }),
                 ])),
                 Expanded(child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
                    Flexible(child: Text(tr('Layover'), maxLines: 1, overflow: TextOverflow.ellipsis)),
                   Checkbox(value: _isLayover, onChanged: (val) {
                     setState(() => _isLayover = val ?? false);
-                    widget.onSave(widget.range.copyWith(isLayover: val ?? false));
+                    _autoSave();
                   }),
                 ])),
               ]),
@@ -943,7 +1250,7 @@ class _CityVisitDetailEditorSheetState extends State<_CityVisitDetailEditorSheet
 
   Widget _buildDateSection(String label, int? year, int? month, int? day,
       Function(int?, int?, int?) onChanged) {
-    final years = [null, ...List.generate(80, (i) => DateTime.now().year - i)];
+    final years = visitYears(year);
     final months = [null, ...List.generate(12, (i) => i + 1)];
     int daysInMonth = 31;
     if (year != null && month != null) {
@@ -966,9 +1273,10 @@ class _CityVisitDetailEditorSheetState extends State<_CityVisitDetailEditorSheet
 
   Widget _buildDropdown<T>(String hint, T? value, List<T> items, ValueChanged<T?> onChanged) =>
       DropdownButtonFormField<T>(
+        borderRadius: BorderRadius.circular(16),
         isExpanded: true,
         value: value, isDense: true,
-        decoration: InputDecoration(labelText: tr(hint), border: const OutlineInputBorder(),
+        decoration: InputDecoration(labelText: tr(hint), border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
             contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12)),
         items: items.map((item) => DropdownMenuItem<T>(value: item,
             child: Text(tr(item?.toString() ?? 'Unknown'),
@@ -977,123 +1285,4 @@ class _CityVisitDetailEditorSheetState extends State<_CityVisitDetailEditorSheet
                 maxLines: 1, overflow: TextOverflow.ellipsis))).toList(),
         onChanged: onChanged,
       );
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Landmark visit tile
-// ─────────────────────────────────────────────────────────────────────────────
-class _LandmarkVisitTile extends StatefulWidget {
-  final VisitDate visitDate;
-  final int index;
-  final String landmarkName;
-  final Color themeColor;
-  const _LandmarkVisitTile({required this.visitDate, required this.index,
-    required this.landmarkName, required this.themeColor});
-  @override
-  State<_LandmarkVisitTile> createState() => _LandmarkVisitTileState();
-}
-class _LandmarkVisitTileState extends State<_LandmarkVisitTile> {
-  bool _editing = false;
-  late final TextEditingController _titleCtrl, _memoCtrl;
-  late int? _year, _month, _day;
-  @override
-  void initState() {
-    super.initState();
-    _titleCtrl = TextEditingController(text: widget.visitDate.title);
-    _memoCtrl = TextEditingController(text: widget.visitDate.memo ?? '');
-    _year = widget.visitDate.year; _month = widget.visitDate.month; _day = widget.visitDate.day;
-    if (widget.visitDate.title.isEmpty && (widget.visitDate.memo ?? '').isEmpty) _editing = true;
-  }
-  @override
-  void dispose() { _titleCtrl.dispose(); _memoCtrl.dispose(); super.dispose(); }
-  String get _dateLabel {
-    if (_year == null) return 'No date';
-    final m = _month != null ? '.${_month.toString().padLeft(2,'0')}' : '';
-    final d = _day != null ? '.${_day.toString().padLeft(2,'0')}' : '';
-    return '$_year$m$d';
-  }
-  Future<void> _pickDate() async {
-    final picked = await showAppDatePicker(context: context,
-        initialDate: DateTime(_year ?? DateTime.now().year, _month ?? 1, _day ?? 1),
-        firstDate: DateTime(1900), lastDate: DateTime(2100),
-        builder: (ctx, child) => Theme(data: Theme.of(ctx).copyWith(
-            colorScheme: ColorScheme.light(primary: widget.themeColor)), child: child!));
-    if (picked != null && mounted) setState(() { _year = picked.year; _month = picked.month; _day = picked.day; });
-  }
-  void _save() {
-    context.read<LandmarksProvider>().updateLandmarkVisit(widget.landmarkName, widget.index,
-        title: _titleCtrl.text, memo: _memoCtrl.text,
-        year: _year ?? -9999, month: _month ?? -9999, day: _day ?? -9999);
-    setState(() => _editing = false);
-  }
-  @override
-  Widget build(BuildContext context) {
-    Localizations.maybeLocaleOf(context);
-    final tc = widget.themeColor;
-    return Container(
-      margin: const EdgeInsets.only(bottom: 8),
-      decoration: BoxDecoration(color: Colors.grey.shade50, borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: Colors.grey.shade200)),
-      child: Column(children: [
-        Padding(padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-            child: Row(children: [
-              Icon(Icons.calendar_today_outlined, size: 16, color: tc),
-              const SizedBox(width: 8),
-              Expanded(child: Text(tr(_titleCtrl.text.isNotEmpty ? _titleCtrl.text : 'Visit ${widget.index+1}'),
-                  style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600))),
-              Text(tr(_dateLabel), style: TextStyle(fontSize: 12, color: Colors.grey.shade500)),
-              const SizedBox(width: 8),
-              GestureDetector(onTap: () => setState(() => _editing = !_editing),
-                  child: Icon(_editing ? Icons.keyboard_arrow_up : Icons.edit_outlined,
-                      size: 18, color: Colors.grey.shade400)),
-              const SizedBox(width: 6),
-              GestureDetector(
-                  onTap: () => showDialog(context: context, builder: (_) => AlertDialog(
-                    title:  Text(tr('Delete visit?')),
-                    actions: [
-                      TextButton(onPressed: () => Navigator.pop(context), child:  Text(tr('Cancel'))),
-                      TextButton(onPressed: () {
-                        Navigator.pop(context);
-                        context.read<LandmarksProvider>().removeVisitDate(widget.landmarkName, widget.index);
-                      }, child:  Text(tr('Delete'), style: TextStyle(color: Colors.red))),
-                    ],
-                  )),
-                  child: Icon(Icons.delete_outline, size: 18, color: Colors.red.shade300)),
-            ])),
-        if (_editing) Container(
-          padding: const EdgeInsets.fromLTRB(14,0,14,14),
-          child: Column(children: [
-            GestureDetector(onTap: _pickDate,
-                child: Container(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                    decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: Colors.grey.shade300)),
-                    child: Row(children: [
-                      Icon(Icons.edit_calendar, size: 16, color: tc), const SizedBox(width: 8),
-                      Text(tr(_dateLabel), style: TextStyle(fontSize: 13,
-                          color: _year != null ? Colors.black87 : Colors.grey)),
-                      const Spacer(),
-                      Flexible(child: Text(tr('Tap to change'), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, color: Colors.grey.shade400))),
-                    ]))),
-            const SizedBox(height: 8),
-            TextField(controller: _titleCtrl,
-                decoration: InputDecoration(labelText: tr('Title'), isDense: true, filled: true, fillColor: Colors.white,
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide.none))),
-            const SizedBox(height: 8),
-            TextField(controller: _memoCtrl, maxLines: 2, minLines: 1,
-                decoration: InputDecoration(labelText: tr('Memo'), isDense: true, filled: true, fillColor: Colors.white,
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide.none))),
-            const SizedBox(height: 10),
-            Row(mainAxisAlignment: MainAxisAlignment.end, children: [
-              TextButton(onPressed: () => setState(() => _editing = false), child:  Text(tr('Cancel'))),
-              const SizedBox(width: 8),
-              ElevatedButton(onPressed: _save,
-                  style: ElevatedButton.styleFrom(backgroundColor: tc, foregroundColor: Colors.white,
-                      elevation: 0, padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8)),
-                  child:  Text(tr('Save'))),
-            ]),
-          ]),
-        ),
-      ]),
-    );
-  }
 }

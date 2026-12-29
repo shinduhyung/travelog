@@ -59,6 +59,13 @@ class VisitDetails {
     };
   }
 
+  /// 별점은 0~5로 저장한다. 예전 티어 화면은 0~10으로 저장했으므로
+  /// 5를 넘는 값은 그때 값으로 보고 절반으로 읽는다.
+  static double _readRating(num? value) {
+    final rating = value?.toDouble() ?? 0.0;
+    return rating > 5 ? rating / 2 : rating;
+  }
+
   factory VisitDetails.fromJson(Map<String, dynamic> json) {
     var rangesFromJson = json['visitDateRanges'] as List<dynamic>?;
     List<DateRange> ranges = rangesFromJson != null
@@ -69,7 +76,7 @@ class VisitDetails {
       isVisited: json['isVisited'] ?? false, // 🆕 수정
       hasLived: json['hasLived'] ?? false,
       isWishlisted: json['isWishlisted'] ?? false, // 🆕 추가
-      rating: (json['rating'] as num?)?.toDouble() ?? 0.0,
+      rating: _readRating(json['rating'] as num?),
       visitCount: json['visitCount'] ?? 0,
       visitDateRanges: ranges,
       affordability: (json['affordability'] as num?)?.toDouble() ?? 0.0,
@@ -90,13 +97,19 @@ class VisitDetails {
       if (range.userDefinedDuration != null) {
         totalDays += range.userDefinedDuration!;
       } else if (range.arrival != null && range.departure != null) {
-        final duration = range.departure!.difference(range.arrival!).inDays;
+        final duration = calendarDaysBetween(range.arrival!, range.departure!);
         totalDays += duration + 1;
       }
     }
     return totalDays;
   }
 }
+
+/// 달력 날짜 기준 일수. 서머타임이 바뀌는 날은 23·25시간이라 시각 차이로 세면 틀린다.
+int calendarDaysBetween(DateTime from, DateTime to) =>
+    DateTime.utc(to.year, to.month, to.day)
+        .difference(DateTime.utc(from.year, from.month, from.day))
+        .inDays;
 
 class DateRange {
   String title;
@@ -110,6 +123,9 @@ class DateRange {
   List<String> photos;
   List<String> cities;
 
+  /// 이 방문에서 들른 도시 안의 구 (고르지 않아도 된다). 구가 있는 도시의 기록에만 쓴다.
+  List<String> districts;
+
   DateRange({
     this.title = '',
     this.memo = '',
@@ -121,8 +137,23 @@ class DateRange {
     this.departure,
     List<String>? photos,
     List<String>? cities,
+    List<String>? districts,
   }) : this.photos = photos ?? [],
-        this.cities = cities ?? [];
+        this.cities = cities ?? [],
+        this.districts = districts ?? [];
+
+  /// 스위치만 켜서 생긴, 아무것도 적지 않은 기록인지.
+  bool get isBlank =>
+      title.isEmpty &&
+      memo.isEmpty &&
+      !isLayover &&
+      !isTransfer &&
+      userDefinedDuration == null &&
+      arrival == null &&
+      departure == null &&
+      photos.isEmpty &&
+      cities.isEmpty &&
+      districts.isEmpty;
 
   Map<String, dynamic> toJson() {
     return {
@@ -136,6 +167,7 @@ class DateRange {
       'departure': departure?.toIso8601String(),
       'photos': photos,
       'cities': cities,
+      if (districts.isNotEmpty) 'districts': districts,
     };
   }
 
@@ -151,6 +183,7 @@ class DateRange {
       departure: json['departure'] != null ? DateTime.parse(json['departure']) : null,
       photos: List<String>.from(json['photos'] ?? []),
       cities: List<String>.from(json['cities'] ?? []),
+      districts: List<String>.from(json['districts'] ?? []),
     );
   }
 
@@ -165,6 +198,7 @@ class DateRange {
     DateTime? departure,
     List<String>? photos,
     List<String>? cities,
+    List<String>? districts,
   }) {
     return DateRange(
       title: title ?? this.title,
@@ -177,6 +211,7 @@ class DateRange {
       departure: departure ?? this.departure,
       photos: photos ?? this.photos,
       cities: cities ?? this.cities,
+      districts: districts ?? this.districts,
     );
   }
 }

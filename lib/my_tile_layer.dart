@@ -3,6 +3,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 
+const String stadiaApiKey = '8d9872cc-0cc6-4829-837f-d69f297f6576';
+
 // ⭐️ Stadia Maps Alidade Smooth 타일 사용 - 깔끔한 하얀 배경
 class MyTileLayer extends StatelessWidget {
   // ⭐️ [DEBUG] 타일 로드 실패 시 호출되는 콜백. 기본값 null이면 기존과 동일하게 동작.
@@ -16,7 +18,6 @@ class MyTileLayer extends StatelessWidget {
     // ⭐️ [FIX] CartoDB(basemaps.cartocdn.com)가 API 키를 요구하게 되어
     // Stadia Maps로 교체함. alidade_smooth 스타일이 기존 Voyager와 비슷한
     // 깔끔한 흰 배경 느낌을 줌.
-    const String stadiaApiKey = '8d9872cc-0cc6-4829-837f-d69f297f6576';
     const String whiteMapUrl =
         'https://tiles.stadiamaps.com/tiles/alidade_smooth/{z}/{x}/{y}{r}.png?api_key=$stadiaApiKey';
     const String myAppName = 'com.ahnlee.jidoapp';

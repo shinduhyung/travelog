@@ -1,7 +1,5 @@
-import 'package:jidoapp/widgets/city_tour_navigation.dart';
 // lib/screens/badge_detail_screen.dart
 
-import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:jidoapp/utils/app_date_picker.dart';
 import 'package:jidoapp/l10n/app_localizations.dart';
@@ -10,9 +8,7 @@ import 'package:jidoapp/models/badge_model.dart';
 import 'package:jidoapp/models/country_model.dart';
 import 'package:jidoapp/models/city_model.dart';
 import 'package:jidoapp/screens/badge_share.dart';
-import 'package:jidoapp/models/city_visit_detail_model.dart';
 import 'package:jidoapp/models/economy_data_model.dart';
-import 'package:jidoapp/models/landmarks_model.dart';
 import 'package:jidoapp/models/visit_date_model.dart';
 import 'package:jidoapp/providers/country_provider.dart';
 import 'package:jidoapp/providers/city_provider.dart';
@@ -25,13 +21,9 @@ import 'package:jidoapp/providers/badge_provider.dart';
 import 'package:jidoapp/models/unesco_model.dart';
 import 'package:jidoapp/screens/country_detail_screen.dart';
 import 'package:jidoapp/models/airport_model.dart';
-import 'package:jidoapp/widgets/landmark_info_card.dart';
 import 'package:provider/provider.dart';
 import 'package:collection/collection.dart';
-import 'package:country_flags/country_flags.dart';
-import 'package:flutter_rating_bar/flutter_rating_bar.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:jidoapp/models/visit_details_model.dart';
 
 import 'package:jidoapp/widgets/badge_detail_checklists/country_checklist.dart';
 import 'package:jidoapp/widgets/badge_detail_checklists/city_checklist.dart';
@@ -44,6 +36,9 @@ import 'package:jidoapp/services/subscription_service.dart';
 import 'package:jidoapp/widgets/firebase_badge_image.dart';
 import 'package:jidoapp/widgets/my_match_badge.dart';
 import 'package:jidoapp/widgets/landmark_detail_sheet.dart';
+import 'package:jidoapp/widgets/city_detail_modal.dart';
+import 'package:jidoapp/widgets/unesco_dossier_sheet.dart';
+import 'package:jidoapp/utils/visit_photos.dart';
 
 class BadgeDetailScreen extends StatelessWidget {
   final Achievement achievement;
@@ -204,7 +199,7 @@ class BadgeDetailScreen extends StatelessWidget {
       visitedAirlines: airlineProvider.airlines.where((a) => a.totalTimes > 0).map((a) => a.code).toSet(),
       visitedAirlineNames: airlineProvider.airlines.where((a) => a.totalTimes > 0).map((a) => a.name).toSet(),
       // [추가] BadgeProvider 로직 대응을 위한 Code3 Set 전달
-      visitedAirlineCode3s: airlineProvider.airlines.where((a) => a.totalTimes > 0 && a.code3 != null).map((a) => a.code3!).toSet(),
+      visitedAirlineCode3s: BadgeProvider.allianceCode3sOf(airlineProvider.airlines),
       visitedAirports: airportProvider.visitedAirports,
       visitedLandmarks: landmarksProvider.visitedLandmarks,
       allLandmarks: landmarksProvider.allLandmarks,
@@ -213,7 +208,7 @@ class BadgeDetailScreen extends StatelessWidget {
 
     final int current = progressData['current'] ?? 0;
     final int total = progressData['total'] ?? 1;
-    final double progress = total > 0 ? current / total : 0.0;
+    final double progress = total > 0 ? (current / total).clamp(0.0, 1.0) : 0.0;
 
     return Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
@@ -255,6 +250,9 @@ class BadgeDetailScreen extends StatelessWidget {
       ),
     );
   }
+
+  /// Africa, Asia, Europe and Americas badges list every country there.
+  bool get _isOneContinent => const ['africa_', 'asia_', 'europe_', 'americas_'].any(achievement.id.startsWith);
 
   Widget _buildHeader(
       BuildContext context,
@@ -812,23 +810,23 @@ class BadgeDetailScreen extends StatelessWidget {
           .toList();
       countriesList.sort((a, b) => a.name.compareTo(b.name));
     } else if (isQuantifiable) {
-      if (achievement.id == 'africa_10') {
+      if (achievement.id.startsWith('africa_')) {
         countriesList = countryProvider.allCountries
             .where((c) => c.continent == 'Africa')
             .toList();
-      } else if (achievement.id == 'asia_20') {
+      } else if (achievement.id.startsWith('asia_')) {
         countriesList = countryProvider.allCountries
             .where((c) => c.continent == 'Asia')
             .toList();
-      } else if (achievement.id == 'europe_20') {
+      } else if (achievement.id.startsWith('europe_')) {
         countriesList = countryProvider.allCountries
             .where((c) => c.continent == 'Europe')
             .toList();
-      } else if (achievement.id == 'americas_10') {
+      } else if (achievement.id.startsWith('americas_')) {
         countriesList = countryProvider.allCountries
             .where((c) => c.continent == 'North America' || c.continent == 'South America')
             .toList();
-      } else if (achievement.id == 'continents_3' || achievement.id == 'continents_6') {
+      } else if (achievement.id.startsWith('continents_')) {
         countriesList = countryProvider.allCountries
             .where((c) => visitedIsos.contains(c.isoA3))
             .toList();
@@ -846,8 +844,7 @@ class BadgeDetailScreen extends StatelessWidget {
         countriesList.sort((a, b) =>
             (gdpMap[b.isoA3] ?? 0.0).compareTo(gdpMap[a.isoA3] ?? 0.0));
       } else if (achievement.targetCount != null) {
-        if (achievement.id == 'africa_10' || achievement.id == 'asia_20' ||
-            achievement.id == 'europe_20' || achievement.id == 'americas_10') {
+        if (_isOneContinent) {
           countriesList.sort((a, b) => a.name.compareTo(b.name));
         } else {
           countriesList.sort((a, b) {
@@ -923,8 +920,7 @@ class BadgeDetailScreen extends StatelessWidget {
           final double countryGdp = gdpMap[country.isoA3] ?? 0.0;
           subtitleText = 'GDP: ${_formatGdp((countryGdp * 1000000000).toInt())}';
         } else if (achievement.targetCount != null) {
-          if (achievement.id == 'africa_10' || achievement.id == 'asia_20' ||
-              achievement.id == 'europe_20' || achievement.id == 'americas_10') {
+          if (_isOneContinent) {
             if (isVisited) {
               final visitDate = _getEarliestVisitDate(countryProvider, country.name);
               subtitleText = visitDate != null
@@ -933,7 +929,7 @@ class BadgeDetailScreen extends StatelessWidget {
             } else {
               subtitleText = 'Not visited yet';
             }
-          } else if (achievement.id == 'continents_3' || achievement.id == 'continents_6') {
+          } else if (achievement.id.startsWith('continents_')) {
             subtitleText = country.continent ?? 'Unknown continent';
           } else {
             final visitDate = _getEarliestVisitDate(countryProvider, country.name);
@@ -1067,11 +1063,7 @@ class BadgeDetailScreen extends StatelessWidget {
                       ),
                   ],
                 ),
-                trailing: achievement.targetIsoCodes != null ||
-                    achievement.id == 'africa_10' ||
-                    achievement.id == 'asia_20' ||
-                    achievement.id == 'europe_20' ||
-                    achievement.id == 'americas_10'
+                trailing: achievement.targetIsoCodes != null || _isOneContinent
                     ? (isVisited
                     ? const Icon(Icons.check_circle, color: Color(0xFF3B82F6), size: 24)
                     : Icon(Icons.radio_button_unchecked, color: Colors.grey[300], size: 24))
@@ -1087,360 +1079,15 @@ class BadgeDetailScreen extends StatelessWidget {
   }
 
   void _showCityDetailSheet(BuildContext context, String cityName, String countryCode) {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (context) => Consumer<CityProvider>(
-        builder: (context, provider, child) {
-          final cityVisitDetail = provider.getCityVisitDetail(cityName) ??
-              CityVisitDetail(name: cityName);
-          final countryProvider = context.read<CountryProvider>();
-          final countryModel = countryProvider.allCountries.firstWhereOrNull((c) => c.isoA2 == countryCode);
-          final cityModel = provider.allCities.firstWhereOrNull((c) => c.name == cityName);
-          final themeColor = countryModel?.themeColor ?? const Color(0xFF6A5ACD);
-          final headerTextColor = ThemeData.estimateBrightnessForColor(themeColor) == Brightness.dark ? Colors.white : Colors.black;
-
-          return Container(
-            decoration: const BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.only(topLeft: Radius.circular(24), topRight: Radius.circular(24)),
-            ),
-            child: FractionallySizedBox(
-              heightFactor: 0.9,
-              child: Column(
-                children: [
-                  CityTourButton(city: cityName, countryCode: countryCode),
-                  Container(
-                    decoration: BoxDecoration(
-                      color: themeColor,
-                      borderRadius: const BorderRadius.only(topLeft: Radius.circular(24), topRight: Radius.circular(24)),
-                    ),
-                    padding: const EdgeInsets.fromLTRB(20, 16, 12, 20),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            TextButton(
-                              onPressed: () => Navigator.pop(context),
-                              child: Text(tr('Close'), style: TextStyle(color: headerTextColor, fontWeight: FontWeight.bold)),
-                            ),
-                            if (countryModel != null)
-                              Container(
-                                width: 40,
-                                height: 28,
-                                decoration: BoxDecoration(
-                                  borderRadius: BorderRadius.circular(4),
-                                  border: Border.all(color: headerTextColor.withOpacity(0.3)),
-                                ),
-                                child: ClipRRect(
-                                  borderRadius: BorderRadius.circular(4),
-                                  child: CountryFlag.fromCountryCode(countryModel.isoA2),
-                                ),
-                              ),
-                          ],
-                        ),
-                        const SizedBox(height: 12),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                cityName,
-                                style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900, color: headerTextColor),
-                              ),
-                            ),
-                            if (cityVisitDetail.visitDateRanges.isNotEmpty)
-                              Icon(Icons.verified, color: headerTextColor, size: 28),
-                          ],
-                        ),
-                        Text(
-                          tr(countryModel?.name ?? countryCode),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 16,
-                            color: headerTextColor.withOpacity(0.8),
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Expanded(
-                    child: SingleChildScrollView(
-                      padding: EdgeInsets.fromLTRB(24, 24, 24, 24 + MediaQuery.paddingOf(context).bottom),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                   Text(tr('My Rating'), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Colors.grey)),
-                                  const SizedBox(height: 4),
-                                  RatingBar.builder(
-                                    initialRating: cityVisitDetail.rating,
-                                    allowHalfRating: true,
-                                    itemCount: 5,
-                                    itemSize: 24,
-                                    itemBuilder: (context, _) => const Icon(Icons.star, color: Colors.amber),
-                                    onRatingUpdate: (rating) => provider.updateCityVisitDetail(
-                                      cityName,
-                                      cityVisitDetail.copyWith(rating: rating),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              IconButton(
-                                icon: Icon(
-                                  cityVisitDetail.isWishlisted ? Icons.favorite : Icons.favorite_border,
-                                  color: cityVisitDetail.isWishlisted ? Colors.red : Colors.grey,
-                                  size: 30,
-                                ),
-                                onPressed: () => provider.updateCityVisitDetail(
-                                  cityName,
-                                  cityVisitDetail.copyWith(isWishlisted: !cityVisitDetail.isWishlisted),
-                                ),
-                              ),
-                            ],
-                          ),
-                          const Divider(height: 40),
-                          if (cityModel != null) ...[
-                            _buildCityStatRow('Population', NumberFormat('#,###').format(cityModel.population), Icons.people_outline, themeColor),
-                            const Divider(height: 40),
-                          ],
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                               Flexible(child: Text(tr('Visits'), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold))),
-                              TextButton.icon(
-                                icon: const Icon(Icons.add),
-                                label:  Text(tr('Add')),
-                                onPressed: () {
-                                  final updated = cityVisitDetail.copyWith(
-                                    visitDateRanges: [...cityVisitDetail.visitDateRanges, DateRange()],
-                                  );
-                                  provider.updateCityVisitDetail(cityName, updated);
-                                },
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 8),
-                          if (cityVisitDetail.visitDateRanges.isNotEmpty)
-                            ...cityVisitDetail.visitDateRanges.asMap().entries.map((entry) => _CityVisitCard(
-                              key: ValueKey('${cityName}_visit_${entry.key}'),
-                              range: entry.value,
-                              onSave: (updated) => provider.updateCityDateRange(cityName, entry.key, updated),
-                              onDelete: () => provider.removeCityDateRange(cityName, entry.key),
-                            ))
-                          else
-                             Center(
-                              child: Padding(
-                                padding: EdgeInsets.symmetric(vertical: 20),
-                                child: Text(tr('No visits recorded.')),
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          );
-        },
-      ),
-    );
+    final city = context.read<CityProvider>().allCities.firstWhereOrNull((c) => c.name == cityName) ??
+        City(name: cityName, country: '', countryIsoA2: countryCode, continent: '', population: 0, latitude: 0, longitude: 0);
+    showCityDetailModal(context, city);
   }
 
-  Widget _buildCityStatRow(String label, String value, IconData icon, Color themeColor) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8.0),
-      child: Row(
-        children: [
-          Icon(icon, size: 20, color: themeColor),
-          const SizedBox(width: 12),
-          Expanded(child: Text(tr(label), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 15, color: Colors.black87))),
-          Text(tr(value), style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
-        ],
-      ),
-    );
-  }
 
   // [수정됨] UnescoSitesScreen의 상세 모달과 100% 동일하게 구현
   void _showUnescoDetailsInBadge(BuildContext context, UnescoSite site, UnescoProvider unescoProvider) {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (BuildContext sheetContext) {
-        // Consumer를 사용하여 모달 내에서 실시간으로 데이터 변경(별점 등)이 반영되게 함
-        return Consumer<UnescoProvider>(
-          builder: (context, provider, _) {
-            final countryProvider = context.read<CountryProvider>();
-
-            // 데이터 최신화
-            final freshSite = provider.allSites.firstWhere((l) => l.name == site.name);
-            final isVisited = provider.visitedSites.contains(freshSite.name);
-            final isWishlisted = provider.wishlistedSites.contains(freshSite.name);
-
-            // 테마 색상 결정 (첫 번째 국가 기준)
-            Color themeColor = const Color(0xFF66BB6A);
-            if (freshSite.countriesIsoA3.isNotEmpty) {
-              final country = countryProvider.allCountries.firstWhereOrNull(
-                      (c) => c.isoA3 == freshSite.countriesIsoA3.first
-              );
-              if (country?.themeColor != null) themeColor = country!.themeColor!;
-            }
-
-            final headerTextColor = ThemeData.estimateBrightnessForColor(themeColor) == Brightness.dark
-                ? Colors.white
-                : Colors.black;
-
-            return FractionallySizedBox(
-              heightFactor: 0.85,
-              child: Container(
-                decoration: const BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-                ),
-                child: Column(
-                  children: [
-                    // --- 상단 헤더 (unesco_sites_screen과 동일) ---
-                    Container(
-                      decoration: BoxDecoration(
-                        color: themeColor,
-                        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-                      ),
-                      padding: const EdgeInsets.only(top: 16, left: 16, right: 8, bottom: 12),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              TextButton(
-                                  onPressed: () => Navigator.pop(sheetContext),
-                                  child: Text(tr('Cancel'), style: TextStyle(color: headerTextColor, fontWeight: FontWeight.w600))),
-                              ElevatedButton(
-                                  onPressed: () => Navigator.pop(sheetContext),
-                                  style: ElevatedButton.styleFrom(backgroundColor: headerTextColor),
-                                  child: Text(tr('Done'), style: TextStyle(fontWeight: FontWeight.w600, color: themeColor))),
-                            ],
-                          ),
-                          const SizedBox(height: 12),
-                          Row(
-                            children: [
-                              Expanded(
-                                  child: Text(freshSite.name,
-                                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 24, color: headerTextColor))),
-                              if (isVisited) Icon(Icons.check_circle, color: headerTextColor, size: 28),
-                            ],
-                          ),
-                          const SizedBox(height: 6),
-                          Row(
-                            children: [
-                              Icon(Icons.location_on, size: 14, color: headerTextColor.withOpacity(0.8)),
-                              const SizedBox(width: 4),
-                              Expanded(
-                                  child: Text(tr("${freshSite.city}, ${freshSite.countriesIsoA3.join(', ')}"),
-                                      style: TextStyle(color: headerTextColor.withOpacity(0.8), fontSize: 14))),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-
-                    // --- 본문 내용 ---
-                    Expanded(
-                      child: SingleChildScrollView(
-                        padding: EdgeInsets.fromLTRB(20, 20, 20, 20 + MediaQuery.paddingOf(context).bottom),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            // 레이팅 & 위시리스트
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Flexible(child: Row(mainAxisSize: MainAxisSize.min, children: [
-                                   Flexible(child: Text(tr('Wishlist:'), maxLines: 1, overflow: TextOverflow.ellipsis)),
-                                  IconButton(
-                                    icon: Icon(isWishlisted ? Icons.favorite : Icons.favorite_border,
-                                        color: isWishlisted ? Colors.red : Colors.grey),
-                                    onPressed: () => provider.toggleWishlistStatus(freshSite.name),
-                                  ),
-                                ])),
-                                Flexible(child: Row(mainAxisSize: MainAxisSize.min, children: [
-                                   Flexible(child: Text(tr('My Rating:'), maxLines: 1, overflow: TextOverflow.ellipsis)),
-                                  const SizedBox(width: 8),
-                                  RatingBar.builder(
-                                    initialRating: freshSite.rating ?? 0.0,
-                                    minRating: 0,
-                                    allowHalfRating: true,
-                                    itemSize: 24,
-                                    itemBuilder: (context, _) => const Icon(Icons.star, color: Colors.amber),
-                                    // [수정] updateSiteRating -> updateLandmarkRating 사용
-                                    onRatingUpdate: (rating) => provider.updateLandmarkRating(freshSite.name, rating),
-                                  ),
-                                ])),
-                              ],
-                            ),
-                            const Divider(height: 32),
-
-                            // 방문 기록 세션
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Flexible(child: Text(tr('Visit History (${freshSite.visitDates.length})'), maxLines: 1, overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold))),
-                                OutlinedButton.icon(
-                                  icon: const Icon(Icons.add),
-                                  label:  Text(tr('Add Visit')),
-                                  onPressed: () => provider.addVisitDate(freshSite.name),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 12),
-                            if (freshSite.visitDates.isNotEmpty)
-                              ...freshSite.visitDates.asMap().entries.map((entry) => _UnescoVisitEditorInBadge(
-                                landmarkName: freshSite.name,
-                                visitDate: entry.value,
-                                index: entry.key,
-                                onDelete: () => provider.removeVisitDate(freshSite.name, entry.key),
-                                availableLocations: freshSite.locations, // 여기서 List<UnescoSubLocation>이 전달됨
-                              ))
-                            else
-                               Center(child: Padding(
-                                padding: EdgeInsets.symmetric(vertical: 20),
-                                child: Text(tr('No visits recorded.')),
-                              )),
-
-                            const Divider(height: 40),
-
-                            // 정보 카드
-                            LandmarkInfoCard(
-                              overview: freshSite.overview,
-                              historySignificance: freshSite.history_significance,
-                              highlights: freshSite.highlights,
-                              themeColor: themeColor,
-                            ),
-                            const SizedBox(height: 40),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            );
-          },
-        );
-      },
-    );
+    showUnescoDossier(context, site);
   }
 }
 
@@ -1501,166 +1148,7 @@ class _BadgeShareButtonState extends State<_BadgeShareButton> {
   }
 }
 
-class _LandmarkVisitEditorCard extends StatefulWidget {
-  final String landmarkName;
-  final VisitDate visitDate;
-  final int index;
-  final VoidCallback onDelete;
-  final List<LandmarkSubLocation>? availableLocations;
 
-  const _LandmarkVisitEditorCard({
-    super.key,
-    required this.landmarkName,
-    required this.visitDate,
-    required this.index,
-    required this.onDelete,
-    this.availableLocations,
-  });
-
-  @override
-  State<_LandmarkVisitEditorCard> createState() => _LandmarkVisitEditorCardState();
-}
-
-class _LandmarkVisitEditorCardState extends State<_LandmarkVisitEditorCard> {
-  late final TextEditingController _titleController;
-  late final TextEditingController _memoController;
-  late List<String> _currentPhotos;
-  int? _year, _month, _day;
-  late String _displayTitle, _displayMemo;
-  bool _isEditing = false;
-  final ExpansionTileController _expansionTileController = ExpansionTileController();
-
-  @override
-  void initState() {
-    super.initState();
-    _displayTitle = widget.visitDate.title;
-    _displayMemo  = widget.visitDate.memo ?? '';
-    _titleController = TextEditingController(text: _displayTitle);
-    _memoController  = TextEditingController(text: _displayMemo);
-    _currentPhotos   = List.from(widget.visitDate.photos);
-    _year = widget.visitDate.year; _month = widget.visitDate.month; _day = widget.visitDate.day;
-    if (_displayTitle.isEmpty && _displayMemo.isEmpty && _currentPhotos.isEmpty) _isEditing = true;
-  }
-
-  @override void dispose() { _titleController.dispose(); _memoController.dispose(); super.dispose(); }
-
-  void _saveChanges() {
-    context.read<LandmarksProvider>().updateLandmarkVisit(
-      widget.landmarkName, widget.index,
-      title: _titleController.text, memo: _memoController.text,
-      year: _year ?? -9999, month: _month ?? -9999, day: _day ?? -9999,
-      photos: _currentPhotos,
-    );
-    setState(() { _displayTitle = _titleController.text; _displayMemo = _memoController.text; _isEditing = false; });
-  }
-
-  void _cancelEditing() {
-    setState(() {
-      _titleController.text = _displayTitle; _memoController.text = _displayMemo;
-      _year = widget.visitDate.year; _month = widget.visitDate.month; _day = widget.visitDate.day;
-      _currentPhotos = List.from(widget.visitDate.photos); _isEditing = false;
-    });
-  }
-
-  Future<void> _selectDate(BuildContext context) async {
-    final p = await showAppDatePicker(context: context,
-        initialDate: DateTime(_year ?? DateTime.now().year, _month ?? 1, _day ?? 1),
-        firstDate: DateTime(1900), lastDate: DateTime(2100));
-    if (p != null && mounted) setState(() { _year = p.year; _month = p.month; _day = p.day; });
-  }
-
-  void _pickImage(ImageSource source) async {
-    final f = await ImagePicker().pickImage(source: source);
-    if (f != null && mounted) setState(() => _currentPhotos.add(f.path));
-  }
-
-  Widget _buildPhotoPreview(String path, int i) => Stack(clipBehavior: Clip.none, children: [
-    Container(width: 60, height: 60, margin: const EdgeInsets.only(right: 12),
-        decoration: BoxDecoration(borderRadius: BorderRadius.circular(8),
-            boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.1), blurRadius: 4, offset: const Offset(0, 2))]),
-        child: ClipRRect(borderRadius: BorderRadius.circular(8), child: Image.file(File(path), fit: BoxFit.cover))),
-    if (_isEditing) Positioned(top: -6, right: 6,
-        child: GestureDetector(onTap: () => setState(() => _currentPhotos.removeAt(i)),
-            child: Container(decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle),
-                child: const Icon(Icons.cancel, color: Colors.red, size: 22)))),
-  ]);
-
-  @override
-  Widget build(BuildContext context) {
-    Localizations.maybeLocaleOf(context);
-    final tc = Theme.of(context).primaryColor;
-    return Card(
-      elevation: 1, margin: const EdgeInsets.symmetric(vertical: 4),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      child: ExpansionTile(
-        controller: _expansionTileController, initiallyExpanded: _isEditing,
-        title: Text(tr(_displayTitle.isNotEmpty ? _displayTitle : 'Visit Record'),
-            maxLines: 1, overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15)),
-        subtitle: Text(tr('Date: $_year-$_month-$_day'), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: Colors.grey[600], fontSize: 13)),
-        trailing: IconButton(icon: const Icon(Icons.delete_outline, color: Colors.red, size: 22),
-            onPressed: () => showDialog(context: context, builder: (ctx) => AlertDialog(
-                title:  Text(tr('Delete Visit Record')),
-                content:  Text(tr('Are you sure you want to delete this visit record?')),
-                actions: [
-                  TextButton(onPressed: () => Navigator.pop(ctx), child:  Text(tr('Cancel'))),
-                  TextButton(onPressed: () { Navigator.pop(ctx); widget.onDelete(); },
-                      child:  Text(tr('Delete'), style: TextStyle(color: Colors.red))),
-                ]))),
-        children: [Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(color: Colors.grey[50],
-              borderRadius: const BorderRadius.only(bottomLeft: Radius.circular(12), bottomRight: Radius.circular(12))),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            if (_isEditing) ...[
-              Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                Flexible(child: Text(tr('Visit Date: $_year-$_month-$_day'), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14))),
-                TextButton.icon(icon: const Icon(Icons.edit_calendar, size: 18), label:  Text(tr('Edit Date')),
-                    onPressed: () => _selectDate(context), style: TextButton.styleFrom(visualDensity: VisualDensity.compact)),
-              ]),
-              const SizedBox(height: 12),
-              TextField(controller: _titleController,
-                  decoration: InputDecoration(labelText: tr('Title'), isDense: true, filled: true, fillColor: Colors.white,
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide.none))),
-              const SizedBox(height: 12),
-              TextField(controller: _memoController, maxLines: 3, minLines: 1,
-                  decoration: InputDecoration(labelText: tr('Memo'), isDense: true, filled: true, fillColor: Colors.white,
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide.none))),
-            ] else if (_displayMemo.isNotEmpty)
-              Padding(padding: const EdgeInsets.only(bottom: 12),
-                  child: Text(tr(_displayMemo), style: TextStyle(fontSize: 14, color: Colors.grey[800], height: 1.4))),
-            const SizedBox(height: 12),
-            if (_currentPhotos.isNotEmpty || _isEditing)
-              Padding(padding: const EdgeInsets.only(top: 8),
-                  child: SingleChildScrollView(scrollDirection: Axis.horizontal, clipBehavior: Clip.none,
-                      child: Row(children: [
-                        if (_isEditing) Container(margin: const EdgeInsets.only(right: 12),
-                            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(8),
-                                border: Border.all(color: Colors.grey.shade300)),
-                            child: IconButton(icon: const Icon(Icons.add_photo_alternate, color: Colors.grey),
-                                onPressed: () => _pickImage(ImageSource.gallery))),
-                        ..._currentPhotos.asMap().entries.map((e) => _buildPhotoPreview(e.value, e.key)).toList(),
-                      ]))),
-            const SizedBox(height: 16),
-            Row(mainAxisAlignment: MainAxisAlignment.end, children: [
-              if (_isEditing) ...[
-                TextButton(onPressed: _cancelEditing,
-                    child: Text(tr('Cancel'), style: TextStyle(color: Colors.grey[700], fontWeight: FontWeight.w600))),
-                const SizedBox(width: 8),
-                ElevatedButton.icon(onPressed: _saveChanges,
-                    icon: const Icon(Icons.save, size: 18), label:  Text(tr('Save')),
-                    style: ElevatedButton.styleFrom(backgroundColor: tc, foregroundColor: Colors.white, elevation: 0)),
-              ] else
-                OutlinedButton.icon(onPressed: () => setState(() => _isEditing = true),
-                    icon: const Icon(Icons.edit, size: 16), label:  Text(tr('Edit Record')),
-                    style: OutlinedButton.styleFrom(foregroundColor: tc, side: BorderSide(color: tc.withOpacity(0.5)))),
-            ]),
-          ]),
-        )],
-      ),
-    );
-  }
-}
 
 // [수정됨] UnescoSitesScreen 로직 지원을 위한 위젯
 class _UnescoVisitEditorInBadge extends StatefulWidget {
@@ -1732,7 +1220,7 @@ class _UnescoVisitEditorInBadgeState extends State<_UnescoVisitEditorInBadge> {
   }
 
   void _pickImage(ImageSource source) async {
-    final f = await ImagePicker().pickImage(source: source);
+    final f = await keepPhoto(await ImagePicker().pickImage(source: source));
     if (f != null && mounted) setState(() => _currentPhotos.add(f.path));
   }
 
@@ -1747,7 +1235,7 @@ class _UnescoVisitEditorInBadgeState extends State<_UnescoVisitEditorInBadge> {
     Container(width: 60, height: 60, margin: const EdgeInsets.only(right: 12),
         decoration: BoxDecoration(borderRadius: BorderRadius.circular(8),
             boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.1), blurRadius: 4, offset: const Offset(0, 2))]),
-        child: ClipRRect(borderRadius: BorderRadius.circular(8), child: Image.file(File(path), fit: BoxFit.cover))),
+        child: ClipRRect(borderRadius: BorderRadius.circular(8), child: Image.file(photoFile(path), fit: BoxFit.cover))),
     if (_isEditing) Positioned(top: -6, right: 6,
         child: GestureDetector(onTap: () => setState(() => _currentPhotos.removeAt(i)),
             child: Container(decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle),
@@ -1848,113 +1336,7 @@ class _UnescoVisitEditorInBadgeState extends State<_UnescoVisitEditorInBadge> {
   }
 }
 
-class _CityVisitCard extends StatefulWidget {
-  final DateRange range;
-  final Function(DateRange) onSave;
-  final VoidCallback onDelete;
 
-  const _CityVisitCard({
-    super.key,
-    required this.range,
-    required this.onSave,
-    required this.onDelete,
-  });
-
-  @override
-  State<_CityVisitCard> createState() => _CityVisitCardState();
-}
-
-class _CityVisitCardState extends State<_CityVisitCard> {
-  late DateTime? _arrivalDate;
-  late DateTime? _departureDate;
-
-  @override
-  void initState() {
-    super.initState();
-    _arrivalDate = widget.range.arrival;
-    _departureDate = widget.range.departure;
-  }
-
-  Future<void> _selectDate(BuildContext context, bool isArrival) async {
-    final DateTime? picked = await showAppDatePicker(
-      context: context,
-      initialDate: (isArrival ? _arrivalDate : _departureDate) ?? DateTime.now(),
-      firstDate: DateTime(1900),
-      lastDate: DateTime(2100),
-    );
-    if (picked != null) {
-      setState(() {
-        if (isArrival) {
-          _arrivalDate = picked;
-        } else {
-          _departureDate = picked;
-        }
-      });
-      widget.onSave(DateRange(arrival: _arrivalDate, departure: _departureDate));
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    Localizations.maybeLocaleOf(context);
-    return Card(
-      elevation: 1,
-      margin: const EdgeInsets.symmetric(vertical: 6),
-      child: Padding(
-        padding: const EdgeInsets.all(12.0),
-        child: Column(
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: InkWell(
-                    onTap: () => _selectDate(context, true),
-                    child: InputDecorator(
-                      decoration:  InputDecoration(
-                        labelText: tr('Arrival'),
-                        border: OutlineInputBorder(),
-                        isDense: true,
-                      ),
-                      child: Text(
-                        tr(_arrivalDate != null ? DateFormat('MMM d, yyyy').format(_arrivalDate!) : 'Select date'),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(color: _arrivalDate != null ? Colors.black : Colors.grey),
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: InkWell(
-                    onTap: () => _selectDate(context, false),
-                    child: InputDecorator(
-                      decoration:  InputDecoration(
-                        labelText: tr('Departure'),
-                        border: OutlineInputBorder(),
-                        isDense: true,
-                      ),
-                      child: Text(
-                        tr(_departureDate != null ? DateFormat('MMM d, yyyy').format(_departureDate!) : 'Select date'),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(color: _departureDate != null ? Colors.black : Colors.grey),
-                      ),
-                    ),
-                  ),
-                ),
-                IconButton(
-                  icon: const Icon(Icons.delete, color: Colors.red, size: 20),
-                  onPressed: widget.onDelete,
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
 
 // Global function to show airport details modal
 void showAirportDetailsModal(BuildContext context, Airport airport, AirportProvider airportProvider, CountryProvider countryProvider) {
@@ -2233,7 +1615,7 @@ void showAirportDetailsModal(BuildContext context, Airport airport, AirportProvi
                             final date = visit.date;
                             String dateStr = 'Unknown date';
                             if (date != null) {
-                              dateStr = DateFormat('MMM d, yyyy').format(date);
+                              dateStr = DateFormat.yMMMd().format(date);
                             }
 
                             return Container(

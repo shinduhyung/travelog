@@ -34,6 +34,7 @@ const {onCall, HttpsError} = require('firebase-functions/v2/https');
 const {defineSecret} = require('firebase-functions/params');
 const admin = require('firebase-admin');
 const axios = require('axios');
+const {countCall} = require('./usage_limit');
 
 // admin.initializeApp() is already called in index.js — calling it again here
 // would throw a duplicate-app-initialization error.
@@ -47,12 +48,18 @@ const RAPIDAPI_HOST = 'sky-scrapper.p.rapidapi.com'; // confirmed
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
 const EMPTY_CACHE_TTL_MS = 15 * 60 * 1000; // 15 minutes for "no flights found"
 
+// Daily caps on paid lookups (cached answers don't count). Guests use the fare
+// card too, so sign-in can't be required there; see usage_limit.js.
+const PRICE_LIMIT = {name: 'flight_price', perCaller: 60, total: 2000};
+const CALENDAR_LIMIT = {name: 'flight_calendar', perCaller: 60, total: 1000};
+const BOOKING_LIMIT = {name: 'flight_booking', perCaller: 30, total: 500};
+// A trip-log import can look up every flight of a trip in one go.
+const LOOKUP_LIMIT = {name: 'flight_lookup', perCaller: 200, total: 2000};
+
 function rapidHeaders() {
   const key = RAPIDAPI_KEY.value();
-  // Never log the full key — just enough to confirm the secret actually
-  // resolved to something non-empty at runtime.
-  console.log(`[flight] RAPIDAPI_KEY resolved: ${key ? `present, length=${key.length}, starts="${key.slice(0, 4)}..."` : 'MISSING/EMPTY'}`);
-  console.log(`[flight] RAPIDAPI_HOST = "${RAPIDAPI_HOST}"`);
+  // Never log any part of the key.
+  if (!key) console.error('[flight] RAPIDAPI_KEY is MISSING/EMPTY');
   return {
     'X-RapidAPI-Key': key,
     'X-RapidAPI-Host': RAPIDAPI_HOST,
@@ -306,22 +313,43 @@ async function getAirportSkyId(iata) {
   return result;
 }
 
+const IATA_RE = /^[A-Z]{3}$/;
+// The app falls back to the 4-letter ICAO code for airports without an IATA one.
+const AIRPORT_CODE_RE = /^[A-Z0-9]{3,4}$/;
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const isDate = (s) => DATE_RE.test(s) && Number.isFinite(Date.parse(s));
+// The app sends the phone's local date, which can be a day off from UTC, and
+// offers up to a year ahead.
+function isBookableDate(s, now = Date.now()) {
+  const t = Date.parse(s);
+  return t > now - 2 * 864e5 && t < now + 400 * 864e5;
+}
+
 // ─────────────────────────────────────────────────────────────────────────
 // Price lookup (24h Firestore cache)
 // ─────────────────────────────────────────────────────────────────────────
-exports.getFlightPrice = onCall({secrets: [RAPIDAPI_KEY], timeoutSeconds: 120}, async (request) => {
-  const {originIata, destinationIata, date, stops} = request.data || {};
+exports.getFlightPrice = onCall({secrets: [RAPIDAPI_KEY], timeoutSeconds: 120, maxInstances: 10}, async (request) => {
+  const originIata = String(request.data?.originIata || '').trim().toUpperCase();
+  const destinationIata = String(request.data?.destinationIata || '').trim().toUpperCase();
+  const date = String(request.data?.date || '');
+  const stops = request.data?.stops === 'direct' ? 'direct' : null;
   // Optional (newer clients): round trip, cabin and party size. Older app builds omit them.
-  const returnDate = request.data?.returnDate || null;
+  const returnDate = request.data?.returnDate ? String(request.data.returnDate) : null;
   const cabinClass = ['economy', 'premium_economy', 'business', 'first'].includes(request.data?.cabinClass)
     ? request.data.cabinClass : 'economy';
   const adults = Math.min(9, Math.max(1, parseInt(request.data?.adults, 10) || 1));
   console.log(`[flight] getFlightPrice called with originIata=${originIata}, ` +
     `destinationIata=${destinationIata}, date=${date}, stops=${stops}`);
 
-  if (!originIata || !destinationIata || !date) {
-    console.error('[flight] getFlightPrice — missing required argument(s)');
-    throw new HttpsError('invalid-argument', 'originIata, destinationIata, and date are required.');
+  if (!AIRPORT_CODE_RE.test(originIata) || !AIRPORT_CODE_RE.test(destinationIata) || !isDate(date) ||
+      (returnDate && !isDate(returnDate))) {
+    console.error('[flight] getFlightPrice — missing or malformed argument(s)');
+    throw new HttpsError('invalid-argument', 'originIata, destinationIata, and date (YYYY-MM-DD) are required.');
+  }
+  // No fare can exist, so don't spend a paid search on it.
+  if (originIata === destinationIata || !isBookableDate(date) ||
+      (returnDate && (returnDate < date || !isBookableDate(returnDate)))) {
+    return {found: false, updatedAt: Date.now()};
   }
 
   const cacheKey = `${originIata}_${destinationIata}_${date}_${stops ?? 'any'}` +
@@ -342,6 +370,8 @@ exports.getFlightPrice = onCall({secrets: [RAPIDAPI_KEY], timeoutSeconds: 120}, 
   } else {
     console.log(`[flight] getFlightPrice — no cache entry for "${cacheKey}"`);
   }
+
+  await countCall(db, request, PRICE_LIMIT);
 
   let origin, destination;
   try {
@@ -364,9 +394,11 @@ exports.getFlightPrice = onCall({secrets: [RAPIDAPI_KEY], timeoutSeconds: 120}, 
     ...(returnDate ? {returnDate} : {}),
     cabinClass,
     adults,
-    currency: 'KRW', // TODO: make this dynamic (request param) if needed
+    // The app is used worldwide and doesn't send its currency, so quote in USD
+    // like getFlightInsight does.
+    currency: 'USD',
     market: 'en-US',
-    countryCode: 'KR',
+    countryCode: 'US',
     // TODO: add the stops filter param once its exact name is confirmed
     // (currently filtered client-side below instead)
   };
@@ -485,7 +517,7 @@ exports.getFlightPrice = onCall({secrets: [RAPIDAPI_KEY], timeoutSeconds: 120}, 
 
   const leg = chosen.itinerary.legs?.[0];
   console.log(`[flight] getFlightPrice — chosen result source="${chosen.source}", ` +
-    `priceRaw=${chosen.priceRaw}, id=${chosen.itinerary.id}, sessionId in top-level response=${resp.data?.sessionId}`);
+    `priceRaw=${chosen.priceRaw}, id=${chosen.itinerary.id}, sessionId present=${resp.data?.data?.context?.sessionId != null}`);
 
   const result = {
     found: true,
@@ -496,7 +528,7 @@ exports.getFlightPrice = onCall({secrets: [RAPIDAPI_KEY], timeoutSeconds: 120}, 
     durationInMinutes: leg?.durationInMinutes ?? null,
     carrier: leg?.carriers?.marketing?.[0]?.name ?? null,
     itineraryId: chosen.itinerary.id ?? null,        // TODO: confirm actual field name
-    sessionId: resp.data?.sessionId ?? null, // TODO: confirm actual location
+    sessionId: resp.data?.data?.context?.sessionId ?? null,
     updatedAt: Date.now(),
   };
   console.log('[flight] getFlightPrice — RESULT:', JSON.stringify(result));
@@ -512,16 +544,14 @@ exports.getFlightPrice = onCall({secrets: [RAPIDAPI_KEY], timeoutSeconds: 120}, 
 // so one call per route per day (cached) serves every date a user picks.
 // Exact prices still come from the booking site.
 // ─────────────────────────────────────────────────────────────────────────
-const IATA_RE = /^[A-Z]{3}$/;
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-
-async function getRouteCalendar(originIata, destinationIata) {
+async function getRouteCalendar(request, originIata, destinationIata) {
   const today = new Date().toISOString().slice(0, 10);
   const cacheRef = db.collection('flight_calendar_cache').doc(`${originIata}_${destinationIata}`);
   const snap = await cacheRef.get();
   if (snap.exists && snap.data().fetchedOn === today && Date.now() - snap.data().updatedAt < CACHE_TTL_MS) {
     return snap.data();
   }
+  await countCall(db, request, CALENDAR_LIMIT);
   const [origin, destination] = await Promise.all([getAirportSkyId(originIata), getAirportSkyId(destinationIata)]);
   const params = {originSkyId: origin.skyId, destinationSkyId: destination.skyId, fromDate: today, currency: 'USD'};
   let resp;
@@ -542,15 +572,15 @@ async function getRouteCalendar(originIata, destinationIata) {
   return doc;
 }
 
-exports.getFlightInsight = onCall({secrets: [RAPIDAPI_KEY], timeoutSeconds: 60}, async (request) => {
+exports.getFlightInsight = onCall({secrets: [RAPIDAPI_KEY], timeoutSeconds: 60, maxInstances: 5}, async (request) => {
   const originIata = String(request.data?.originIata || '').toUpperCase();
   const destinationIata = String(request.data?.destinationIata || '').toUpperCase();
   const date = String(request.data?.date || '');
-  if (!IATA_RE.test(originIata) || !IATA_RE.test(destinationIata) || !DATE_RE.test(date) || originIata === destinationIata) {
+  if (!IATA_RE.test(originIata) || !IATA_RE.test(destinationIata) || !isDate(date) || originIata === destinationIata) {
     throw new HttpsError('invalid-argument', 'originIata, destinationIata (3-letter codes) and date (YYYY-MM-DD) are required.');
   }
 
-  const cal = await getRouteCalendar(originIata, destinationIata);
+  const cal = await getRouteCalendar(request, originIata, destinationIata);
   const days = cal.days;
   const chosen = days.find((d) => d.d === date);
   const base = {originIata, destinationIata, date, currency: cal.currency, source: 'skyscanner-calendar', updatedAt: cal.updatedAt};
@@ -584,18 +614,19 @@ exports.getFlightInsight = onCall({secrets: [RAPIDAPI_KEY], timeoutSeconds: 60},
 // ─────────────────────────────────────────────────────────────────────────
 // Booking deep link lookup (no caching — always fetched fresh on tap)
 // ─────────────────────────────────────────────────────────────────────────
-exports.getFlightBookingLink = onCall({secrets: [RAPIDAPI_KEY]}, async (request) => {
+exports.getFlightBookingLink = onCall({secrets: [RAPIDAPI_KEY], maxInstances: 5}, async (request) => {
   const {itineraryId, sessionId} = request.data || {};
-  console.log(`[flight] getFlightBookingLink called with itineraryId=${itineraryId}, sessionId=${sessionId}`);
+  const isId = (v, max) => typeof v === 'string' && v.length > 0 && v.length <= max;
 
-  if (!itineraryId || !sessionId) {
+  if (!isId(itineraryId, 1000) || !isId(sessionId, 4000)) {
     console.error('[flight] getFlightBookingLink — missing required argument(s)');
     throw new HttpsError('invalid-argument', 'itineraryId and sessionId are required.');
   }
+  await countCall(db, request, BOOKING_LIMIT);
 
   const url = `https://${RAPIDAPI_HOST}/api/v1/flights/getFlightDetails`;
   const params = {itineraryId, sessionId};
-  console.log(`[flight] getFlightBookingLink — GET ${url}`, JSON.stringify(params));
+  console.log(`[flight] getFlightBookingLink — GET ${url} itineraryId=${itineraryId}`);
 
   let resp;
   try {
@@ -630,14 +661,37 @@ exports.getFlightBookingLink = onCall({secrets: [RAPIDAPI_KEY]}, async (request)
 // ─────────────────────────────────────────────────────────────────────────
 // Flight number lookup (AeroDataBox) for the flight log
 // screen. Returns {flight: <first AeroDataBox flight>} or {flight: null}.
+// Finished flights don't change, so they are cached for a month; anything recent
+// or upcoming, and "not found", for an hour.
 // ─────────────────────────────────────────────────────────────────────────
-exports.lookupFlight = onCall({secrets: [AERODATABOX_API_KEY], timeoutSeconds: 30}, async (request) => {
+const LOOKUP_TTL_MS = 60 * 60 * 1000;
+const LOOKUP_PAST_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+
+function lookupTtlMs(flight, date, now = Date.now()) {
+  return flight && now - Date.parse(date) > 3 * 864e5 ? LOOKUP_PAST_TTL_MS : LOOKUP_TTL_MS;
+}
+
+exports.lookupFlight = onCall({secrets: [AERODATABOX_API_KEY], timeoutSeconds: 30, maxInstances: 10}, async (request) => {
   if (!request.auth) throw new HttpsError('unauthenticated', 'Sign-in required.');
   const flightNumber = String(request.data?.flightNumber ?? '').replace(/\s+/g, '').toUpperCase();
   const date = String(request.data?.date ?? '').trim();
-  if (!/^[A-Z0-9]{3,8}$/.test(flightNumber) || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+  if (!/^[A-Z0-9]{3,8}$/.test(flightNumber) || !isDate(date)) {
     throw new HttpsError('invalid-argument', 'A flight number and a YYYY-MM-DD date are required.');
   }
+  const cacheRef = db.collection('flight_lookup_cache').doc(`${flightNumber}_${date}`);
+  const cached = (await cacheRef.get()).data();
+  if (cached) {
+    const flight = JSON.parse(cached.flightJson);
+    // Judged by when it was fetched, so a pre-departure answer isn't kept for a month.
+    if (Date.now() - cached.updatedAt < lookupTtlMs(flight, date, cached.updatedAt)) return {flight};
+  }
+  await countCall(db, request, LOOKUP_LIMIT);
+  // Stored as text: the answer has nested lists Firestore can't hold as is.
+  const remember = async (flight) => {
+    try { await cacheRef.set({flightJson: JSON.stringify(flight), updatedAt: Date.now()}); }
+    catch (e) { console.error('[flight] lookupFlight cache write failed:', e.message); }
+    return {flight};
+  };
   const host = 'aerodatabox.p.rapidapi.com';
   try {
     const resp = await axios.get(`https://${host}/flights/number/${flightNumber}/${date}`, {
@@ -646,10 +700,13 @@ exports.lookupFlight = onCall({secrets: [AERODATABOX_API_KEY], timeoutSeconds: 3
       timeout: 20000,
     });
     // 204 (empty body) means no such flight that day.
-    return {flight: Array.isArray(resp.data) ? resp.data[0] ?? null : null};
+    return await remember(Array.isArray(resp.data) ? resp.data[0] ?? null : null);
   } catch (err) {
-    if (err.response?.status === 404) return {flight: null};
+    if (err.response?.status === 404) return await remember(null);
     console.error(`[flight] lookupFlight ${flightNumber} ${date} failed:`, err.response?.status, err.response?.data ?? err.message);
     throw new HttpsError('unavailable', 'Flight lookup is unavailable right now.');
   }
 });
+
+// Not a Cloud Function: index.js exports each function by name.
+exports._test = {isDate, isBookableDate, lookupTtlMs};

@@ -1,4 +1,5 @@
 const test = require("node:test");
+const { describe } = test;
 const assert = require("node:assert");
 const { ownersFrom, shouldSend, SALE_START, SALE_END } = require("./christmas_sale")._test;
 
@@ -43,6 +44,23 @@ describe("onePerPerson", () => {
       D("c", { deviceId: "q" }),
       D("cAgain", { uid: "C", deviceId: "q" }),
     ];
-    expect(onePerPerson(docs, (d) => !d.data().sentAt).map((d) => d.id)).toEqual(["b1", "c"]);
+    assert.deepEqual(onePerPerson(docs, (d) => !d.data().sentAt).map((d) => d.id), ["b1", "c"]);
+  });
+});
+
+describe("New Year sale", () => {
+  const { shouldSend, saleAt, CHRISTMAS, NEW_YEAR } = require("./christmas_sale")._test;
+  test("follows Christmas and ends with January", () => {
+    assert.equal(saleAt(Date.UTC(2026, 11, 31, 23)), CHRISTMAS);
+    assert.equal(saleAt(Date.UTC(2027, 0, 1)), NEW_YEAR);
+    assert.equal(saleAt(Date.UTC(2027, 1, 1)), null);
+  });
+  test("pushes only inside January, never to New Year Lifetime owners", () => {
+    const at = Date.UTC(2027, 0, 5, 12);
+    const s = { ...base, createdAtMs: NEW_YEAR.start };
+    assert.equal(shouldSend(s, none, at, NEW_YEAR.start, NEW_YEAR), true);
+    assert.equal(shouldSend(s, none, NEW_YEAR.end, NEW_YEAR.start, NEW_YEAR), false);
+    const owners = ownersFrom([{ productId: "travelog_lifetime_newyear", uid: "u" }]);
+    assert.equal(shouldSend(s, owners, at, NEW_YEAR.start, NEW_YEAR), false);
   });
 });

@@ -50,7 +50,7 @@ class TopFallsScreen extends StatelessWidget {
       showLandmarkDetailSheet(context, landmark, _kTheme);
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(tr('$name details not found in database'))));
+          SnackBar(content: Text(tr('$name details not found in database', entities: [name]))));
     }
   }
 
@@ -127,7 +127,7 @@ class TopFallsScreen extends StatelessWidget {
               color: _kSkyTop,
               child: Stack(children: [
                 Positioned.fill(
-                  child: Image.asset('assets/falls_panorama/cliffs.png',
+                  child: Image.asset('assets/falls_panorama/cliffs.webp',
                       fit: BoxFit.fill,
                       filterQuality: FilterQuality.medium,
                       excludeFromSemantics: true),

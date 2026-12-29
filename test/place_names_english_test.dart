@@ -1,4 +1,4 @@
-// Landmark and World Heritage names stay English in every language, while
+// City, landmark and World Heritage names stay English in every language, while
 // country names and interface words are still translated.
 // Needs the catalogs in build/l10n: python tool/l10n/build.py --check
 import 'dart:convert';
@@ -15,6 +15,22 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  // Singapore, Monaco, Orange or Palace are also countries and interface words,
+  // so only leaving out tr() keeps such places in English.
+  test('screens show city and landmark names without tr()', () {
+    final name = RegExp(r'\btr\((?:(?:l|lm|landmark|site|sight|city|stop|spot|u)'
+        r'\.(?:name|displayName|city)|cityLabel\(|placeName\(|cityName\))');
+    final found = [
+      for (final f in Directory('lib').listSync(recursive: true))
+        if (f is File && f.path.endsWith('.dart'))
+          for (final (i, line) in f.readAsLinesSync().indexed)
+            // plainName(tr(...)) only compares what was typed in a search.
+            if (name.hasMatch(line) && !line.contains('plainName(tr('))
+              '${f.path}:${i + 1} ${line.trim()}',
+    ];
+    expect(found, isEmpty);
+  });
 
   test('place names stay English, countries and interface words do not',
       () async {
@@ -39,6 +55,16 @@ void main() {
         (jsonDecode(File(path).readAsStringSync()) as List).cast();
     final sites = read('assets/unesco_landmarks.json');
     final landmarks = read('assets/all_landmarks.json');
+    final cities = read('assets/cities15000.json');
+    // Interface words, months, colours and categories that places share.
+    const sharedWords = {
+      'amber', 'andes', 'asia', 'august', 'best', 'cable cars', 'canton', //
+      'dark', 'date', 'federal', 'green', 'hot springs', 'huaiyang', 'imperial',
+      'independence', 'jan', 'jiangxi', 'march', 'medina', 'mon', 'normal',
+      'old city', 'orange', 'palace', 'republic', 'rugby', 'spring', 'taizhou',
+      'temple', 'university',
+    };
+    locale.keepInEnglish(cities.map((c) => c['name'] as String));
     LandmarksProvider.keepNamesInEnglish(
         landmarks.map((l) => l['name'] as String));
     UnescoProvider.keepNamesInEnglish(sites.expand((s) =>
@@ -53,15 +79,24 @@ void main() {
         for (final site in sites)
           if (tr(site['name'] as String) != site['name']) site['name'],
         for (final l in landmarks)
-          if ((l['name'] as String).contains(' ') &&
-              l['name'] != 'Cable Cars' && // also a landmark category
-              tr(l['name'] as String) != l['name'])
-            l['name'],
+          if (tr(l['name'] as String) != l['name']) l['name'],
+        for (final c in cities)
+          if (tr(c['name'] as String) != c['name']) c['name'],
       ];
-      // Names that are countries too are shown without tr() where they are places.
-      expect(translated.where((n) => locale.countryName(n as String) == n),
+      // Names that are countries or interface words too are shown without tr()
+      // where they are places.
+      expect(
+          translated.where((n) =>
+              locale.countryName(n as String) == n &&
+              !sharedWords.contains(n.toLowerCase())),
           isEmpty,
           reason: code);
+      for (final name in ['Paris', 'London', 'Colosseum', 'Uluru']) {
+        expect(tr(name), name, reason: code);
+      }
+      for (final word in ['Date', 'Best', 'March', 'Dark', 'Palace']) {
+        expect(tr(word), isNot(word), reason: '$code $word');
+      }
       expect(tr('Germany'), isNot('Germany'));
       expect(tr('Cable Cars'), isNot('Cable Cars'));
       expect(tr('Settings'), isNot('Settings'));

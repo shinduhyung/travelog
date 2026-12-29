@@ -69,7 +69,7 @@ class _TopMuseumsScreenState extends State<TopMuseumsScreen> {
     }
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(tr('${museum.name} details not found in database')),
+        content: Text(tr('${museum.name} details not found in database', entities: [museum.name])),
       ),
     );
   }

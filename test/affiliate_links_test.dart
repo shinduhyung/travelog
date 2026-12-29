@@ -63,4 +63,14 @@ void main() {
       if (slug != null) expect(e.value, isNot(contains('go.bounce.com')), reason: e.key);
     }
   });
+
+  test('city page addresses are on our own site', () {
+    final urls = json.decode(File('assets/city_trip_pages.json').readAsStringSync()) as Map;
+    for (final e in index.entries) {
+      expect(urls[e.key], 'https://travelogapp.uk/city/${e.value}');
+    }
+    for (final e in pages.entries) {
+      expect(e.value, isNot(contains('claude.ai/artifact')), reason: e.key);
+    }
+  });
 }

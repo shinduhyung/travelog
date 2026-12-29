@@ -1,4 +1,5 @@
 import 'package:jidoapp/social/widgets/friend_requests.dart';
+import 'package:jidoapp/trips/trip_companions.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
@@ -313,6 +314,7 @@ class _FriendsScreenState extends State<FriendsScreen> {
             ],
             const SizedBox(height: 10),
             FriendRequests(uid: store.uid),
+            const TripInvitesCard(),
             _AddFriendButton(onTap: () => _showAddFriendSheet(context)),
             const SizedBox(height: 20),
             Row(
@@ -382,6 +384,10 @@ class _FriendsScreenState extends State<FriendsScreen> {
                                 : tr('Loading…'),
                             value: tr('Waiting for their first sync'),
                           ),
+                        ),
+                        PopupMenuButton<String>(
+                          onSelected: (_) => CompareScreen.confirmUnfriend(context, uid, tr<String>('Friend')),
+                          itemBuilder: (_) => [PopupMenuItem(value: 'remove', child: Text(tr('Unfriend')))],
                         ),
                       ],
                     ),
@@ -790,11 +796,7 @@ class _Details extends StatelessWidget {
               ('🏛️', n(p.unescoCount), tr('UNESCO')),
               ('✈️', n(p.flights.total), tr('flights')),
               ('🎖️', n(p.badgeCount), tr('badges')),
-              (
-                '🌐',
-                '${(stats.worldPercent * 100).toStringAsFixed(0)}%',
-                tr('of world'),
-              ),
+              ('🧳', n(p.tripCount), tr('trips')),
             ],
           ),
           if (cmp != null) ...[

@@ -27,7 +27,7 @@ class TopPickCapture extends InheritedWidget {
 }
 
 class TopPickShare {
-  static const _logo = AssetImage('assets/icons/app_logo_large.png');
+  static const _logo = AssetImage('assets/icons/app_logo_large.webp');
 
   /// Keeps a long list within what a phone can hold and encode.
   static const _maxPixels = 9000000.0, _maxSide = 8000.0;

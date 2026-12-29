@@ -306,7 +306,7 @@ class _UnescoDossierState extends State<_UnescoDossier> {
         const SizedBox(height: 4),
         for (final (index, visit) in site.visitDates.indexed)
           UnescoVisitEditorCard(
-            key: ValueKey('${site.name}_$index'),
+            key: ObjectKey(visit),
             siteName: site.name,
             visitDate: visit,
             index: index,

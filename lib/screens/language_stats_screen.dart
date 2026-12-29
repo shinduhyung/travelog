@@ -29,26 +29,6 @@ void navigateToCountryDetail(BuildContext context, Country country) {
   );
 }
 
-// isDominant 헬퍼 함수
-bool isDominant(String language, Country country) {
-  const nonDominantMap = {
-    'English': {'CMR', 'SGP', 'CAN', 'ZAF'},
-    'Chinese': {'MYS', 'SGP'},
-    'Spanish': {'BLZ', 'GNQ'},
-    'French': {'BEL', 'CMR', 'CAN', 'LUX', 'CHE'},
-    'Arabic': {'DZA', 'IRQ', 'MAR', 'TUN'},
-    'Portuguese': {'AGO', 'GNB', 'MOZ', 'TLS'},
-    'German': {'CHE', 'LUX'},
-  };
-
-  if (language == 'Dutch') return country.isoA3 == 'NLD';
-  if (language == 'Russian') return country.isoA3 == 'RUS';
-  if (nonDominantMap.containsKey(language)) {
-    return !nonDominantMap[language]!.contains(country.isoA3);
-  }
-  return true;
-}
-
 enum LanguageStatView { languages, families }
 
 class LanguageStatsScreen extends StatefulWidget {
@@ -296,7 +276,10 @@ class _LanguageStatsScreenState extends State<LanguageStatsScreen> {
 
         final countriesToShow = _includeNonDominant
             ? allCountriesForLang
-            : allCountriesForLang.where((c) => isDominant(langName, c)).toList();
+            : allCountriesForLang
+                .where((c) => languageProvider.languageDataMap[c.isoA3]!.languages
+                    .any((l) => l.language == langName && l.dominant))
+                .toList();
         if (countriesToShow.isEmpty) return const SizedBox.shrink();
 
         countriesToShow.sort((a, b) => a.name.compareTo(b.name));

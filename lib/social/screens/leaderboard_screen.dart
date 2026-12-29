@@ -17,6 +17,13 @@ class _Metric {
   final String label;
   final num Function(SocialProfile p, ProfileStats s) value;
   final String Function(num v)? format;
+
+  /// 비공개로 둔 사람은 0점이 아니라 순위에서 뺀다
+  bool shownBy(SocialProfile p) => switch (label) {
+        'Cities' => p.privacy.cities,
+        'Flights' || 'Distance flown' || 'Airports' => p.privacy.flights,
+        _ => true,
+      };
 }
 
 final _metrics = <_Metric>[
@@ -31,7 +38,7 @@ final _metrics = <_Metric>[
   _Metric('🛬', 'Airports', (p, s) => p.airportCount),
   _Metric('🎖️', 'Badges', (p, s) => p.badgeCount),
   _Metric('🧠', 'Quiz correct', (p, s) => p.quizNormal.correct + p.quizExpert.correct),
-  _Metric('🔥', 'Quiz streak', (p, s) => p.quizNormal.streak(DateTime.now()), format: (v) => v.toInt() == 1 ? tr('1 day') : tr('${v.toInt()} days')),
+  _Metric('🔥', 'Quiz streak', (p, s) => p.quizNormal.streak(DateTime.now().toUtc()), format: (v) => v.toInt() == 1 ? tr('1 day') : tr('${v.toInt()} days')),
 ];
 
 class LeaderboardScreen extends StatefulWidget {
@@ -50,7 +57,8 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
     final theme = Theme.of(context);
     final m = _metrics[_metric];
     final rows = [
-      for (final p in store.everyone) (p, m.value(p, ProfileStats(p))),
+      for (final p in store.everyone)
+        if (m.shownBy(p)) (p, m.value(p, ProfileStats(p))),
     ]..sort((a, b) => b.$2.compareTo(a.$2));
     final fmt = m.format ?? compactNumber;
 

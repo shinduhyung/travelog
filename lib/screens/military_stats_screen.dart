@@ -315,9 +315,11 @@ class _RankingCategoryCardState extends State<_RankingCategoryCard> {
         !setEquals(widget.visitedCountryNames, oldWidget.visitedCountryNames) ||
         !listEquals(widget.rankings, oldWidget.rankings)) {
 
-      if(!listEquals(widget.rankings, oldWidget.rankings)) {
-        _selectedRanking = widget.rankings.first;
-      }
+      // 부모가 다시 그릴 때마다 목록이 새로 만들어지므로 제목으로 선택을 유지한다.
+      _selectedRanking = widget.rankings.firstWhere(
+        (r) => r.title == _selectedRanking.title,
+        orElse: () => widget.rankings.first,
+      );
       _prepareList();
     }
   }
@@ -438,7 +440,7 @@ class _RankingCategoryCardState extends State<_RankingCategoryCard> {
                             selectedBackgroundColor: rankingThemeColor.withOpacity(0.8),
                             backgroundColor: Colors.white,
                             side: BorderSide(color: Colors.grey.shade300, width: 1),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                             padding: const EdgeInsets.symmetric(horizontal: 0, vertical: 6),
                           ),
                         )
@@ -553,8 +555,8 @@ class _CombinedSpecialGroupCardState extends State<_CombinedSpecialGroupCard> {
   late SpecialGroupInfo _selectedGroup;
   bool _isExpanded = false;
 
-  static const List<String> _allConscriptionCodes = ['ARM', 'AUT', 'AZE', 'BLR', 'BRA', 'CHN', 'CUB', 'CYP', 'EGY', 'ERI', 'EST', 'ETH', 'FIN', 'GRC', 'IRN', 'ISR', 'KAZ', 'KOR', 'KWT', 'LAO', 'LTU', 'MDA', 'MMR', 'NLD', 'NGA', 'NPL', 'NOR', 'PRK', 'QAT', 'RUS', 'SGP', 'SYR', 'THA', 'TUN', 'TUR', 'TKM', 'UKR', 'UZB', 'VNM'];
-  static const List<String> _femaleConscriptionCodes = ['ERI', 'ISR', 'NLD', 'NOR', 'PRK', 'UKR'];
+  static const List<String> _allConscriptionCodes = ['AGO', 'ARE', 'ARM', 'AUT', 'AZE', 'BEN', 'BLR', 'BOL', 'BRA', 'CHE', 'CHL', 'COL', 'CPV', 'CUB', 'CYP', 'DNK', 'DZA', 'EGY', 'ERI', 'EST', 'FIN', 'GEO', 'GNB', 'GRC', 'GTM', 'HRV', 'IRN', 'ISR', 'JOR', 'KAZ', 'KGZ', 'KHM', 'KOR', 'KWT', 'LAO', 'LBY', 'LTU', 'LVA', 'MAR', 'MDA', 'MEX', 'MLI', 'MMR', 'MNG', 'MOZ', 'NER', 'NOR', 'PRK', 'PRY', 'QAT', 'RUS', 'SDN', 'SEN', 'SGP', 'SSD', 'SWE', 'THA', 'TJK', 'TKM', 'TLS', 'TUN', 'TUR', 'TWN', 'TZA', 'UKR', 'UZB', 'VEN', 'VNM'];
+  static const List<String> _femaleConscriptionCodes = ['DNK', 'ERI', 'ISR', 'NOR', 'PRK', 'SWE'];
   static const List<String> _allNuclearCodes = ['USA', 'RUS', 'CHN', 'GBR', 'FRA', 'IND', 'PAK', 'ISR', 'PRK'];
   static const List<String> _unofficialNuclearCodes = ['IND', 'PAK', 'ISR', 'PRK'];
 
@@ -750,6 +752,9 @@ class _CombinedHistoricalAllianceAndMiscCardState extends State<_CombinedHistori
 
   static const List<String> _austriaHungarySuccessorCodes = ['AUT', 'HUN'];
 
+  String _countryName(String isoA3) =>
+      widget.allCountries.firstWhereOrNull((c) => c.isoA3 == isoA3)?.name ?? isoA3;
+
   @override
   void initState() {
     super.initState();
@@ -774,13 +779,15 @@ class _CombinedHistoricalAllianceAndMiscCardState extends State<_CombinedHistori
       AchievementGroup(
         title: 'UK Never Invaded', icon: Icons.sentiment_satisfied, themeColor: Colors.green.shade700, mapLegend: 'UK Never Invaded',
         entries: [
-          _AchievementDisplayEntry('Countries Never Invaded', ['GTM', 'BOL', 'PRY', 'MLI', 'CIV', 'TCD', 'CAF', 'COG', 'SWE', 'BLR', 'UZB', 'KGZ', 'TJK', 'MNG'], type: 'NeverInvaded'),
+          for (final code in const ['AND', 'BLR', 'BOL', 'BDI', 'CAF', 'TCD', 'COG', 'GTM', 'CIV', 'KGZ', 'LIE', 'LUX', 'MLI', 'MHL', 'MCO', 'MNG', 'PRY', 'STP', 'SWE', 'TJK', 'UZB', 'VAT'])
+            _AchievementDisplayEntry(_countryName(code), [code], type: 'NeverInvaded'),
         ]..sort((a,b) => a.displayName.compareTo(b.displayName)),
       ),
       AchievementGroup(
         title: 'Israel Conflict Countries', icon: Icons.gavel, themeColor: Colors.orange.shade800, mapLegend: 'Israel Conflict',
         entries: [
-          _AchievementDisplayEntry('Conflict Countries', ['EGY', 'JOR', 'SYR', 'LBN', 'IRQ', 'SAU', 'PSE', 'IRN', 'TUN', 'SDN', 'YEM', 'MAR'], type: 'IsraelConflict'),
+          for (final code in const ['EGY', 'JOR', 'SYR', 'LBN', 'IRQ', 'SAU', 'PSE', 'IRN', 'TUN', 'SDN', 'YEM', 'MAR'])
+            _AchievementDisplayEntry(_countryName(code), [code], type: 'IsraelConflict'),
         ]..sort((a,b) => a.displayName.compareTo(b.displayName)),
       ),
     ];
@@ -992,7 +999,7 @@ class _CombinedHistoricalWarProgressCardState extends State<_CombinedHistoricalW
         title: 'Russia-Ukraine War', icon: Icons.directions_run, themeColor: Colors.blueGrey.shade700, mapLegend: 'R-U War Side',
         side1Name: 'Russia Supporters', side1Color: Colors.blueGrey.shade700,
         side2Name: 'NATO Core Opposition', side2Color: Colors.blue.shade700,
-        side1Codes: ['BLR', 'KGZ', 'NIC', 'CUB', 'VEN', 'SRB', 'IRN', 'SYR', 'TUR', 'CHN', 'MMR', 'MLI', 'NER', 'ERI', 'UGA', 'ZWE', 'CAF', 'HUN'],
+        side1Codes: ['BLR', 'PRK', 'KGZ', 'NIC', 'CUB', 'VEN', 'SRB', 'IRN', 'SYR', 'CHN', 'MMR', 'MLI', 'NER', 'ERI', 'UGA', 'ZWE', 'CAF', 'HUN'],
         side2Codes: natoCoreCodes,
       ),
     ];

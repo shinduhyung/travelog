@@ -1,6 +1,8 @@
 // lib/main_screen.dart
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:jidoapp/services/new_year_theme.dart';
 import 'package:jidoapp/ads/banner_ads.dart';
 import 'package:jidoapp/services/screen_tracking.dart';
 import 'package:jidoapp/l10n/app_localizations.dart';
@@ -88,19 +90,24 @@ class _MainScreenState extends State<MainScreen> {
     'Flights',
   ];
 
-  Color get mintColor => ChristmasCampaign.themeActive
+  Color get mintColor => NewYearTheme.active
+      ? NewYearTheme.teal
+      : ChristmasCampaign.themeActive
       ? ChristmasColors.red
       : const Color(0xFF3DDAD7);
 
   @override
   Widget build(BuildContext context) {
     Localizations.maybeLocaleOf(context);
-    return Scaffold(
+    final Widget scaffold = Scaffold(
       // The status bar strip continues the winter sky of the My Trips header.
-      backgroundColor: ChristmasCampaign.themeActive && _selectedIndex == 0
+      backgroundColor: _selectedIndex != 0
+          ? null
+          : NewYearTheme.active
+          ? NewYearTheme.night
+          : ChristmasCampaign.themeActive
           ? ChristmasColors.skyTop
           : null,
-      extendBody: true,
       body: SafeArea(
         bottom: false,
         child: AnalyticsScreen(
@@ -108,9 +115,12 @@ class _MainScreenState extends State<MainScreen> {
           child: IndexedStack(index: _selectedIndex, children: _pages),
         ),
       ),
+      // My Trips runs on behind the bar, so its rounded corners show the page and
+      // not the night colour of the status bar strip.
+      extendBody: _selectedIndex == 0,
       bottomNavigationBar: Container(
         decoration: BoxDecoration(
-          color: Colors.white.withOpacity(0.95),
+          color: Colors.white,
           borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
           boxShadow: [
             BoxShadow(
@@ -197,6 +207,12 @@ class _MainScreenState extends State<MainScreen> {
           ),
         ),
       ),
+    );
+    if (!NewYearTheme.active) return scaffold;
+    // Light status bar icons over the night sky of the My Trips header.
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: _selectedIndex == 0 ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
+      child: scaffold,
     );
   }
 }
