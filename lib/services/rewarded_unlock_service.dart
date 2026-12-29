@@ -21,7 +21,7 @@ class RewardedUnlockService extends ChangeNotifier {
   // rewarded_main — separate units for Android and iOS.
   static const String _androidAdUnitId =
       'ca-app-pub-3945470636956441/3552803597';
-  static const String _iosAdUnitId = 'ca-app-pub-3945470636956441/7035398704';
+  static const String _iosAdUnitId = 'ca-app-pub-3945470636956441/8185543829';
 
   // Google's test rewarded ads, so debug/profile builds never request live ads.
   static const String _androidTestAdUnitId =
